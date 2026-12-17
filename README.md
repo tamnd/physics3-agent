@@ -40,6 +40,7 @@ phb check --lang vi --volume S1                    # the checks of the Vietnames
 phb build --volume S1 --lang vi                    # build/S1-pushes-and-pulls-<version>-vi.pdf and .epub
 phb figs --volume S14 --lang vi                    # draw the figures of S14 with the Vietnamese labels of i18n/vi/figs/
 phb rules --check docs/quality.md                  # the table of the rules in docs/quality.md is the list of phb
+phb roadmap check                                  # the catalogue, the coverage and the generated tables of docs/plan/roadmap/
 ```
 
 `phb check` prints one line for each problem, in the form that editors read:
@@ -82,6 +83,8 @@ The figures are Python programs in `figs/<code>/`. Each one gives a TikZ picture
 Each problem has a code, a file and a line. A fault makes the check fail; a warning does not.
 
 The list of the rules, with the code, the level and one line for each, is `phb/rules.py`. `phb rules` prints it as the tables of `docs/quality.md` of the handbook, `phb rules --write docs/quality.md` writes the tables into that file, and `phb rules --check docs/quality.md` exits with 1 when they differ; `phb check` gives the warning S010 then. A test keeps the list and the codes of the checks the same.
+
+`phb roadmap check` checks the roadmap of the plan in `docs/plan/roadmap/` of the handbook. It does what the Python prototype there did, with the same output: `tools/catalogue.py check` (the codes, the prerequisites and their levels and years, cycles, redundant prerequisites, and the Math 3.0 codes against the `roadmap.yaml` of math3-handbook that `MATH3_ROADMAP` names), `tools/catalogue.py coverage` (a graduate and a research volume for each PhySH discipline, from the `physh` fields of the shelf files) and `tools/regen.py --check` (`volumes.md` and each block between `<!-- gen:CMD -->` and `<!-- /gen -->` are what the catalogue gives). phb reads the data of `tools/catalogue.py` and runs no code of the handbook. `phb roadmap regen` writes the generated parts, and `phb roadmap print CMD` prints one of them (`check`, `yaml`, `table`, `order`, `paths`, `graph`, `phases`, `coverage` or `volumes`). `--plan DIR` names another folder.
 
 | Codes | What they check |
 | --- | --- |
