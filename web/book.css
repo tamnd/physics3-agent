@@ -117,6 +117,20 @@ div.box.informal { background: #F2F5FD; border-color: #A6B8EE; }
 div.box.informal div.boxtitle { color: #1A3FAF; border-color: #A6B8EE; background: #F2F5FD; }
 div.box.lean { background: #FFFFFF; border-color: #C9C9C9; }
 div.box.lean div.boxtitle { color: #555; border-color: #C9C9C9; background: #FFFFFF; }
+/* the physics blocks: a law has a rule at its left; a lab, its safety box, a simulation, a misconception and a state
+   are boxes */
+div.stmt.law { border-left: 2px solid #6F8FD8; padding-left: 0.8em; }
+div.box.lab { background: #F0F8F7; border-color: #8CC5BE; }
+div.box.lab div.boxtitle { color: #0F766E; border-color: #8CC5BE; background: #F0F8F7; }
+div.box.safety { background: #FDF3F3; border-color: #E3A0A0; }
+div.box.safety div.boxtitle { color: #B91C1C; border-color: #E3A0A0; background: #FDF3F3; }
+div.box.simulation { background: #F7F4FE; border-color: #C3B1F0; }
+div.box.simulation div.boxtitle { color: #6D28D9; border-color: #C3B1F0; background: #F7F4FE; }
+div.box.misconception { background: #FDF6EE; border-color: #E2B98A; }
+div.box.misconception div.boxtitle { color: #8A3F06; border-color: #E2B98A; background: #FDF6EE; }
+div.box.state { background: #F5F7F9; border-color: #B4BECB; }
+div.box.state div.boxtitle { color: #475569; border-color: #B4BECB; background: #F5F7F9; }
+span.boxmeta { font-family: sans-serif; font-size: 0.8em; color: #6B7280; }
 div.phbrefs p { text-indent: -1.5em; padding-left: 1.5em; margin: 0.25em 0; font-size: 0.92em; text-align: left; }
 /* the Node line and the Lean line under a statement */
 span.node { display: block; font-family: sans-serif; font-size: 0.8em; color: #6B7280; margin: 0.2em 0 0.6em; text-indent: 0; }

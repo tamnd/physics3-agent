@@ -19,7 +19,9 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
    in the `concepts` of its chapter (C002); each chapter has the parts of its anatomy (S002); the pages keep to the
    budgets (B001, B002); and each figure program has its picture figs/<code>/<name>.svg beside it, drawn from the
    program as it is now (F003); and the Lean checks of lean.py: each formal statement has a tie or a reason (L001),
-   each tie has a proof at the levels that need one (L003, L004), and the Lean boxes agree with the ties (L006).
+   each tie has a proof at the levels that need one (L003, L004), and the Lean boxes agree with the ties (L006); and
+   the checks of the physics blocks of blocks.py (K001 to K005): the evidence of a law, the source of an experiment,
+   the program of a simulation, the link of a misconception, and the date and the sources of a state.
 5. A dry run of the web reader of reader.py on the same volumes, in English and in each language of the site, as
    the deploy runs it (P001: a figure that the reader cannot use, or an error of the reader). It needs pandoc, and it
    runs again only for a volume that changed after its last dry run that passed.
@@ -53,7 +55,7 @@ import re
 import sys
 from dataclasses import dataclass
 
-from . import budget, languages, lean, notation, prose, style
+from . import blocks, budget, languages, lean, notation, prose, style
 from .book import Book
 from .content import _line_of
 from .diag import FAULT, WARNING, Diag, Diags
@@ -387,8 +389,8 @@ def check_builder_hash() -> str:
 
 def check_key(book: Book, codes: list[str] | None, web_pages: bool) -> str:
     """What a check reads: phb and pandoc, the arguments, the files of the handbook, the page counts of the budgets
-    (budget.py, in the clone and in the shared store), and the names of the drawn pictures in .cache/figs/ (the dry
-    run of the reader, P001, takes them)."""
+    (budget.py, in the clone and in the shared store), the names of the drawn pictures in .cache/figs/ (the dry run
+    of the reader, P001, takes them), and the names of the moving figures (K006)."""
     import glob
     import hashlib
     import shutil
@@ -406,6 +408,8 @@ def check_key(book: Book, codes: list[str] | None, web_pages: bool) -> str:
         h.update(p.encode() + b"\0" + open(p, "rb").read())
     for p in sorted(glob.glob(os.path.join(book.root, ".cache", "figs", "*", "*"))):
         h.update(os.path.relpath(p, book.root).encode() + b"\0")
+    moving = blocks.moving_figures()       # K006 reads the registry of the moving figures
+    h.update(("-" if moving is None else ",".join(sorted(moving))).encode())
     return h.hexdigest()
 
 
@@ -437,6 +441,7 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
         budget.check(book.root, v, all_codes, book.diags)
         _pictures(book, v.code, book.diags)
         lean.check_volume(book, v, conv, book.diags)
+        blocks.check_volume(book, v, conv, book.diags)
     # the tables of symbols of every volume, also with `codes`: a new form in notation/registry.yaml can take the
     # symbols of a table in another volume (C007, C008), and the check of all the tables takes less than a second
     for v in book.volumes:
@@ -658,7 +663,8 @@ def _line_of_key(root: str, rel: str, key: str) -> int:
 
 def check_lang(book: Book, codes: list[str] | None = None, web_pages: bool = True) -> Diags:
     """The checks of a translation (`phb check --lang vi`): the checks of translation.py on the translated files, the
-    faults that the converter finds in them (as R002 for a reference to no label), the terms (I002), and the strings
+    faults that the converter finds in them (as R002 for a reference to no label), the terms (I002), the physics
+    blocks (K001 to K006), and the strings
     of the languages (I003). The diagnostics of the English files are the business of `phb check`."""
     from . import translation
 
@@ -670,6 +676,7 @@ def check_lang(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
             continue
         _, _, conv = book.markdown(v)
         translation.terms(book, v, conv, book.diags)
+        blocks.check_volume(book, v, conv, book.diags)     # K001 to K005 on the translated files
         if v.translation.get("total", 0) > v.translation.get("missing", 0):
             figure_labels_stored(book, v, book.diags)
     languages.check_strings(book.root, book.diags)

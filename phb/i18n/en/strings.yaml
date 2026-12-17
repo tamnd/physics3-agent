@@ -23,6 +23,29 @@ kind.informal: In plain words
 kind.solution: Solution
 kind.hint: Hint
 kind.lean: In Lean
+kind.law: Law
+kind.model: Model
+kind.derivation: Derivation
+kind.estimate: Estimate
+kind.experiment: Experiment
+kind.lab: Lab
+kind.simulation: Simulation
+kind.misconception: Misconception
+kind.safety: Safety
+kind.state: State of the question
+state.title: "State of the question, {date}"
+lab.activity: Activity
+lab.home: Home lab
+lab.data: Data lab
+lab.reproduction: Reproduction
+lab.adult: With an adult
+lab.data_set: "Data: {name}"
+kit.kitchen: Kitchen kit
+kit.phone: Phone kit
+kit.maker: Maker kit
+kit.optics: Optics kit
+kit.extras: Undergraduate extras
+sim.program: "Program: {path}"
 
 note.parents: For parents
 note.teachers: For teachers

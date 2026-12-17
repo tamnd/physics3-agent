@@ -37,6 +37,7 @@ FAMILIES = (
     ("I", "Translations"),
     ("P", "The web reader"),
     ("X", "Code listings"),
+    ("K", "Physics blocks"),
 )
 
 RULES = (
@@ -141,6 +142,19 @@ RULES = (
 
     Rule("X001", FAULT, "A Go listing names `file=` and `region=` of a file in `examples/`, and is a copy of that "
          "region"),
+
+    Rule("K001", "fault, warning", "The evidence of a law names an experiment or a lab that exists (fault); a law with "
+         "no evidence is a warning"),
+    Rule("K002", FAULT, "An experiment cites its source"),
+    Rule("K003", FAULT, "A simulation names its program with `sim=`, and `sims/<code>/<name>/` has `main.go`, a "
+         "test and a `README.md`"),
+    Rule("K004", FAULT, "A misconception refers to the section or the lab that settles it"),
+    Rule("K005", FAULT, "A state of a question is in a research volume, has a date and cites its sources"),
+    Rule("K006", FAULT, "The `interactive=` of a figure or a simulation names a moving figure of the registry "
+         "`site/figures/` of phb"),
+    Rule("K007", PLANNED, "A model lists its assumptions, and a section tests it"),
+    Rule("K008", PLANNED, "The test of each simulation passes"),
+    Rule("K009", PLANNED, "An experiment names its data source when the reader uses the data"),
 )
 
 DOC = "docs/quality.md"
