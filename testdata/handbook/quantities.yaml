@@ -1,0 +1,23 @@
+# The quantities of the test handbook (docs/content-format.md of physics3-handbook, section 6). The units check of
+# `phb check` reads the labelled displays of Z0 with these symbols. Z0 is mathematics, so each symbol is a pure number.
+
+- symbol: m
+  name: an integer
+  dim: 1
+  unit: 1
+  home: Z0
+- symbol: n
+  name: an integer
+  dim: 1
+  unit: 1
+  home: Z0
+- symbol: j
+  name: an integer
+  dim: 1
+  unit: 1
+  home: Z0
+- symbol: k
+  name: an integer
+  dim: 1
+  unit: 1
+  home: Z0

@@ -21,7 +21,8 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
    program as it is now (F003); and the Lean checks of lean.py: each formal statement has a tie or a reason (L001),
    each tie has a proof at the levels that need one (L003, L004), and the Lean boxes agree with the ties (L006); and
    the checks of the physics blocks of blocks.py (K001 to K005): the evidence of a law, the source of an experiment,
-   the program of a simulation, the link of a misconception, and the date and the sources of a state.
+   the program of a simulation, the link of a misconception, and the date and the sources of a state; and
+   the units check of quantities.py (U001 for quantities.yaml, U002 to U005 for the formulas).
 5. A dry run of the web reader of reader.py on the same volumes, in English and in each language of the site, as
    the deploy runs it (P001: a figure that the reader cannot use, or an error of the reader). It needs pandoc, and it
    runs again only for a volume that changed after its last dry run that passed.
@@ -55,7 +56,7 @@ import re
 import sys
 from dataclasses import dataclass
 
-from . import blocks, budget, languages, lean, notation, prose, style
+from . import blocks, budget, languages, lean, notation, prose, quantities, style
 from .book import Book
 from .content import _line_of
 from .diag import FAULT, WARNING, Diag, Diags
@@ -431,6 +432,7 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
     book.collect()
     cited: set[str] = set()
     all_codes = [v.code for v in book.volumes]
+    qs = quantities.load(book.root, book.diags)
     for v in book.volumes:
         if codes is not None and v.code not in codes:
             continue
@@ -442,6 +444,7 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
         _pictures(book, v.code, book.diags)
         lean.check_volume(book, v, conv, book.diags)
         blocks.check_volume(book, v, conv, book.diags)
+        quantities.check_volume(book, v, book.diags, qs)
     # the tables of symbols of every volume, also with `codes`: a new form in notation/registry.yaml can take the
     # symbols of a table in another volume (C007, C008), and the check of all the tables takes less than a second
     for v in book.volumes:

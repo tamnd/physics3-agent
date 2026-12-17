@@ -29,6 +29,7 @@ FAMILIES = (
     ("S", "Structure"),
     ("R", "Labels and references"),
     ("C", "Concepts and notation"),
+    ("U", "Units and quantities"),
     ("L", "Lean"),
     ("E", "Exercises"),
     ("F", "Figures"),
@@ -84,6 +85,13 @@ RULES = (
          "new symbol of the chapter is in its table (fault); a symbol of the registry has a macro (warning)"),
     Rule("C008", FAULT, "A symbol is not used with two meanings in one scope (from the registry)"),
     Rule("C009", LISTED, "Open promises: forward references to concepts with no home"),
+
+    Rule("U001", FAULT, "Each entry of `quantities.yaml` has a symbol, a name, a dimension, a unit of that dimension "
+         "and a home, once for each home"),
+    Rule("U002", FAULT, "Each symbol of a checked formula is in `quantities.yaml` or `constants.yaml`"),
+    Rule("U003", FAULT, "The sides of each relation and the terms of each sum have the same dimension"),
+    Rule("U004", FAULT, "The argument of exp, log, sin and the other functions, and each exponent, is a pure number"),
+    Rule("U005", FAULT, "Each `\\qty{value}{unit}` has a number and a unit of SI symbols"),
 
     Rule("L001", "fault, warning", "Each formal statement has a tie in `book.json` or a reason `lean=\"none: ...\"`: "
          "a warning when there is neither, a fault for an empty reason or for a tie and a reason"),
