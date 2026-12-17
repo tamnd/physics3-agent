@@ -50,6 +50,20 @@ def tc(c) -> str:
     return c
 
 
+def at_least(size: str, least: str) -> str:
+    """The size of a label, raised to `least` when it is smaller (a size the table does not know stays)."""
+    if size in SIZES and SIZES[size] < SIZES[least]:
+        return least
+    return size
+
+
+def text_colour(c) -> str:
+    """The TikZ colour of the words of a label: grey words are a darker grey than grey lines (style.MUTED_TEXT), so
+    that a small label in grey stays easy to read."""
+    c = tc(c)
+    return "mutedtext" if c == "muted" else c
+
+
 def tint(c: str, k: float = style.REGION) -> str:
     """A tint of a palette colour as TikZ: k is the share of white (0.85 is light)."""
     return f"{tc(c)}!{round(100 * (1 - k))}"
@@ -61,9 +75,10 @@ def tip(width: float) -> str:
     return f"Stealth[length={fmt(length, 2)}pt,width={fmt(0.72 * length, 2)}pt]"
 
 
-def text_size(text: str, size: str = "small") -> tuple[float, float]:
+def text_size(text: str, size: str = "small", display: bool = False) -> tuple[float, float]:
     """An estimate of the width and height (cm) of a label, from its visible characters. Good enough to place labels
-    and to keep them in the frame; TeX sets the real thing."""
+    and to keep them in the frame; TeX sets the real thing. display=True is a label whose fractions are set at full
+    size, one part over the other."""
     s = text.replace("$", "")
     s = re.sub(r"\\(mathbf|mathrm|mathit|mathsf|mathbb|mathcal|boldsymbol|text|textbf|textit|operatorname|left|right|"
                r"tfrac|dfrac|frac|sqrt|small|large|Large|bfseries|itshape|sffamily|footnotesize|normalsize|,|;|!|"
@@ -74,7 +89,14 @@ def text_size(text: str, size: str = "small") -> tuple[float, float]:
     s = re.sub(r"[{}_^]", "", s)
     n = sum(0.45 if ch == " " else 1.0 for ch in s) - 0.3 * sub
     pt = SIZES.get(size, 9)
+    if display and "frac" in text:
+        return max(0.6 * n, 1) * 0.52 * pt * PT + 3 * PT, 2.3 * pt * PT + 3 * PT
     return max(n, 1) * 0.52 * pt * PT + 3 * PT, 1.05 * pt * PT + 3 * PT
+
+
+def label_size(it: dict) -> tuple[float, float]:
+    """The size (w, h) in cm of a label item: its box, or the estimate from its text."""
+    return it["box"] or text_size(it["text"], it["size"], it.get("display", False))
 
 
 class Canvas:
@@ -220,13 +242,15 @@ class Canvas:
             self.point(p, labels[i] if labels else None, pos=pos[i] if isinstance(pos, (list, tuple)) else pos, **kw)
 
     def label(self, p, text: str, pos="auto", color="ink", size: str = "", math: bool = True, gap: float = 2.2,
-              halo: bool = False, avoid_dir=None, box: tuple[float, float] | None = None):
+              halo: bool = False, avoid_dir=None, box: tuple[float, float] | None = None, tick: bool = False):
         """A label at p. pos is "auto", a name (above, below right, ...), "center", or an angle in degrees (the
         direction from p to the label). Math by default: label(p, r"\\mathbf{v}"). box is the size (w, h) in cm
-        of a label whose size the canvas cannot guess from its text, such as a matrix."""
+        of a label whose size the canvas cannot guess from its text, such as a matrix. A label is never smaller than
+        style.LABEL_MIN (9 pt); a number on a tick (tick=True) is never smaller than style.TICK_MIN (8 pt)."""
         t = f"${text}$" if math and text and not text.startswith("$") else text
-        self._add(LABEL, "label", p=self.P(p), text=t, pos=pos, color=color, size=size or self.size, gap=gap,
-                  halo=halo, box=box)
+        size = at_least(size or self.size, style.TICK_MIN if tick else style.LABEL_MIN)
+        self._add(LABEL, "label", p=self.P(p), text=t, pos=pos, color=color, size=size, gap=gap,
+                  halo=halo, box=box, display=bool(math and not tick and "\\frac" in t))
 
     def text(self, p, words: str, pos="center", **kw):
         """Words (not math) at p."""
@@ -298,16 +322,16 @@ class Canvas:
             self.tick((x, oy), (0, 1))
             lab = xticklabels[i] if xticklabels else fmt(x)
             if lab != "":
-                self.label((x, oy), lab, pos="below", size="footnotesize", gap=2.6)
+                self.label((x, oy), lab, pos="below", size="footnotesize", gap=2.6, tick=True)
         for i, y in enumerate(yt):
             if abs(y - oy) < 1e-9 and x0 < ox:
                 continue
             self.tick((ox, y), (1, 0))
             lab = yticklabels[i] if yticklabels else fmt(y)
             if lab != "":
-                self.label((ox, y), lab, pos="left", size="footnotesize", gap=2.6)
+                self.label((ox, y), lab, pos="left", size="footnotesize", gap=2.6, tick=True)
         if zero and x0 < ox and y0 < oy:
-            self.label((ox, oy), zero, pos="below left", size="footnotesize", gap=2.6)
+            self.label((ox, oy), zero, pos="below left", size="footnotesize", gap=2.6, tick=True)
 
     def number_line(self, a: float, b: float, step: float = 1.0, y: float = 0.0, labels=True, every: int = 1,
                     over: float = 0.4, arrows: str = "<->", size: str = "footnotesize", color="ink"):
@@ -316,7 +340,7 @@ class Canvas:
         for k, x in enumerate(_range(a, b, step)):
             self.tick((x, y), (0, 1), length=4.0 if k % every == 0 else 2.5)
             if labels and k % every == 0:
-                self.label((x, y), fmt(x), pos="below", size=size, gap=3)
+                self.label((x, y), fmt(x), pos="below", size=size, gap=3, tick=True)
 
     # ------------------------------------------------------------------------------------------ space
     def polygon3(self, pts, fill="accent", k: float = 0.8, opacity: float = 0.75, edge="muted",
@@ -500,7 +524,7 @@ def _overhang(items, box, sx, sy) -> tuple[float, float, float, float]:
             continue
         if it["kind"] == "label":
             p = np.array([(it["p"][0] - x0) * sx, (it["p"][1] - y0) * sy])
-            w, h = it["box"] or text_size(it["text"], it["size"])
+            w, h = label_size(it)
             pos = it["pos"]
             if pos == "auto":    # the worst case of the places a label can take
                 bx = (p[0] - w - 0.1, p[1] - h - 0.1, p[0] + w + 0.1, p[1] + h + 0.1)
@@ -567,7 +591,7 @@ def _boxes_meet(a, b, m: float = 0.0) -> bool:
 def _place(it, T, segs, dots, placed, frame):
     """The best of the eight places for an automatic label: far from the lines, the dots and the other labels."""
     p = T(it["p"])
-    w, h = it["box"] or text_size(it["text"], it["size"])
+    w, h = label_size(it)
     g = it["gap"] * PT
     best = None
     for rank, (a, _) in enumerate(PLACES):
@@ -720,7 +744,7 @@ def _write(items, T, clip) -> str:
         if it["kind"] != "label":
             continue
         p = T(it["p"])
-        w, h = it["box"] or text_size(it["text"], it["size"])
+        w, h = label_size(it)
         if it["pos"] == "auto":
             a, box = _place(it, T, segs, dots, placed, frame)
             dx, dy = math.cos(math.radians(a)), math.sin(math.radians(a))
@@ -731,7 +755,9 @@ def _write(items, T, clip) -> str:
         n = math.hypot(dx, dy)
         q = p if n < 1e-9 else p + np.array([dx, dy]) / n * it["gap"] * PT
         anchor = _anchor(dx, dy)
-        o = [f"anchor={anchor}", "inner sep=1.5pt", f"font=\\{it['size']}", f"text={tc(it['color'])}"]
+        o = [f"anchor={anchor}", "inner sep=1.5pt", f"font=\\{it['size']}", f"text={text_colour(it['color'])}"]
+        if it.get("display"):
+            o.append("execute at begin node={\\let\\frac\\dfrac}")     # a fraction as large as the label
         if it["halo"]:
             o += ["fill=white", "fill opacity=0.85", "text opacity=1", "rounded corners=1pt"]
         labels.append(f"\\node[{','.join(o)}] at {_c(q)} {{{it['text']}}};")

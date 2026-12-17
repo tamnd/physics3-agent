@@ -180,7 +180,7 @@ def number_track(c: Canvas, a: int, b: int, at=(0, 0), cell: float = 0.7, marked
         c.polygon([(x, y0), (x + cell, y0), (x + cell, y0 + cell), (x, y0 + cell)], color="ink", width=THIN,
                   fill=fill)
         out[k] = np.array([x + cell / 2, y0 + cell / 2])
-        c.label(out[k], str(k), pos="center", size=size)
+        c.label(out[k], str(k), pos="center", size=size, tick=True)
     return out
 
 
@@ -212,7 +212,7 @@ def hundred_square(c: Canvas, at=(0, 0), cell: float = 0.55, start: int = 1, mar
             c.polygon([(x, y), (x + cell, y), (x + cell, y + cell), (x, y + cell)], color=None,
                       fill=tint(color, 0.65))
         out[k] = np.array([x + cell / 2, y + cell / 2])
-        c.label(out[k], str(k), pos="center", size=size)
+        c.label(out[k], str(k), pos="center", size=size, tick=True)
     for k in range(11):
         w = LINE if k in (0, 10) else 0.3
         c.segment((x0 + k * cell, y0), (x0 + k * cell, y0 - 10 * cell), color="ink", width=w)
