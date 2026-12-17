@@ -1,0 +1,290 @@
+"""A small handbook in a temporary folder, for the tests of the builder.
+
+`handbook(tmp_path)` writes the files of BASE, and the test may add or replace files with `extra`. A value of None
+removes a file of BASE.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import textwrap
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+BASE = {
+    "content/series.yaml": """
+        title: Physics 3.0
+        author: Duc-Tam Nguyen
+        license: CC BY-NC-SA 4.0
+        volumes: [Y1, Y2]
+    """,
+    "content/Y1-counting/volume.yaml": """
+        code: Y1
+        slug: counting
+        title: Counting
+        level: elementary
+        budget: 20
+        prerequisites: []
+        chapters:
+          - 01-small-numbers
+    """,
+    "content/Y1-counting/01-small-numbers/chapter.yaml": """
+        title: Small numbers
+        budget: 10
+        concepts: [set]
+        figures: [y1-dots]
+        sources: []
+    """,
+    "content/Y1-counting/01-small-numbers/index.md": """
+        ---
+        title: Small numbers
+        ---
+
+        ::: figure fig:dots {fig=y1-dots width=0.5}
+        Three dots in a row.
+        :::
+
+        In this chapter you count the dots of @fig:dots. At the end of it you can:
+
+        - count the things of a small set;
+        - make pairs.
+    """,
+    "content/Y1-counting/01-small-numbers/01-sets.md": """
+        ---
+        title: Sets
+        ---
+
+        A **set** is a collection of things, and @thm:three counts one [@euclid300, Book VII].
+
+        ::: definition def:set (Set)
+        A set is a collection of distinct objects.
+        :::
+
+        ::: theorem thm:three (Three dots)
+        The row has three dots, as @eq:sum shows.
+        :::
+
+        $$
+        1 + 1 + 1 = 3
+        $$ {#eq:sum}
+
+        ::: proof
+        Count them one by one.
+        :::
+
+        ::: check chk:count
+        How many dots are there?
+        :::
+
+        ::: note {for=parents}
+        Count with your child, and point at each dot.
+        :::
+
+        ::: informal
+        Three is one more than two.
+        :::
+
+        ::: pitfall pit:zero
+        Do not start at zero.
+        :::
+    """,
+    "content/Y1-counting/01-small-numbers/02-pairs.md": """
+        ---
+        title: Pairs
+        ---
+
+        A pair has two things, by @thm:three[(a)] and @sec:sets.
+
+        ### Counting pairs
+
+        ::: algorithm alg:count (Count)
+        1. set $n = 0$
+        2. for each dot
+        3. | add one to $n$ ▷ one more
+        :::
+
+        ::: example ex:shoes
+        Two shoes make a pair.
+        :::
+    """,
+    "content/Y1-counting/01-small-numbers/notes.md": """
+        ---
+        title: Notes
+        ---
+
+        People counted with marks on bones long before they wrote numbers.
+    """,
+    "content/Y1-counting/01-small-numbers/summary.md": """
+        ---
+        title: Summary
+        ---
+
+        You can count to three.
+    """,
+    "content/Y1-counting/01-small-numbers/exercises.md": """
+        ---
+        title: Exercises
+        ---
+
+        ::: exercise exr:to-three {level=1}
+        Count to three.
+        :::
+
+        ::: exercise exr:million {level=4 compute=yes}
+        Count to a million.
+        :::
+    """,
+    "content/Y1-counting/01-small-numbers/solutions.md": """
+        ---
+        title: Solutions
+        ---
+
+        ::: solution exr:to-three
+        One, two, three.
+        :::
+
+        ::: hint exr:to-three
+        Use your fingers.
+        :::
+
+        ::: answer chk:count
+        Three.
+        :::
+    """,
+    "content/Y2-adding/volume.yaml": """
+        code: Y2
+        slug: adding
+        title: Adding
+        level: elementary
+        budget: 20
+        prerequisites: [Y1]
+        chapters:
+          - 01-sums
+    """,
+    "content/Y2-adding/01-sums/chapter.yaml": """
+        title: Sums
+        budget: 10
+    """,
+    "content/Y2-adding/01-sums/index.md": """
+        ---
+        title: Sums
+        ---
+
+        ::: figure fig:two-rows {fig=y2-rows width=0.5}
+        Two rows of dots.
+        :::
+
+        A sum counts two sets at once. At the end of the chapter you can:
+
+        - add two small numbers.
+    """,
+    "content/Y2-adding/01-sums/notes.md": """
+        ---
+        title: Notes
+        ---
+
+        The sign for plus came into print in the fifteenth century.
+    """,
+    "content/Y2-adding/01-sums/summary.md": """
+        ---
+        title: Summary
+        ---
+
+        You can add two small numbers.
+    """,
+    "content/Y2-adding/01-sums/exercises.md": """
+        ---
+        title: Exercises
+        ---
+
+        ::: exercise exr:two-and-one {level=4}
+        Add two and one.
+        :::
+    """,
+    "content/Y2-adding/01-sums/01-two-sets.md": """
+        ---
+        title: Two sets
+        ---
+
+        ::: theorem thm:sum (Sum)
+        By @thm:three, two and one make three.
+        :::
+    """,
+    "refs/euclid300.yaml": """
+        key: euclid300
+        type: book
+        authors: [Euclid]
+        title: Elements
+        publisher: Green Lion Press
+        year: -300
+    """,
+    "figs/Y1/y1-dots.py": '''
+        def tikz():
+            return r"\\foreach \\x in {0,1,2} \\fill[accent] (\\x,0) circle (0.2);"
+    ''',
+    "figs/Y2/y2-rows.py": '''
+        def tikz():
+            return r"\\foreach \\x in {0,1} \\fill[accent] (\\x,0) circle (0.2); \\fill[accent] (0,-1) circle (0.2);"
+    ''',
+    "concepts/Y.yaml": """
+        - id: set
+          term: {en: set}
+          forms: {en: [sets]}
+          home: Y1/01-small-numbers/01-sets
+    """,
+}
+
+
+def write(root, files: dict[str, str | None]):
+    for rel, text in files.items():
+        path = os.path.join(root, rel)
+        if text is None:
+            if os.path.exists(path):
+                os.remove(path)
+            continue
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(textwrap.dedent(text).lstrip("\n"))
+
+
+def pictures(root):
+    """The pictures beside the figure programs, stamped as `phb figs` stamps them, so that F003 is quiet."""
+    from phb import figs
+
+    root = str(root)
+    for p in figs.programs(root):
+        svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1pt" height="1pt"></svg>'
+        with open(os.path.join(p.folder, p.name + ".svg"), "w", encoding="utf-8") as f:
+            f.write(figs.stamp_svg(svg, figs.record(root, p, {})))
+
+
+def make(root, extra: dict[str, str | None] | None = None) -> str:
+    write(root, BASE)
+    write(root, extra or {})
+    pictures(root)
+    return str(root)
+
+
+@pytest.fixture
+def handbook(tmp_path):
+    return lambda extra=None: make(tmp_path, extra)
+
+
+@pytest.fixture(autouse=True)
+def _pages_store(tmp_path_factory, monkeypatch):
+    """A store of page counts for each test, never the store of the user (phb/budget.py)."""
+    monkeypatch.setenv("PHB_PAGES_DIR", str(tmp_path_factory.mktemp("pages")))
+    monkeypatch.setenv("PHB_PANDOC_DIR", str(tmp_path_factory.mktemp("pandoc")))      # never the store of the user
+    monkeypatch.setenv("PHB_FIG_DIR", str(tmp_path_factory.mktemp("figstore")))
+    monkeypatch.setenv("PHB_BOOK_DIR", str(tmp_path_factory.mktemp("bookstore")))
+    monkeypatch.setenv("PHB_CHECK_DIR", str(tmp_path_factory.mktemp("check")))
+    monkeypatch.setenv("PHB_TEX_DIR", str(tmp_path_factory.mktemp("tex")))
+    monkeypatch.setenv("PHB_SITE_CHECK_DIR", str(tmp_path_factory.mktemp("sitecheck")))
+    monkeypatch.setenv("PHB_NO_WEB", "1")      # the dry run of the reader (P001) only in the tests that ask for it
+    monkeypatch.setenv("PHYSICS3_ENV", str(tmp_path_factory.mktemp("env") / "none.env"))   # no call to Cloudflare
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
+    monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
+    monkeypatch.delenv("PHB_PACK", raising=False)

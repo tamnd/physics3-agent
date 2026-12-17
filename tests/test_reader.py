@@ -1,0 +1,396 @@
+"""Tests of the web reader (phb site pages) on the test volume Z0.
+
+    uv run pytest tests/test_reader.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+
+import pytest
+
+from phb.__main__ import main
+
+ROOT = os.path.join(os.path.dirname(__file__), "..", "testdata", "handbook")
+TOOLS = all(shutil.which(t) for t in ("pandoc", "tectonic"))
+LAYOUT = """<!doctype html><html lang="{{lang}}"><head><title>{{title}}</title>
+<link rel="canonical" href="{{canonical}}"></head><body><nav>{{breadcrumbs}}</nav>
+<nav class="toc" aria-label="{{toc_label}}">{{toc}}</nav><main>{{body}}</main>{{pager}}<footer>{{footer}}</footer>
+</body></html>
+"""
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory):
+    """A site folder with the reader of Z0 in site/read/."""
+    if not shutil.which("pandoc"):
+        pytest.skip("needs pandoc")
+    tmp = tmp_path_factory.mktemp("reader")
+    root = str(tmp / "handbook")
+    shutil.copytree(ROOT, root, ignore=shutil.ignore_patterns("build", ".cache"))
+    s = tmp / "site"
+    (s / "shell" / "layout").mkdir(parents=True)
+    (s / "shell" / "layout" / "page.html").write_text(LAYOUT)
+    if TOOLS:
+        assert main(["figs", "--root", root]) == 0
+    assert main(["site", "pages", "--site", str(s), "--root", root, "--downloads", "no"]) in (0, 1)
+    return s / "site" / "read"
+
+
+def page(site, rel: str) -> str:
+    return (site / rel / "index.html").read_text(encoding="utf-8")
+
+
+def test_the_pages_of_z0(site):
+    names = sorted(str(p.relative_to(site)) for p in site.rglob("index.html"))
+    assert "index.html" in names and "z0/index.html" in names
+    assert "z0/parity/index.html" in names and "z0/odd-sums/index.html" in names
+    data = json.loads((site / "volumes.json").read_text())
+    z0 = next(v for v in data["volumes"] if v["code"] == "Z0")
+    assert [c["num"] for c in z0["written"]] == [1, 2]
+    assert z0["url"] == "/read/z0/" and z0["files"] == {}
+    # the page of the volume: its cover, its state and its contents, and no second contents at the side
+    p = page(site, "z0")
+    assert 'class="vol-head"' in p and 'class="toc-head"' not in p
+    assert '<img src="/read/z0/cover.svg"' in p and (site / "z0" / "cover.svg").exists()
+    assert z0["cover"] == "/read/z0/cover.svg" and z0["first"].startswith("/read/z0/")
+    assert data["css"].startswith("/read/covers-") and (site / data["css"][len("/read/"):]).exists()
+
+
+def test_a_chapter_page(site):
+    p = page(site, "z0/parity")
+    # the template is filled and no field is left
+    assert "{{" not in p
+    assert '<link rel="canonical" href="https://physics3.tamnd.com/read/z0/parity/">' in p
+    # math for KaTeX, never a raw dollar
+    assert '<span class="tex">' in p and not re.search(r"\$[^ <]", re.sub(r"<[^>]+>", "", p))
+    # statements with their numbers, proofs, exercises with stars, solutions and hints in place
+    assert re.search(r'<div id="thm-even-or-odd" class="stmt theorem">', p)
+    assert '<span class="head">Theorem 1.2' in p
+    assert '<span class="prooftitle">Proof.</span>' in p
+    assert '<span class="stars" aria-label="Two stars">★★</span>' in p
+    assert re.search(r'<details class="sol" id="sol-exr-[\w-]+">', p)
+    assert re.search(r'<details class="hint" id="hint-exr-[\w-]+">', p)
+    assert '<details class="lean"><summary>' in p
+    # no heading skips a level, and no style attribute is left
+    levels = [int(x) for x in re.findall(r"<h([1-6])\b", p)]
+    assert all(b <= a + 1 for a, b in zip(levels, levels[1:], strict=False))
+    assert " style=" not in p
+    # a figure is an <svg> in the page, with ids of its own, and points at its program
+    if TOOLS:
+        svg = re.search(r'<svg [^>]*data-fig="z0-pairs".*?</svg>', p, flags=re.S).group(0)
+        assert 'class="fig-img" role="img" aria-labelledby="z0-pairs--title"' in svg
+        assert re.search(r'<title id="z0-pairs--title">[^<]+</title>', svg)
+        assert not (site / "z0" / "figs" / "z0-pairs.svg").exists()
+        ids = re.findall(r'\sid="([^"]+)"', svg)
+        assert ids and all(i.startswith("z0-pairs--") for i in ids)
+        page_ids = re.findall(r'\sid="([^"]+)"', p)
+        assert len(page_ids) == len(set(page_ids))
+        refs = re.findall(r'url\(#([^)]+)\)', svg) + re.findall(r'href="#([^"]+)"', svg)
+        assert all(r in ids for r in refs)
+    assert '<a class="fig-src" href="https://github.com/tamnd/physics3-handbook/blob/main/figs/Z0/z0-pairs.py">' in p
+    # the next page, and the source of the page
+    assert '<nav class="pager"' in p and 'rel="next" href="/read/z0/odd-sums/"' in p
+    assert 'class="page-src"' in p
+
+
+def test_a_go_listing(site):
+    from phb import codestyle
+    p = page(site, "z0/odd-sums")
+    # the style of the code is one file next to the pages, linked from each page
+    name = codestyle.web_css_name()
+    assert (site / name).read_text() == codestyle.web_css()
+    assert f'<link rel="stylesheet" href="/read/{name}">' in p
+    # the file name over the listing goes to the file, and the code is highlighted without line anchors
+    assert ('<div class="codesrc">\n<p><a href="https://github.com/tamnd/physics3-handbook/blob/main/'
+            'examples/Z0/oddsum/oddsum.go"><code>examples/Z0/oddsum/oddsum.go</code></a></p>') in p
+    assert '<pre class="sourceCode go">' in p and '<span class="op">:=</span>' in p
+    assert 'href="#cb' not in p
+
+
+def test_links_go_to_their_pages(site):
+    ids = {}
+    for f in site.rglob("index.html"):
+        rel = f.parent.relative_to(site).as_posix()
+        url = "/read/" if rel == "." else f"/read/{rel}/"
+        for i in re.findall(r'\sid="([^"]+)"', f.read_text()):
+            ids.setdefault(url, set()).add(i)
+    for f in site.rglob("index.html"):
+        for href in re.findall(r'href="(/read/[^"#]*)#([^"]+)"', f.read_text()):
+            assert href[1] in ids.get(href[0], set()), href
+
+
+def test_the_state_of_a_volume(site):
+    z0 = json.loads((site / "volumes.json").read_text())["volumes"][0]
+    assert z0["complete"] and z0["status"] == "Complete, 2 chapters"
+    shelf = page(site, ".")
+    assert '<li class="book">' in shelf and "Complete, 2 chapters" in shelf
+    # the cover repeats the title link, so the keyboard and a screen reader skip it
+    assert 'class="book-cover" href="/read/z0/" tabindex="-1" aria-hidden="true"' in shelf
+
+
+def test_the_card_of_a_draft():
+    from phb.reader import book_card
+
+    def s(key, **kw):
+        return {"site.read": "Read", "site.pdf": "PDF", "site.epub": "EPUB"}[key]
+    x = {"code": "A1", "title": "Linear <Algebra>", "url": "/read/a1/", "first": "/read/a1/preface/",
+         "cover_html": "<span></span>", "level_name": "Undergraduate", "status": "3 of 11 chapters written",
+         "files": {"pdf": "https://example.org/A1.pdf"}}
+    card = book_card(x, s, h=2)
+    assert "<h2 class=\"book-title\"><a href=\"/read/a1/\">Linear &lt;Algebra&gt;</a></h2>" in card
+    assert '<a href="/read/a1/preface/">Read</a> <a href="https://example.org/A1.pdf">PDF</a>' in card
+    assert "3 of 11 chapters written" in card and "EPUB" not in card
+
+
+def test_a_raster_figure(tmp_path):
+    """A program that draws a PNG (phb/figs.py allows base.png): the reader copies the PNG with its own colours and
+    gives its size at its resolution. Before, the reader knew only SVG, and `phb site` stopped with "the figure ...
+    is not drawn"."""
+    if not shutil.which("pandoc"):
+        pytest.skip("needs pandoc")
+    from PIL import Image
+    root = str(tmp_path / "handbook")
+    shutil.copytree(ROOT, root, ignore=shutil.ignore_patterns("build", ".cache"))
+    figs = os.path.join(root, "figs", "Z0")
+    for f in os.listdir(figs):
+        if f.startswith("z0-pairs.") and not f.endswith((".py", ".yaml")):
+            os.remove(os.path.join(figs, f))
+    Image.new("RGB", (600, 300), (200, 30, 30)).save(os.path.join(figs, "z0-pairs.png"), dpi=(300, 300))
+    s = tmp_path / "site"
+    (s / "shell" / "layout").mkdir(parents=True)
+    (s / "shell" / "layout" / "page.html").write_text(LAYOUT)
+    assert main(["site", "pages", "--site", str(s), "--root", root, "--downloads", "no", "--lang", "en"]) == 0
+    read = s / "site" / "read"
+    p = page(read, "z0/parity")
+    assert '<img src="/read/z0/figs/z0-pairs.png" width="192" height="96" loading="lazy" data-fig="z0-pairs"' in p
+    assert (read / "z0" / "figs" / "z0-pairs.png").read_bytes() == open(os.path.join(figs, "z0-pairs.png"),
+                                                                         "rb").read()
+    assert not (read / "z0" / "figs" / "z0-pairs.svg").exists()
+
+
+# ---------------------------------------------------------------------------------------------- P001 in phb check
+def _copy(tmp_path, vi: bool = False) -> str:
+    root = str(tmp_path / "handbook")
+    shutil.copytree(ROOT, root, ignore=shutil.ignore_patterns("build", ".cache"))
+    if vi:
+        from phb import languages
+        own = open(languages.path(), encoding="utf-8").read()
+        with open(os.path.join(root, "i18n", "languages.yaml"), "w", encoding="utf-8") as f:
+            f.write(own.replace("state: planned", "state: active", 1))
+    return root
+
+
+def _p001(root: str, web: bool = True) -> list:
+    from phb.book import Book
+    from phb.check import check
+    return [d for d in check(Book(root), None, web_pages=web) if d.code == "P001"]
+
+
+@pytest.fixture
+def web(monkeypatch, tmp_path):
+    if not shutil.which("pandoc"):
+        pytest.skip("needs pandoc")
+    monkeypatch.delenv("PHB_NO_WEB", raising=False)
+    monkeypatch.setenv("PHB_WEB_DIR", str(tmp_path / "web-store"))
+
+
+def test_check_runs_the_reader(tmp_path, web, monkeypatch):
+    """A figure that the reader cannot use is a fault of phb check (P001), not of the next deploy. The PNG picture of
+    v0.1.6: F003 found the picture beside its program, and only `phb site pages` stopped. Here the reader takes only
+    SVG, as before 0.2.6, and the check gives the fault at the program of the figure."""
+    from PIL import Image
+
+    from phb import reader
+    root = _copy(tmp_path)
+    figs = os.path.join(root, "figs", "Z0")
+    for f in os.listdir(figs):
+        if f.startswith("z0-pairs.") and not f.endswith((".py", ".yaml")):
+            os.remove(os.path.join(figs, f))
+    Image.new("RGB", (600, 300), (200, 30, 30)).save(os.path.join(figs, "z0-pairs.png"), dpi=(300, 300))
+    real = reader.figure_file
+    monkeypatch.setattr(reader, "figure_file", lambda *a, **k: p if (p := real(*a, **k)) and p.endswith(".svg")
+                        else None)
+    found = _p001(root)
+    assert [(d.path, d.level) for d in found] == [("figs/Z0/z0-pairs.py", "fault")]
+    assert "the figure z0-pairs is not drawn" in found[0].msg and "figs/Z0/z0-pairs.svg" in found[0].hint
+    assert _p001(root, web=False) == []
+    monkeypatch.setenv("PHB_NO_WEB", "1")
+    assert _p001(root) == []
+
+
+def test_an_error_of_the_reader_is_a_fault(tmp_path, web, monkeypatch):
+    from phb import reader
+
+    def broken(md):
+        raise reader.Fault("pandoc failed: no such filter")
+    monkeypatch.setattr(reader, "pandoc", broken)
+    found = _p001(_copy(tmp_path))
+    assert len(found) == 1 and found[0].path.endswith("volume.yaml") and found[0].level == "fault"
+    assert "the reader stops: Fault: pandoc failed: no such filter" in found[0].msg
+
+
+def test_a_clean_book_has_no_p001_and_no_double(tmp_path, web, monkeypatch):
+    """The dry run converts the volumes again; the diagnostics of the check stay the same, with no copies, and the
+    temporary pages are gone."""
+    import tempfile
+
+    from phb.book import Book
+    from phb.check import check
+    root = _copy(tmp_path)
+    tmp = tmp_path / "tmp"          # not the shared temporary folder, where other checks may run at the same time
+    tmp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp))
+    with_web = check(Book(root), None)
+    assert [str(d) for d in with_web] == [str(d) for d in check(Book(root), None, web_pages=False)]
+    assert not [n for n in os.listdir(tmp) if n.startswith("phb-web-")]
+
+
+def test_check_runs_the_reader_of_each_language(tmp_path, web, monkeypatch):
+    """The deploy writes /vi/read/ too, so the check of English runs the reader of each active language on its
+    translated volumes, and `phb check --lang vi` the reader of Vietnamese."""
+    from phb import reader
+    from phb.book import Book
+    from phb.check import check
+    real = reader.run
+
+    def only_english(book, *a, **k):
+        if book.lang is not None:
+            raise KeyError("site.vi_only")
+        return real(book, *a, **k)
+    monkeypatch.setattr(reader, "run", only_english)
+    root = _copy(tmp_path, vi=True)
+    found = _p001(root)
+    assert len(found) == 1 and found[0].msg.startswith("vi: the web reader cannot make the pages: Z0: the reader "
+                                                       "stops: KeyError")
+    assert [d.code for d in check(Book(root, "vi"), None) if d.code == "P001"] == ["P001"]
+    assert _p001(_copy(tmp_path / "en")) == []
+
+
+def test_the_dry_run_runs_only_for_a_changed_volume(tmp_path, web, monkeypatch):
+    """A dry run that passed keeps its key; the next check runs the reader again only when the volume changed."""
+    import glob
+
+    from phb import reader
+    root = _copy(tmp_path)
+    assert _p001(root) == [] and len(os.listdir(tmp_path / "web-store")) == 1
+    calls = []
+    monkeypatch.setattr(reader, "run", lambda *a, **k: calls.append(1) or ([], ["Z0: a fault"]))
+    assert _p001(root) == [] and calls == []
+    md = sorted(glob.glob(os.path.join(root, "content", "Z0-*", "*", "*.md")))[0]
+    with open(md, "a", encoding="utf-8") as f:
+        f.write("\nOne more sentence.\n")
+    assert [d.msg for d in _p001(root)] == ["the web reader cannot make the pages: Z0: a fault"] and calls == [1]
+
+
+def test_the_reader_has_no_style_attribute(site):
+    """The pages of the reader pass the rule of site/check_site.py: no style attribute outside KaTeX. The tint of
+    each cover is a class (cloth-Z0) of covers-<hash>.css."""
+    import importlib.util
+
+    from phb import website
+    spec = importlib.util.spec_from_file_location("check_site", website.tool("check_site.py"))
+    check_site = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check_site)
+    pages = list(site.rglob("*.html"))
+    assert pages
+    for f in pages:
+        p = check_site.Page()
+        p.feed(f.read_text(encoding="utf-8"))
+        assert not [x for x in p.problems if x.startswith("style attribute")], f
+    assert "cloth-Z0" in page(site, "z0")
+    data = json.loads((site / "volumes.json").read_text())
+    assert ".cloth-Z0 {" in (site / data["css"][len("/read/"):]).read_text()
+
+
+def test_the_math_of_a_blurb_goes_to_katex():
+    """A blurb of the plan with $...$ (T1) gives the math as <span class="tex"> for KaTeX, not a dollar sign in the
+    text, which stopped the check of the site on 2026-12-15."""
+    from phb import reader
+    out = reader.inline_tex(r"when $x^2 \equiv a \pmod p$ has a solution, & more")
+    assert out == r'when <span class="tex">x^2 \equiv a \pmod p</span> has a solution, &amp; more'
+    assert reader.inline_tex("costs 5 dollars") == "costs 5 dollars"
+    assert "$" not in reader.meta(reader.inline_tex(r"when $x^2 \equiv a$ holds"))
+
+
+def test_phb_check_finds_a_blurb_that_the_site_cannot_show(tmp_path):
+    """P002: the paragraph Why read it. of the plan goes to the shelf and the volume page, so its faults show in
+    phb check and not in the check of the site at the end of a deploy."""
+    from phb import catalogue
+    d = tmp_path / "docs" / "plan" / "roadmap"
+    d.mkdir(parents=True)
+    (d / "A-algebra.md").write_text(
+        "### A1 Good\n\n**Why read it.** The group $\\mathrm{GL}_n$ and $x^{2}$ are fine, and \\$5 is a price.\n\n"
+        "### A2 Bad\n\n**Why read it.** A lone $x and $\\frac{1}{2$ and \\mathbb{Z} and a — dash.\n",
+        encoding="utf-8")
+    faults = catalogue.blurb_faults(str(tmp_path))
+    assert {line for _, line, _ in faults} == {7}
+    msgs = " | ".join(m for _, _, m in faults)
+    assert "no partner" in msgs and "TeX outside" in msgs and "em dash" in msgs
+
+
+def test_a_new_commit_keeps_the_bytes_of_the_pages(tmp_path):
+    """The pages carry no commit, no date and no list of all the volumes: a commit that changes no text of a volume
+    gives the same bytes, so the deploy uploads none of them. build.js puts the commit in the footer."""
+    if not shutil.which("pandoc") or not shutil.which("git"):
+        pytest.skip("needs pandoc and git")
+    import subprocess
+    root = tmp_path / "handbook"
+    shutil.copytree(ROOT, root, ignore=shutil.ignore_patterns("build", ".cache"))
+
+    def git(*a):
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True,
+                       capture_output=True)
+
+    def build(name: str) -> dict:
+        s = tmp_path / name
+        (s / "shell" / "layout").mkdir(parents=True)
+        (s / "shell" / "layout" / "page.html").write_text(LAYOUT)
+        assert main(["site", "pages", "--site", str(s), "--root", str(root), "--downloads", "no"]) in (0, 1)
+        out = s / "site" / "read"
+        return {str(p.relative_to(out)): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", "one")
+    one = build("one")
+    series = root / "content" / "series.yaml"
+    series.write_text(series.read_text().replace("volumes: [Z0]", "volumes: [Z0, Z1]"))
+    git("commit", "-q", "-am", "two")
+    two = build("two")
+    sha = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
+    changed = sorted(k for k in one if k.endswith(".html") and one[k] != two.get(k))
+    assert changed == ["index.html"], changed     # only the list of volumes shows the new volume
+    z0 = two["z0/index.html"].decode()
+    assert sha[:7] not in z0 and 'data-built="Built from physics3-handbook {commit} on {date}."' in z0
+    assert '<script src="/read/build.js" defer></script>' in z0 and "/version.json" in two["build.js"].decode()
+    assert '<script src="/read/nav.js" defer></script>' in z0 and "phb-pack" in two["nav.js"].decode()
+    own = re.search(r'href="/read/(covers-[0-9a-f]{8}\.css)"', z0)[1]
+    assert ".cloth-Z0 {" in two[own].decode() and ".cloth-Z1" not in two[own].decode()
+    assert ".cloth-Z1 {" in two[json.loads(two["volumes.json"])["css"][len("/read/"):]].decode()
+
+
+def test_a_picture_in_the_page_has_ids_of_its_own():
+    from phb import reader
+    svg = ('<?xml version="1.0" encoding="UTF-8"?>\n<!-- drawn -->\n<svg xmlns="http://www.w3.org/2000/svg" '
+           'xmlns:xlink="http://www.w3.org/1999/xlink" width="30pt" height="15pt">'
+           '<defs><clipPath id="c1"><rect width="3" height="3"/></clipPath><g id="glyph-0-1"><path d="M0 0"/></g>'
+           '<linearGradient id="g"/></defs><g clip-path="url(#c1)"><use xlink:href="#glyph-0-1" x="1"/>'
+           '<use href="#glyph-0-1"/><rect fill="url(\'#g\')"/><a href="#elsewhere">x</a></g></svg>\n')
+    out = reader.inline_svg(svg, "s1-cars--", "Two &amp; three cars", "s1-cars", (40, 20))
+    assert out.startswith('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+                          'viewBox="0 0 30 15" width="40" height="20" class="fig-img" role="img" '
+                          'aria-labelledby="s1-cars--title" data-fig="s1-cars">'
+                          '<title id="s1-cars--title">Two &amp; three cars</title><defs>')
+    assert "<?xml" not in out and "<!--" not in out and 'width="30pt"' not in out
+    assert 'id="s1-cars--c1"' in out and 'clip-path="url(#s1-cars--c1)"' in out
+    assert 'xlink:href="#s1-cars--glyph-0-1"' in out and '<use href="#s1-cars--glyph-0-1"/>' in out
+    assert 'fill="url(#s1-cars--g)"' in out
+    assert '<a href="#elsewhere">' in out             # not an id of the picture: left as it is
+    own = reader.inline_svg('<svg viewBox="0 0 1 1"><title id="t">Own</title><desc>More</desc></svg>', "p--", "alt",
+                            "n", None)
+    assert own == ('<svg viewBox="0 0 1 1" class="fig-img" role="img" aria-labelledby="p--t" data-fig="n">'
+                   '<title id="p--t">Own</title><desc>More</desc></svg>')
