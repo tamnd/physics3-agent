@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import textwrap
 
 import pytest
 from conftest import BASE
@@ -18,6 +19,7 @@ from phb import blocks, languages, reader
 from phb.__main__ import main
 from phb.book import Book
 from phb.check import check
+from phb.content import source_hash
 
 FALL = "content/Y1-counting/01-small-numbers/03-falling.md"
 FALL_TEXT = """
@@ -282,6 +284,31 @@ def test_k006_with_no_registry_yet(handbook, monkeypatch, tmp_path_factory):
     d, md = moving(handbook, monkeypatch, tmp_path_factory, "Orbit_1", "spring", None)
     assert [(c, p, line) for c, p, line, _ in d] == [("S004", INDEX, 5)]
     assert 'interactive="Orbit_1"' not in md
+
+
+VI_FALL = "i18n/vi/Y1-counting/01-small-numbers/03-falling.md"
+
+
+def vietnamese(root: str, body: str) -> str:
+    """The handbook with Vietnamese active and a translation of FALL with this body."""
+    md_of(root, "vi")
+    en = open(os.path.join(root, FALL), encoding="utf-8").read()
+    os.makedirs(os.path.dirname(os.path.join(root, VI_FALL)), exist_ok=True)
+    with open(os.path.join(root, VI_FALL), "w", encoding="utf-8") as f:
+        f.write(f"---\ntitle: Rơi\nsource: {FALL}\nsource_hash: {source_hash(en)}\ntranslator: t\n"
+                f"reviewed_by: \"\"\n---\n" + body)
+    return root
+
+
+def test_the_checks_of_a_translation(handbook):
+    """phb check --lang vi runs K001 to K006 on the translated files."""
+    body = textwrap.dedent(FALL_TEXT).split("---\n", 2)[2]
+    root = vietnamese(handbook(PHYS), body.replace("Balls roll down a slope", "Bi lăn xuống dốc"))
+    d = [x for x in check(Book(root, "vi")) if x.level in ("fault", "warning")]
+    assert d == []
+    root = vietnamese(root, body.replace(" [@euclid300]", "").replace("They do not, as @lab:ramp shows.", "Không."))
+    d = [(x.code, x.path, x.line) for x in check(Book(root, "vi")) if x.code.startswith("K")]
+    assert d == [("K002", VI_FALL, 27), ("K004", VI_FALL, 43)]
 
 
 def test_r001_the_prefix_of_each_kind(handbook):

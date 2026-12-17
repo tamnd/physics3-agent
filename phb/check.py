@@ -663,7 +663,8 @@ def _line_of_key(root: str, rel: str, key: str) -> int:
 
 def check_lang(book: Book, codes: list[str] | None = None, web_pages: bool = True) -> Diags:
     """The checks of a translation (`phb check --lang vi`): the checks of translation.py on the translated files, the
-    faults that the converter finds in them (as R002 for a reference to no label), the terms (I002), and the strings
+    faults that the converter finds in them (as R002 for a reference to no label), the terms (I002), the physics
+    blocks (K001 to K006), and the strings
     of the languages (I003). The diagnostics of the English files are the business of `phb check`."""
     from . import translation
 
@@ -675,6 +676,7 @@ def check_lang(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
             continue
         _, _, conv = book.markdown(v)
         translation.terms(book, v, conv, book.diags)
+        blocks.check_volume(book, v, conv, book.diags)     # K001 to K005 on the translated files
         if v.translation.get("total", 0) > v.translation.get("missing", 0):
             figure_labels_stored(book, v, book.diags)
     languages.check_strings(book.root, book.diags)
