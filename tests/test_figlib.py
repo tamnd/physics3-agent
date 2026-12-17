@@ -303,6 +303,22 @@ def test_scan_finds_decorated_figures(tmp_path):
     assert figs.known(root, "T1") >= {"t1-pair", "t1-lone"}
 
 
+def test_scan_decorator_on_several_lines(tmp_path):
+    prog = ('from phb.figlib import HALF, figure\n\n\n'
+            '@figure("t1-long", size=(HALF, 1),\n'
+            '        alt="a long text "\n'
+            '            "on two lines")\n'
+            'def long(c):\n'
+            '    c.point((0, 0))\n\n\n'
+            '@figure("t1-short", size=(HALF, 1))\n'
+            'def short(c):\n'
+            '    c.point((0, 0))\n')
+    path = tmp_path / "t1-two.py"
+    path.write_text(prog)
+    found = {p.name: (p.function, p.line) for p in figs.scan(str(path), "T1")}
+    assert found == {"t1-long": ("long", 4), "t1-short": ("short", 11)}
+
+
 def test_uses_where_and_index(tmp_path):
     root = book(tmp_path)
     used = figs.uses(root, "T1")

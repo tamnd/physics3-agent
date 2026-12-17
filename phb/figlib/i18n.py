@@ -9,7 +9,9 @@ i18n/<folder>/figs/<code>/<program>.yaml, that maps each English label to its tr
     "one line": "một dòng"
 
 `phb figs --lang vi` then draws a second picture of each figure of that program, <name>.vi.pdf and <name>.vi.svg in
-.cache/figs/<code>/, next to the English one, with each label of the map replaced. The Vietnamese books and the
+.cache/figs/<code>/, next to the English one, with each label of the map replaced. In a language of DECIMAL_COMMA
+the numbers of the labels also get a decimal comma (decimal_comma), so a figure with numbers but no words wants a
+sidecar too: a file with only a comment line is enough. The Vietnamese books and the
 /vi/ pages of the site use it; a figure with no sidecar stays English. A label the map does not have stays English,
 and `phb check --lang vi` lists it (I006, a warning).
 
@@ -202,6 +204,27 @@ def translate(tikz: str, words: dict[str, str]) -> str:
         new = words.get(norm(label))
         if new:
             tikz = tikz[:a] + pre + new + post + tikz[b:]
+    return tikz
+
+
+# the folders of the languages that write a decimal comma: 9,81 in Vietnamese, 9.81 in English
+DECIMAL_COMMA = frozenset({"vi"})
+DECIMAL = re.compile(r"(?<=\d)\.(?=\d)")
+
+
+def decimal_comma(tikz: str) -> str:
+    """The TikZ picture with a decimal comma in each number of each label: 0.5 becomes 0{,}5 in math (the braces
+    keep TeX from adding a space after the comma) and 0,5 in text. Only the texts of the nodes change, not the
+    coordinates."""
+    for a, b in reversed(bodies(tikz)):
+        body = tikz[a:b]
+        out, last = [], 0
+        for m in MATH.finditer(body):
+            out.append(DECIMAL.sub(",", body[last:m.start()]))
+            out.append(DECIMAL.sub("{,}", m.group(0)))
+            last = m.end()
+        out.append(DECIMAL.sub(",", body[last:]))
+        tikz = tikz[:a] + "".join(out) + tikz[b:]
     return tikz
 
 

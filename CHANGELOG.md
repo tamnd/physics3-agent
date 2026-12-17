@@ -37,12 +37,18 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 - The physics blocks of the content format: `law`, `model`, `derivation`, `estimate`, `experiment`, `lab`, `safety`, `simulation`, `misconception` and `state` (phb/blocks.py). Laws, models, derivations, estimates, experiments, labs and simulations take a number from the counter of the statements; a law, a model and a derivation take a Lean tie as a statement does. Each block has its LaTeX environment, its EPUB style and its words in English and Vietnamese. S004 checks the attributes of a lab (`kind`, `kit`, `data`, `adult`), the program of a simulation (`sim`) and that a safety block is inside a lab.
 - K001 to K006: the evidence of a law, the source of an experiment, the program, the test and the README of a simulation in `sims/<code>/<name>/`, the section or the lab of a misconception, the volume, the date and the sources of a state, and the moving figure that `interactive=<name>` on a figure or a simulation names in the registry `site/figures/`.
+- `phb.figlib.physics`, the physics kit for figures: forces, components and sums of vectors, free-body diagrams, blocks, balls, surfaces, springs, pulleys, ropes over pulleys, inclines, the field lines and the equipotentials of point charges, circuit parts (resistor, capacitor, inductor, battery, switch, meter, lamp, current), plot frames with units, error bars, a weighted straight-line fit, CSV tables, and orbits by Kepler's equation. Import it with `from phb.figlib import physics as ph`. Eight new examples are in the gallery, and `tests/test_figlib_physics.py` tests the kit.
+- In Vietnamese figures (`phb figs --lang vi`) a decimal point in a label becomes a decimal comma: `0.5` becomes `0{,}5` in math and `0,5` in text. The coordinates of the drawing do not change.
 
 ### Changed
 
 - L006: while `lean/book.json` does not exist, a `::: lean` box with no tie is a warning, not a fault, so that the writers can put the boxes in before physics3-lean exports the file. It is a fault again once the file exists.
 - The accent of the figures is the rust red A1381B of the site in every volume (`accent`, also named `rust`), in place of the teal hue of the shelf. `style.ACCENT_DARK` F2A07F is the accent of the site in dark mode, for a dark variant of a figure; phb draws none yet. The shelf hue of a volume is in `style.shelf_accent()`, and the PDF headings still use it. The cache of a figure does not follow the library: draw the figures again with `phb figs --volume <code> --force`.
 - A label is at least 9 pt (`style.LABEL_MIN`), and a number on a tick at least 8 pt (`style.TICK_MIN`, `label(..., tick=True)`): a program that asks for a smaller size gets these. The words of a grey label are in `mutedtext` 4B5563, a darker grey than the grey lines. A `\frac` in a label is set at the size of the label, as `\dfrac` (not on a tick).
+
+### Fixed
+
+- `phb figs` finds a figure whose `@figure(...)` goes on to more lines, as with a long `alt` text. Before, such a program failed with "no @figure".
 
 ## [0.0.2] - 2026-12-17
 
