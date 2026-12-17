@@ -14,3 +14,6 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 - The LaTeX style is `tex/physics3.sty` and the pandoc filter is `filters/phb.lua`. The LaTeX macros start with `\phb`.
 - The rule codes are the same as in `mhb`, so that a fault has the same code in the two projects.
 - The test volume Z0 keeps its mathematics, because it tests the format.
+- CI: `.github/workflows/ci.yml` runs `scripts/ci.sh` on each push to `main` and on each pull request, with pinned actions, pandoc 3.14 and Tectonic 0.17.0, read-only permissions and one run for each ref.
+- Releases: `.github/workflows/release.yml` runs on the push of a tag `v*`. It checks that the tag is the version of `phb`, runs `uv build` and attaches the wheel and the sdist to the release. Only this job can write to the repository, and its actions are pinned by SHA.
+- Dependabot updates the GitHub Actions and the uv lock each week, with the label `kind/ci`.

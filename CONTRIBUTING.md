@@ -37,3 +37,12 @@ These rules hold for docs, comments in the source of the handbook, commit messag
 ## Merge
 
 The author merges with a squash merge when all checks pass.
+
+## Release
+
+1. Set the version in `pyproject.toml` and `phb/__init__.py`, run `uv lock`, and move the lines of "Unreleased" in `CHANGELOG.md` to a new section with the version and the date.
+2. Merge this change to `main`.
+3. Push a tag with the version: `git tag v0.0.2 && git push origin v0.0.2`.
+4. Make the release with the notes of the new section: `gh release create v0.0.2 --title v0.0.2 --notes-file notes.md`.
+
+The workflow `release.yml` builds the wheel and the sdist with `uv build` and attaches them to the release. It stops if the tag is not the version of `phb`. If the workflow cannot run, run `uv build` on a developer host and attach the files with `gh release upload v0.0.2 dist/*.whl dist/*.tar.gz`.
