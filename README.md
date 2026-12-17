@@ -27,25 +27,25 @@ uv tool install --from git+https://github.com/tamnd/physics3-agent phb
 Each command works on one handbook. Give its folder with `--root`; without it, `phb` takes `$PHB_ROOT`, else the nearest folder above the current one with an `EDITION` file, else the current folder. When `agent_version` in `EDITION` names another version than this `phb`, the first line of the output is a warning, and the command still runs.
 
 ```sh
-phb check --root ../physics3-handbook                 # all volumes
-phb check --volume A1 --format json                # one volume, as JSON
-phb build --volume A1                              # build/A1-linear-algebra-<version>.pdf and .epub
-phb build --volume A1 --formats tex                # only the LaTeX, in build/A1/
+phb check --root ../physics3-handbook              # all volumes
+phb check --volume M1 --format json                # one volume, as JSON
+phb build --volume M1                              # build/M1-mechanics-<version>.pdf and .epub
+phb build --volume M1 --formats tex                # only the LaTeX, in build/M1/
 phb build --volume all --jobs 6                     # the books that changed, six at a time (default: the cores less two)
-phb figs --volume A1                               # draw the figures into .cache/figs/A1/, and the pictures of each active language
-phb figs --volume A1 --lang en                     # only the English figures
-phb number --volume A1                             # list the labels with their numbers
+phb figs --volume M1                               # draw the figures into .cache/figs/M1/, and the pictures of each active language
+phb figs --volume M1 --lang en                     # only the English figures
+phb number --volume M1                             # list the labels with their numbers
 phb i18n status --lang vi --files                  # the state of the Vietnamese translation, file by file
 phb check --lang vi --volume S1                    # the checks of the Vietnamese files of S1
-phb build --volume S1 --lang vi                    # build/S1-numbers-<version>-vi.pdf and .epub
-phb figs --volume S23 --lang vi                    # draw the figures of S23 with the Vietnamese labels of i18n/vi/figs/
+phb build --volume S1 --lang vi                    # build/S1-pushes-and-pulls-<version>-vi.pdf and .epub
+phb figs --volume S14 --lang vi                    # draw the figures of S14 with the Vietnamese labels of i18n/vi/figs/
 phb rules --check docs/quality.md                  # the table of the rules in docs/quality.md is the list of phb
 ```
 
 `phb check` prints one line for each problem, in the form that editors read:
 
 ```text
-content/A1-linear-algebra/02-systems/03-row-reduction.md:41:17: R002 fault: @thm:rank-nulity names no label
+content/M1-mechanics/02-motion/03-acceleration.md:41:17: R002 fault: @eq:constant-acceleraton names no label
 ```
 
 The exit code is 0 when there is no fault, 1 when a check or a build fails, and 2 for a wrong command line. `--format github` writes annotations for GitHub Actions.
@@ -353,7 +353,7 @@ The default is no `--remote`: the books build on the Mac. A measure on 2026-12-1
 | `filters/site.lua` | The pandoc filter from the Markdown of a volume to the HTML of the web reader |
 | `web/book.css` | The style of the EPUB |
 | `phb/publish.py`, `phb/gitsync.py`, `phb/csp.py`, `phb/stamp.py` | `phb publish`: the lock, the log, the clones, the check of the CSP, the build stamp and the checks after a deploy |
-| `site/` | The tools of the website: `build.sh`, `deploy.sh`, `publish.sh` (`phb publish` from any folder, run from a copy of the committed files so that a move of the checkout during a publish does not mix two versions), `gen.py` (the computed figures of the home page), `home.py` (the written chapters on the home page), `tex.mjs` (KaTeX at build time), `fingerprint.py` (the hash of each style sheet and script in its links), `check_site.py`, and the package files of KaTeX |
+| `site/` | The tools of the website: `build.sh`, `deploy.sh`, `publish.sh` (`phb publish` from any folder, run from a copy of the committed files so that a move of the checkout during a publish does not mix two versions), `gen.py` (the computed figures and tables of the pages of `shell/`), `home.py` (the written chapters on the home page), `tex.mjs` (KaTeX at build time), `fingerprint.py` (the hash of each style sheet and script in its links), `check_site.py`, and the package files of KaTeX |
 | `tests/` | The tests, run with pytest |
 | `testdata/handbook/` | The test volume Z0, a small handbook that uses each form of the format |
 | `scripts/ci.sh` | The checks that CI runs: ruff, pytest, the text rules and the build of the test volume |

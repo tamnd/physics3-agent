@@ -4,6 +4,22 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-17
+
+### Added
+
+- The 12 shelves of Physics 3.0 in the site tools: S School physics, F Foundations and methods, M Mechanics and dynamics, E Electromagnetism, optics and plasma, T Thermal and statistical physics, Q Quantum physics and quantum information, R Relativity and gravitation, C Condensed matter and materials, H Nuclear, particle and field theory, A Astrophysics and cosmology, B Physics of life, Earth and technology, X Frontiers.
+- A cloth colour and a cover picture for each shelf (`phb/cover.py`): error bars on a power law (F), the phase portrait of a pendulum (M), the field of a dipole (E), the Maxwell distributions (T), the levels of the harmonic oscillator (Q), a spacetime diagram (R), a crystal lattice (C), tracks in a bubble chamber (H), orbits round a star (A), a double helix (B) and a Lissajous figure (X). The school shelf has a pendulum, with its own picture for S1, S2, S4 and S5.
+- The names of the shelves in English and Vietnamese (`shelf.*` in `strings.yaml`).
+- The figures of the about page (`site/gen.py`): Figure 1, the orbit of a planet for a launch speed, and Figure 2, the path of a ball for a launch angle, each with its readout. Table 1 of the map page: the 181 volumes of the roadmap by shelf and level. Each part is also in Vietnamese. The markers are `gen:orbit`, `gen:orbit-readout`, `gen:projectile`, `gen:projectile-readout` and `gen:shelf-map`, each also with `-vi`.
+- The words of the home page for physics (`site/home.py`), in English and Vietnamese.
+- `tests/test_site_physics.py`: the names of the shelves, the map, a card of each shelf on the home page in English and Vietnamese, the colours, the Worker `physics3` and the domain, and the env file of the deploy (`PHYSICS3_ENV`, else `$HOME/data/.env`) with no secret in the output.
+
+### Changed
+
+- The examples of the README use the volumes of Physics 3.0.
+- `site/gen.py` does not have the old figures of the copy (a linear map and the Riemann sums) and their markers `gen:linear-map` and `gen:riemann`.
+
 ## [0.0.1] - 2026-12-17
 
 ### Added
