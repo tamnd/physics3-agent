@@ -1,0 +1,1040 @@
+"""Draw the figures: figs/<code>/<name>.py to figs/<code>/<name>.svg beside the program, and to
+.cache/figs/<code>/<name>.pdf and <name>.svg for the build.
+
+A figure program is a Python file in one of three forms:
+
+    def tikz() -> str            the body of a tikzpicture, in the fonts and colours of the book
+    def draw(base: str) -> None  writes base.pdf and base.svg (or base.png) itself, for example with matplotlib
+    @figure("name", size=...)    one or more figures of the library phb.figlib (see docs/figures.md)
+
+The first two forms make one figure, named after the file. A module with the decorator makes one figure for each
+decorated function, named in the decorator. Files whose names start with "_" are helpers.
+
+The TikZ figures of a volume are compiled in one standalone document with Tectonic, one figure per page. pdfseparate
+splits the pages into <name>.pdf, and pdftocairo makes <name>.svg. The cache keeps <name>.hash, the sha256 of the
+program, of the helpers of its folder, of the preamble and of the library, so a figure is drawn again only when one
+of them changes. Each drawing also goes to a store outside the clone, keyed by that hash (store_dir()), so that
+each clone of the handbook on a computer takes the figures that did not change from there.
+
+The picture beside the program, figs/<code>/<name>.svg, is the SVG of the cache made small (numbers rounded) and
+stamped with a <metadata id="m3-figure"> element: the name, the source path, the function, the labels of the
+figure blocks that use it, and the sha256 of its source (the program and the helpers). The PDF of the cache carries
+the same record in its document information (M3Figure, and the source in Subject). Two runs give the same bytes.
+F003 of `phb check` compares the sha256 of the picture with the source.
+"""
+
+from __future__ import annotations
+
+import ast
+import contextlib
+import glob
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+
+FONT = r"""\usepackage{fontspec}
+\usepackage{amsmath}
+\usepackage[warnings-off={mathtools-colon,mathtools-overbracket}]{unicode-math}
+\setmainfont{LibertinusSerif}[Extension=.otf,UprightFont=*-Regular,ItalicFont=*-Italic,BoldFont=*-Bold,BoldItalicFont=*-BoldItalic]
+\setsansfont{LibertinusSans}[Extension=.otf,UprightFont=*-Regular,ItalicFont=*-Italic,BoldFont=*-Bold]
+\setmathfont{LibertinusMath-Regular.otf}
+"""
+META = "m3-figure"      # the id of the <metadata> element of the SVG, and (as M3Figure) the key of the PDF
+
+
+def preamble(code: str) -> str:
+    from .figlib.style import preamble_colours
+
+    return ("\\documentclass[tikz,border=2pt]{standalone}\n" + FONT + "\\usepackage{xcolor}\n"
+            "\\usetikzlibrary{arrows.meta,calc,positioning,decorations.pathreplacing}\n" + preamble_colours(code))
+
+
+def document(code: str, pictures: list[str]) -> str:
+    pics = [p if "\\begin{tikzpicture}" in p else f"\\begin{{tikzpicture}}\n{p}\n\\end{{tikzpicture}}"
+            for p in pictures]
+    return preamble(code) + "\\begin{document}\n" + "\n".join(pics) + "\n\\end{document}\n"
+
+
+@dataclass
+class Program:
+    code: str      # the volume
+    name: str      # the name of the figure
+    path: str
+    function: str = ""     # the decorated function, in the decorator form
+    line: int = 1          # the line of the decorator, or 1
+
+    @property
+    def folder(self) -> str:
+        return os.path.dirname(self.path)
+
+    def source(self, root: str) -> str:
+        """The place of the program from the root of the handbook, as path:line, with the function in the decorator
+        form: figs/A1/a1-planes.py:12 (function planes)."""
+        rel = os.path.relpath(self.path, root).replace(os.sep, "/")
+        return f"{rel}:{self.line}" + (f" (function {self.function})" if self.function else "")
+
+
+PROGRAM = re.compile(r"^(?:@(?:\w+\.)?figure\(|def (?:tikz|draw)\()", re.M)
+DECORATOR = re.compile(r"""^@(?:\w+\.)?figure\(\s*["']([A-Za-z0-9][\w-]*)["'][^\n]*\n(?:@[^\n]*\n)*def\s+(\w+)""", re.M)
+
+
+def scan(path: str, code: str) -> list[Program]:
+    """The figures of one program file, from its text (no Python runs): the decorated functions, or the file."""
+    text = open(path, encoding="utf-8").read()
+    found = [Program(code, m.group(1), path, m.group(2), text.count("\n", 0, m.start()) + 1)
+             for m in DECORATOR.finditer(text)]
+    return found or [Program(code, os.path.basename(path)[:-3], path)]
+
+
+def programs(root: str, code: str = "all") -> list[Program]:
+    out = []
+    for d in sorted(glob.glob(os.path.join(root, "figs", "*"))):
+        c = os.path.basename(d)
+        if not os.path.isdir(d) or (code != "all" and c not in code.split(",")):
+            continue
+        files = sorted(glob.glob(os.path.join(d, "*.py")))
+        imported = set().union(*(_imports(f) for f in files)) if files else set()
+        for f in files:
+            name = os.path.basename(f)[:-3]
+            if name.startswith("_") or (name in imported and not PROGRAM.search(open(f, encoding="utf-8").read())):
+                continue                    # a helper module of the folder, not a figure
+            out += scan(f, c)
+    return out
+
+
+def known(root: str, code: str) -> set[str]:
+    """The names of the figures of volume `code`."""
+    return {p.name for p in programs(root, code)}
+
+
+def cache_dir(root: str, code: str) -> str:
+    return os.path.join(root, ".cache", "figs", code)
+
+
+def store_dir() -> str:
+    """The store of drawn figures that every clone of the handbook on this computer shares: $PHB_FIG_DIR, else
+    $XDG_CACHE_HOME/phb/figs (~/.cache/phb/figs). An entry is <stamp[:2]>/<stamp>/ with the drawing (fig.pdf, fig.svg
+    or fig.png) as the program gave it, before the record of the labels goes into the PDF. The stamp has the name of
+    the figure, its program and helpers, the preamble, phb.figlib and the renderer, so a clone that is new, or that
+    lost its .cache/, takes each figure that did not change from the store."""
+    return os.environ.get("PHB_FIG_DIR") or os.path.join(
+        os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "phb", "figs")
+
+
+FIG_EXTS = (".pdf", ".svg", ".png")
+JOBS = max(1, os.cpu_count() or 4)      # the drawings at once: tectonic and matplotlib use one core each
+
+
+_CLONE = None
+
+
+def copy(src: str, dst: str) -> None:
+    """Copy src to dst. On macOS (APFS) the copy is a clone: it shares the blocks of src until one of the two
+    changes, so a clone of the handbook that takes its figures from the store takes no new space for them."""
+    global _CLONE
+    if sys.platform == "darwin":
+        if _CLONE is None:
+            try:
+                import ctypes
+                _CLONE = ctypes.CDLL(None, use_errno=True).clonefile
+            except (OSError, AttributeError):
+                _CLONE = False
+        if _CLONE:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(dst)
+            if _CLONE(os.fsencode(src), os.fsencode(dst), 0) == 0:
+                return
+    shutil.copyfile(src, dst)
+
+
+def to_store(base: str, key: str) -> None:
+    """Keep the drawing base.pdf/.svg/.png under its stamp in the store (once; a failure to write is no fault)."""
+    d = os.path.join(store_dir(), key[:2], key)
+    have = [e for e in FIG_EXTS if os.path.exists(base + e)]
+    if os.path.isdir(d):
+        with contextlib.suppress(OSError):
+            os.utime(d)      # in use: the prune keeps it
+        return
+    if not have:
+        return
+    try:
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+        tmp = tempfile.mkdtemp(prefix=".new-", dir=os.path.dirname(d))
+        for e in have:
+            copy(base + e, os.path.join(tmp, "fig" + e))
+        os.rename(tmp, d)
+    except OSError:
+        shutil.rmtree(locals().get("tmp", ""), ignore_errors=True)
+
+
+def from_store(base: str, key: str) -> bool:
+    """Copy the drawing of the stamp from the store to base.*; False when the store does not have it."""
+    d = os.path.join(store_dir(), key[:2], key)
+    files = [e for e in FIG_EXTS if os.path.exists(os.path.join(d, "fig" + e))]
+    if not any(e in files for e in (".pdf", ".png")):
+        return False
+    os.makedirs(os.path.dirname(base), exist_ok=True)
+    for e in FIG_EXTS:
+        if e in files:
+            copy(os.path.join(d, "fig" + e), base + e)
+        elif os.path.exists(base + e):
+            os.remove(base + e)
+    with contextlib.suppress(OSError):
+        os.utime(d)          # in use: the prune keeps it
+    return True
+
+
+def prune_store(days: int = 14, before: float = 0) -> int:
+    """Remove the entries of the store that no run used in `days` days (or since the time `before`); give back the
+    count removed."""
+    import time
+    root, n = store_dir(), 0
+    cut = before or time.time() - days * 86400
+    for top in glob.glob(os.path.join(root, "??")):
+        for d in glob.glob(os.path.join(top, "*")):
+            if os.path.isdir(d) and os.path.getmtime(d) < cut:
+                shutil.rmtree(d, ignore_errors=True)
+                n += 1
+    return n
+
+
+_IMPORTS: dict[tuple, frozenset[str]] = {}
+
+
+def _imports(path: str) -> frozenset[str]:
+    """The top modules a Python file imports (by its text; a file that does not parse imports nothing). Kept in a
+    process by the path, size and time of the file: a check asks for the same helpers thousands of times."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return frozenset()
+    key = (os.path.abspath(path), st.st_size, st.st_mtime_ns)
+    if key not in _IMPORTS:
+        _IMPORTS[key] = _parse_imports(path)
+    return _IMPORTS[key]
+
+
+def _parse_imports(path: str) -> frozenset[str]:
+    try:
+        tree = ast.parse(open(path, "rb").read(), path)
+    except (SyntaxError, ValueError):
+        return frozenset()
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            out |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            out.add(node.module.split(".")[0])
+    return frozenset(out)
+
+
+def helpers(p: Program, every: bool = False) -> list[str]:
+    """The other Python files of the folder that the picture depends on: each module of the folder that the program
+    imports (_s6.py or header.py, say), and the modules those import in turn. A new helper changes only the hashes
+    of the figures that import it. With `every`, all the helpers _*.py of the folder too, as phb 0.2.16 and before
+    did (see legacy_hash)."""
+    out = set(glob.glob(os.path.join(p.folder, "_*.py"))) if every else set()
+    todo = [p.path, *out]
+    while todo:
+        for m in _imports(todo.pop()):
+            f = os.path.join(p.folder, m + ".py")
+            if os.path.isfile(f) and f not in out and os.path.abspath(f) != os.path.abspath(p.path):
+                out.add(f)
+                todo.append(f)
+    return sorted(out)
+
+
+def source_hash(p: Program, every: bool = False) -> str:
+    """The sha256 of the program file and of the helpers that it imports (see helpers()): what the picture beside it
+    is from."""
+    h = hashlib.sha256(open(p.path, "rb").read())
+    for f in helpers(p, every):
+        h.update(os.path.basename(f).encode() + b"\0" + open(f, "rb").read())
+    return h.hexdigest()
+
+
+def legacy_hash(p: Program) -> str:
+    """The source_hash of phb 0.2.16 and before, with all the helpers _*.py of the folder. The record of a picture
+    with this hash is still current, so the pictures need no new commit; `phb figs` writes the new hash."""
+    return source_hash(p, every=True)
+
+
+_LIBRARY: list[str] = []
+
+
+def _library() -> str:
+    """The sha256 of the source of phb.figlib (read once in a process)."""
+    if _LIBRARY:
+        return _LIBRARY[0]
+    h = hashlib.sha256()
+    d = os.path.join(os.path.dirname(__file__), "figlib")
+    for f in sorted(glob.glob(os.path.join(d, "*.py"))):
+        h.update(os.path.basename(f).encode() + b"\0" + open(f, "rb").read())
+    _LIBRARY.append(h.hexdigest())
+    return _LIBRARY[0]
+
+
+def uses_figlib(p: Program) -> bool:
+    """The program, or one of its helpers, imports phb.figlib."""
+    return any(re.search(r"\bphb\.figlib\b|\bfrom\s+phb\s+import\b[^\n]*\bfiglib\b", open(f, encoding="utf-8").read())
+               for f in [p.path, *helpers(p)])
+
+
+_RENDERER: list[str] = []
+COUNTS = {"drawn": 0, "reused": 0, "failed": 0}     # the count of this process, for the summary of a publish
+
+
+def renderer() -> str:
+    """The versions of the programs that draw: tectonic (TikZ) and matplotlib."""
+    if not _RENDERER:
+        out = []
+        try:
+            out.append(subprocess.run(["tectonic", "--version"], capture_output=True, text=True).stdout.strip())
+        except OSError:
+            out.append("no tectonic")
+        try:
+            from importlib.metadata import version
+            out.append("matplotlib " + version("matplotlib"))
+        except Exception:       # noqa: BLE001 - no matplotlib: the programs that need it fail on their own
+            out.append("no matplotlib")
+        _RENDERER.append("; ".join(out))
+    return _RENDERER[0]
+
+
+def stamp(p: Program) -> str:
+    """What the cached drawing is from: the program and its helpers, its name, the preamble of the volume, the source
+    of phb.figlib when the program uses it, and the versions of tectonic and matplotlib. A change of any of them
+    draws the figure again. The files of figs/<code>/data/ are in the stamp too; for data elsewhere, `phb figs
+    --force` draws again."""
+    h = hashlib.sha256(source_hash(p).encode())
+    h.update(renderer().encode())
+    for f in sorted(glob.glob(os.path.join(p.folder, "data", "**", "*"), recursive=True)):
+        if os.path.isfile(f):
+            h.update(os.path.relpath(f, p.folder).encode() + b"\0" + open(f, "rb").read())
+    h.update(p.name.encode())
+    h.update(preamble(p.code).encode())
+    if uses_figlib(p):
+        h.update(_library().encode())
+    return h.hexdigest()
+
+
+def current(root: str, p: Program) -> bool:
+    """The cache has the figure, drawn from this program and this style."""
+    base = os.path.join(cache_dir(root, p.code), p.name)
+    have = os.path.exists(base + ".pdf") or os.path.exists(base + ".png")
+    return have and os.path.exists(base + ".hash") and open(base + ".hash").read() == stamp(p)
+
+
+def _load(path: str, code: str):
+    """Run a program file; give back the module and the figures it registered with the decorator."""
+    from . import figlib
+    from .figlib import style
+
+    style.use_volume(code)
+    name = "phbfig_" + re.sub(r"\W", "_", os.path.relpath(path))
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    figlib._collect = []
+    sys.path.insert(0, os.path.dirname(path))      # the helpers _*.py of the folder
+    keep, sys.dont_write_bytecode = sys.dont_write_bytecode, True     # no __pycache__ in figs/
+    try:
+        spec.loader.exec_module(mod)
+        return mod, {f.name: f for f in figlib._collect}
+    finally:
+        folder = os.path.dirname(os.path.abspath(path))
+        sys.path.remove(os.path.dirname(path))
+        sys.dont_write_bytecode = keep
+        figlib._collect = None
+        # the helpers of this folder leave sys.modules: figs/P1/c12kit.py is not figs/A1/c12kit.py
+        for k, m in list(sys.modules.items()):
+            f = getattr(m, "__file__", None)
+            if f and os.path.dirname(os.path.abspath(f)) == folder:
+                del sys.modules[k]
+
+
+def compile_tikz(code: str, items: list[tuple[str, str]], outdir: str, jobs: int = JOBS) -> list[str]:
+    """Compile the pictures [(name, tikz)] of one volume into outdir; give back the names that failed."""
+    if not items:
+        return []
+    with tempfile.TemporaryDirectory() as tmp:
+        open(os.path.join(tmp, "f.tex"), "w").write(document(code, [t for _, t in items]))
+        r = subprocess.run(["tectonic", "-X", "compile", "f.tex"], cwd=tmp, capture_output=True, text=True)
+        if r.returncode:
+            if len(items) == 1:
+                print(f"figure {items[0][0]} failed:\n{(r.stdout + r.stderr)[-3000:]}", file=sys.stderr)
+                return [items[0][0]]
+            bad = []   # find the bad figures one by one
+            for it in items:
+                bad += compile_tikz(code, [it], outdir, jobs)
+            return bad
+        subprocess.run(["pdfseparate", "f.pdf", "p-%d.pdf"], cwd=tmp, check=True)
+        for i, (name, _) in enumerate(items, 1):
+            shutil.move(os.path.join(tmp, f"p-{i}.pdf"), os.path.join(outdir, f"{name}.pdf"))
+
+    def svg(name):
+        subprocess.run(["pdftocairo", "-svg", os.path.join(outdir, f"{name}.pdf"),
+                        os.path.join(outdir, f"{name}.svg")], check=True)
+
+    with ThreadPoolExecutor(jobs) as ex:
+        list(ex.map(svg, [n for n, _ in items]))
+    return []
+
+
+def trim(png: str, pad: int = 24):
+    """Cut the white margin of a raster figure, and keep a pad of white pixels round the drawing."""
+    from PIL import Image, ImageChops
+    im = Image.open(png).convert("RGB")
+    box = ImageChops.difference(im, Image.new("RGB", im.size, (255, 255, 255))).getbbox()
+    if not box:
+        return
+    x0, y0, x1, y1 = box
+    im.crop((max(0, x0 - pad), max(0, y0 - pad), min(im.width, x1 + pad), min(im.height, y1 + pad))).save(
+        png, dpi=(300, 300))
+
+
+# ---------------------------------------------------------------------------------------------- where figures are used
+@dataclass
+class Use:
+    label: str       # fig:x, or "" for a figure block with no label
+    path: str        # from the root of the handbook
+    line: int
+
+
+FIGURE = re.compile(r"^:::+\s*figure\b(?:\s+(fig:[\w-]+))?[^\n{]*\{([^}\n]*)\}", re.M)
+FIGNAME = re.compile(r"(?:^|\s)fig=([\w-]+)")
+
+
+def uses(root: str, code: str = "all") -> dict[str, list[Use]]:
+    """For each figure name, the figure blocks of the text that use it: `::: figure fig:x {fig=name}`."""
+    out: dict[str, list[Use]] = {}
+    pattern = ["*"] if code == "all" else [f"{c.strip()}-*" for c in code.split(",")]
+    for vol in sorted(x for pat in pattern for x in glob.glob(os.path.join(root, "content", pat))):
+        for f in sorted(glob.glob(os.path.join(vol, "**", "*.md"), recursive=True)):
+            text = open(f, encoding="utf-8").read()
+            rel = os.path.relpath(f, root).replace(os.sep, "/")
+            for m in FIGURE.finditer(text):
+                n = FIGNAME.search(m.group(2))
+                if n:
+                    line = text.count("\n", 0, m.start()) + 1
+                    out.setdefault(n.group(1), []).append(Use(m.group(1) or "", rel, line))
+    return out
+
+
+# ---------------------------------------------------------------------------------------------- the picture beside it
+@dataclass
+class Record:
+    name: str
+    source: str
+    function: str
+    labels: list[str] = field(default_factory=list)
+    sha256: str = ""
+    alt: str = ""
+
+    def json(self) -> str:
+        d = {"name": self.name, "source": self.source, "function": self.function, "labels": self.labels,
+             "sha256": self.sha256}
+        if self.alt:
+            d["alt"] = self.alt
+        return json.dumps(d, ensure_ascii=False, separators=(", ", ": "))
+
+
+def record(root: str, p: Program, used: dict[str, list[Use]], alt: str = "") -> Record:
+    labels = sorted({u.label for u in used.get(p.name, []) if u.label})
+    rel = os.path.relpath(p.path, root).replace(os.sep, "/")
+    return Record(p.name, rel, p.function, labels, source_hash(p), alt)
+
+
+NUM = re.compile(r"-?\d+\.\d+")
+METAEL = re.compile(r'<!-- figure [^\n]*-->\n<metadata id="' + META + r'">[^<]*</metadata>\n')
+
+
+def _round(m: re.Match, nd: int) -> str:
+    s = f"{float(m.group(0)):.{nd}f}".rstrip("0").rstrip(".")
+    return "0" if s in ("-0", "") else s
+
+
+def small_svg(svg: str) -> str:
+    """The SVG of pdftocairo made smaller: numbers of paths to 2 decimals (1/100 pt), others to 3, colours as
+    #rrggbb, no attributes that repeat a default, and no blank space between elements."""
+    def attr(m: re.Match) -> str:
+        nd = 2 if m.group(1) == "d" else 3
+        return f'{m.group(1)}="' + NUM.sub(lambda k: _round(k, nd), m.group(2)) + '"'
+
+    svg = re.sub(r'\b(d|transform|x|y|width|height|viewBox|points|stroke-width|stroke-dasharray|stroke-miterlimit|'
+                 r'x1|y1|x2|y2|cx|cy|r|rx|ry)="([^"]*)"', attr, svg)
+    svg = re.sub(r">\s+<", ">\n<", svg)
+    # colours as #rrggbb, and no attribute that only repeats the default of SVG
+    svg = re.sub(r"rgb\(\s*([\d.]+)%,\s*([\d.]+)%,\s*([\d.]+)%\)",
+                 lambda m: "#" + "".join(f"{round(float(x) * 2.55):02x}" for x in m.groups()), svg)
+    svg = re.sub(r' (?:stroke-linecap="butt"|stroke-linejoin="miter"|stroke-opacity="1"|fill-opacity="1"|'
+                 r'fill-rule="nonzero")(?=[\s/>])', "", svg)
+    # the size in points, as the newer pdftocairo writes it (a bare number would be read as pixels)
+    svg = re.sub(r'(<svg\b[^>]*?\b(?:width|height)="[\d.]+)(")', r"\1pt\2", svg, count=1)
+    svg = re.sub(r'(<svg\b[^>]*?\b(?:width|height)="[\d.]+)(")', r"\1pt\2", svg, count=1)
+    return svg.strip() + "\n"
+
+
+def stamp_svg(svg: str, rec: Record) -> str:
+    """The SVG with the record of the figure as a comment and a <metadata> element after the opening <svg> tag (any
+    old record is replaced)."""
+    svg = METAEL.sub("", svg)
+    m = re.search(r"<svg\b[^>]*>\n?", svg)
+    if not m:
+        raise ValueError("not an SVG")
+    where = f"{rec.source}, function {rec.function}" if rec.function else rec.source
+    labels = ", ".join(rec.labels) or "no label"
+    text = rec.json().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    head = (f"<!-- figure {rec.name} from {where}; {labels} -->\n"
+            f'<metadata id="{META}">{text}</metadata>\n')
+    end = m.end()
+    return svg[:end] + ("" if svg[end - 1] == "\n" else "\n") + head + svg[end:]
+
+
+def read_record(path: str) -> dict | None:
+    """The record of a picture beside a program (SVG metadata or PNG text chunk), or None."""
+    if path.endswith(".png"):
+        try:
+            from PIL import Image
+            return json.loads(Image.open(path).text.get(META, "null"))
+        except (OSError, ValueError):
+            return None
+    try:
+        text = open(path, encoding="utf-8").read(400_000)
+    except OSError:
+        return None
+    m = re.search(r'<metadata id="' + META + r'">([^<]*)</metadata>', text)
+    if not m:
+        return None
+    try:
+        return json.loads(m.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"))
+    except ValueError:
+        return None
+
+
+def pdf_info(path: str, rec: Record):
+    """Add the record to the document information of a PDF, as an incremental update: Title is the name, Subject
+    the source, Keywords the labels, and M3Figure the record in JSON."""
+    data = open(path, "rb").read()
+    m = list(re.finditer(rb"startxref\s+(\d+)", data))
+    if not m:
+        return
+    prev = int(m[-1].group(1))
+    size = max(int(x) for x in re.findall(rb"/Size\s+(\d+)", data))
+    root = re.findall(rb"/Root\s+(\d+\s+\d+\s+R)", data)
+    if not root:
+        return
+
+    def s(t: str) -> bytes:
+        b = t.encode("utf-16-be")
+        return b"<FEFF" + b.hex().upper().encode() + b">"
+
+    src = f"{rec.source}:{rec.function}" if rec.function else rec.source
+    obj = (f"{size} 0 obj\n<< /Title ".encode() + s(rec.name) + b" /Subject " + s(src) + b" /Keywords "
+           + s(", ".join(rec.labels)) + b" /M3Figure " + s(rec.json()) + b" >>\nendobj\n")
+    if not data.endswith(b"\n"):
+        data += b"\n"
+    off = len(data)
+    xref = len(data) + len(obj)
+    tail = (f"xref\n0 1\n0000000000 65535 f \n{size} 1\n{off:010d} 00000 n \ntrailer\n<< /Size {size + 1} /Root "
+            ).encode() + root[-1] + f" /Info {size} 0 R /Prev {prev} >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    open(path, "wb").write(data + obj + tail)
+
+
+def beside(root: str, p: Program, rec: Record, suffix: str = "") -> bool:
+    """Write the picture beside the program from the cache, with its record; give back True when the file changed.
+    With a suffix such as ".vi", the picture of a language: <name>.vi.svg from the cache <name>.vi.svg."""
+    base = os.path.join(cache_dir(root, p.code), p.name + suffix)
+    out = os.path.join(p.folder, p.name + suffix)
+    ext = next((e for e in (".svg", ".png") if os.path.exists(base + e)), "")
+    with contextlib.suppress(OSError, ValueError):   # newer than the drawing, with the same record: nothing to do
+        if ext and os.path.getmtime(out + ext) >= os.path.getmtime(base + ext) \
+                and read_record(out + ext) == json.loads(rec.json()):
+            return False
+    if os.path.exists(base + ".svg"):
+        new = stamp_svg(small_svg(open(base + ".svg", encoding="utf-8").read()), rec).encode()
+        target = out + ".svg"
+    elif os.path.exists(base + ".png"):
+        import io
+
+        from PIL import Image, PngImagePlugin
+        info = PngImagePlugin.PngInfo()
+        info.add_text(META, rec.json())
+        buf = io.BytesIO()
+        Image.open(base + ".png").save(buf, "PNG", pnginfo=info, dpi=(300, 300), optimize=True)
+        new = buf.getvalue()
+        target = out + ".png"
+    else:
+        return False
+    if os.path.exists(target) and open(target, "rb").read() == new:
+        return False
+    open(target, "wb").write(new)
+    return True
+
+
+def stale(root: str, p: Program, suffix: str = "") -> str:
+    """Why the picture beside the program is not current, or "" when it is. With a suffix such as ".vi", the picture
+    of a language."""
+    out = os.path.join(p.folder, p.name + suffix)
+    path = next((out + e for e in (".svg", ".png") if os.path.exists(out + e)), "")
+    rel = os.path.relpath(out, root).replace(os.sep, "/")
+    if not path:
+        return f"the picture {rel}.svg beside the program is missing"
+    rec = read_record(path)
+    if rec is None:
+        return f"the picture {os.path.relpath(path, root)} has no record of its program"
+    if rec.get("sha256") not in (source_hash(p), legacy_hash(p)):
+        return (f"the picture {os.path.relpath(path, root)} was drawn from another version of its program: the "
+                "sha256 in its record is not the hash of the program and its helpers")
+    return ""
+
+
+def legacy_pictures(p: Program) -> list[tuple[str, dict, str, str]]:
+    """The pictures of a program (in each language) whose record still has the legacy_hash of phb 0.2.16, where that
+    hash is not the source_hash: (path, record, old hash, new hash) for each."""
+    old, new = legacy_hash(p), source_hash(p)
+    if old == new:
+        return []
+    out = []
+    for path in sorted(glob.glob(os.path.join(glob.escape(p.folder), glob.escape(p.name) + ".*"))):
+        if not re.fullmatch(re.escape(p.name) + r"(\.[A-Za-z-]+)?\.(svg|png)", os.path.basename(path)):
+            continue
+        rec = read_record(path)
+        if rec and rec.get("sha256") == old:
+            out.append((path, rec, old, new))
+    return out
+
+
+def rehash(root: str, code: str = "all") -> list[str]:
+    """Write the source_hash into the record of each picture beside a program (in each language) that still has the
+    legacy_hash of phb 0.2.16, and change nothing else in the file. Give back the paths changed. After this, a new
+    helper changes only the pictures of the figures that import it."""
+    changed = []
+    for p in programs(root, code):
+        for path, rec, old, new in legacy_pictures(p):
+            data = open(path, "rb").read()
+            data = data.replace(old.encode(), new.encode()) if path.endswith(".svg") else _png_replace(data, old, new)
+            if data is None:
+                continue
+            tmp = path[:-4] + ".rehash" + path[-4:]
+            open(tmp, "wb").write(data)
+            if read_record(tmp) == {**rec, "sha256": new}:       # only the hash changed
+                os.replace(tmp, path)
+                changed.append(os.path.relpath(path, root).replace(os.sep, "/"))
+            else:
+                os.remove(tmp)
+    return changed
+
+
+def _png_replace(data: bytes, old: str, new: str) -> bytes | None:
+    """The PNG with `old` replaced by `new` in its text chunks, each with its new CRC; None when it is not a PNG."""
+    import struct
+    import zlib
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return None
+    out, i = [data[:8]], 8
+    while i + 8 <= len(data):
+        n, kind = struct.unpack(">I4s", data[i:i + 8])
+        body = data[i + 8:i + 8 + n]
+        if kind in (b"tEXt", b"iTXt"):
+            body = body.replace(old.encode(), new.encode())
+        out.append(struct.pack(">I4s", len(body), kind) + body + struct.pack(">I", zlib.crc32(kind + body)))
+        i += 12 + n
+    return b"".join(out)
+
+
+# ---------------------------------------------------------------------------------------------- the run
+def _produce(p: Program, loaded: dict, base: str, alts: dict[str, str], words: dict[str, str] | None = None,
+             found: list[str] | None = None) -> str | None:
+    """Draw the figure of a program into base.pdf and base.svg (or base.png), or give back its TikZ picture for
+    compile_tikz. With `words` (a translation map), each label of the map is in its translation, and `found` gets the
+    labels that need one."""
+    from .figlib import i18n
+
+    capture = words is not None or found is not None
+    found = [] if found is None else found
+    if p.path not in loaded:
+        loaded[p.path] = _load(p.path, p.code)
+    mod, figs = loaded[p.path]
+    words = words or {}
+
+    def tikz(t: str) -> str:
+        if capture:
+            found.extend(x for x in i18n.labels(t, words) if x not in found)
+        return i18n.translate(t, words) if words else t
+
+    def labels():
+        return i18n.matplotlib_labels(words, found) if capture else contextlib.nullcontext()
+
+    if p.function:
+        f = figs.get(p.name)
+        if f is None:
+            raise ValueError(f"the module registers no figure {p.name}")
+        alts[p.name] = f.alt
+        if f.backend != "mpl":
+            from .figlib import make
+            return tikz(make(f))
+        with labels():
+            _draw_mpl(f, p.code, base)
+        return None
+    if hasattr(mod, "tikz"):
+        return tikz(str(mod.tikz()))
+    if hasattr(mod, "draw"):
+        for e in (".pdf", ".svg", ".png"):
+            if os.path.exists(base + e):
+                os.remove(base + e)
+        with labels():
+            mod.draw(base)
+        return None
+    raise ValueError("the program has no function tikz() or draw(base), and no @figure")
+
+
+def run(root: str, code: str = "all", only: str = "", jobs: int = JOBS, force: bool = False,
+        lang: str = "") -> tuple[int, list[str]]:
+    """Draw the figures that are not current in the cache, and write the pictures beside the programs. Give back the
+    number drawn and the names that failed. With `lang`, draw the translated pictures instead (run_lang). The
+    volumes of `code` ("all", or codes with commas) are drawn `jobs` at a time, each in its own process (run_volumes);
+    one volume, or jobs=1, draws in this process."""
+    codes = volume_codes(root, code)
+    if jobs > 1 and len(codes) > 1:
+        return run_volumes(root, codes, only, jobs, force, lang)
+    if len(codes) > 1:
+        drawn, failed = 0, []
+        for c in codes:
+            d, bad = run(root, c, only, jobs, force, lang)
+            drawn, failed = drawn + d, failed + bad
+        return drawn, failed
+    return run_volume(root, codes[0] if codes else code, only, jobs, force, lang)
+
+
+def volume_codes(root: str, code: str = "all") -> list[str]:
+    """The volumes of `code` ("all", or codes with commas) that have a folder of figure programs."""
+    have = sorted(os.path.basename(d) for d in glob.glob(os.path.join(root, "figs", "*")) if os.path.isdir(d))
+    return have if code == "all" else [c for c in dict.fromkeys(x.strip() for x in code.split(",")) if c in have]
+
+
+def run_volumes(root: str, codes: list[str], only: str = "", jobs: int = JOBS, force: bool = False,
+                lang: str = "") -> tuple[int, list[str]]:
+    """Draw the figures of the volumes in a pool of `jobs` processes, one volume to a process at a time, the volumes
+    with the most programs first, so that a large volume does not start last. The counts of the workers add to
+    COUNTS. A volume whose worker could not run (no process, or a worker that died) is drawn afterwards in this
+    process, where its error shows as it would without the pool."""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+
+    def size(c: str) -> int:
+        return len(glob.glob(os.path.join(root, "figs", c, "*.py")))
+
+    order = sorted(codes, key=lambda c: (-size(c), c))
+    workers = max(1, min(jobs, len(order)))
+    inner = max(1, jobs // workers)         # the pdftocairo of a volume, when fewer volumes than cores
+    drawn, failed, done = 0, [], set()
+    try:
+        ctx = multiprocessing.get_context("spawn")      # no fork of a parent that may hold threads or locks
+        with ProcessPoolExecutor(workers, mp_context=ctx) as ex:
+            futures = {ex.submit(_volume_job, root, c, only, inner, force, lang): c for c in order}
+            for f in as_completed(futures):
+                try:
+                    d, bad, counts = f.result()
+                except Exception:       # noqa: BLE001 - the volume is drawn again in this process, below
+                    continue
+                done.add(futures[f])
+                drawn, failed = drawn + d, failed + bad
+                for k in COUNTS:
+                    COUNTS[k] += counts.get(k, 0)
+    except (OSError, RuntimeError):     # no processes on this computer: the volumes left are drawn here
+        pass
+    for c in (c for c in order if c not in done):
+        d, bad = run_volume(root, c, only, jobs, force, lang)
+        drawn, failed = drawn + d, failed + bad
+    return drawn, failed
+
+
+def _volume_job(root: str, code: str, only: str, jobs: int, force: bool, lang: str):
+    """The work of one process of run_volumes: the figures of one volume, and its counts (a process of the pool draws
+    several volumes, one after the other)."""
+    for k in COUNTS:
+        COUNTS[k] = 0
+    d, bad = run_volume(root, code, only, jobs, force, lang)
+    return d, bad, dict(COUNTS)
+
+
+def run_volume(root: str, code: str, only: str = "", jobs: int = JOBS, force: bool = False,
+               lang: str = "") -> tuple[int, list[str]]:
+    """Draw the figures of one volume (or of `code` as programs() reads it) in this process."""
+    if lang:
+        return run_lang(root, lang, code, only, jobs, force)
+    tikz: dict[str, list[tuple[Program, str]]] = {}
+    drawn, failed = 0, []
+    used = uses(root, code)
+    loaded: dict[str, tuple] = {}
+    alts: dict[str, str] = {}
+    progs = [p for p in programs(root, code) if not only or only in p.name]
+    for p in progs:
+        base = os.path.join(cache_dir(root, p.code), p.name)
+        if not force and current(root, p):
+            COUNTS["reused"] += 1
+            to_store(base, stamp(p))          # a cache of an older phb fills the store
+            continue
+        if not force and from_store(base, stamp(p)):
+            _done(root, p, used, alts)
+            COUNTS["reused"] += 1
+            continue
+        out = cache_dir(root, p.code)
+        os.makedirs(out, exist_ok=True)
+        try:
+            t = _produce(p, loaded, base, alts)
+        except Exception as e:   # a broken program: report it and go on
+            print(f"figure {p.code}/{p.name}: {type(e).__name__}: {e}", file=sys.stderr)
+            failed.append(f"{p.code}/{p.name}")
+            continue
+        if t is not None:
+            tikz.setdefault(p.code, []).append((p, t))
+            continue
+        to_store(base, stamp(p))
+        _done(root, p, used, alts)
+        drawn += 1
+    for c, items in tikz.items():
+        out = cache_dir(root, c)
+        bad = set(compile_tikz(c, [(p.name, t) for p, t in items], out, jobs))
+        for p, _ in items:
+            if p.name in bad:
+                failed.append(f"{c}/{p.name}")
+            else:
+                to_store(os.path.join(out, p.name), stamp(p))
+                _done(root, p, used, alts)
+                drawn += 1
+    COUNTS["drawn"] += drawn
+    COUNTS["failed"] += len(failed)
+    # the records of the pictures beside the programs follow the text: a new label updates them
+    bad = set(failed)
+    for p in progs:
+        if f"{p.code}/{p.name}" not in bad and current(root, p):
+            beside(root, p, record(root, p, used, alts.get(p.name, _old_alt(p))))
+    return drawn, failed
+
+
+# ---------------------------------------------------------------------------------------------- other languages
+def lang_folder(root: str, lang: str) -> str:
+    from . import languages
+
+    tr = languages.language(lang, root)
+    if tr is None:
+        raise ValueError(f"no language {lang} in i18n/languages.yaml")
+    return tr.folder
+
+
+def picture_langs(root: str) -> list[str]:
+    """The tags of the languages whose pictures `phb figs` with no --lang draws too: each active or released language
+    with a folder of sidecars, i18n/<folder>/figs/. Its pictures follow a change of a program or of a helper as the
+    English ones do; a picture that is current is not drawn again."""
+    from . import languages
+
+    return [x.tag for x in languages.load(root)[1:] if x.state in ("active", "released")
+            and os.path.isdir(os.path.join(root, "i18n", x.folder, "figs"))]
+
+
+def lang_stamp(p: Program, side: str) -> str:
+    """What a translated picture is from: what the English one is from, and its sidecar."""
+    return hashlib.sha256((stamp(p) + "\0").encode() + open(side, "rb").read()).hexdigest()
+
+
+def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int = JOBS,
+             force: bool = False) -> tuple[int, list[str]]:
+    """Draw <name>.<folder>.pdf and .svg (or .png) in the cache for each figure whose program has a sidecar in
+    i18n/<folder>/figs/ (see phb/figlib/i18n.py), and write the picture figs/<code>/<name>.<folder>.svg (or .png)
+    beside the English one, for readers of the repository. A picture whose sidecar went away is removed. Give back the
+    number drawn and the names that failed."""
+    from .figlib import i18n
+
+    folder = lang_folder(root, lang)
+    tikz: dict[str, list[tuple[Program, str]]] = {}
+    drawn, failed = 0, []
+    loaded: dict[str, tuple] = {}
+    sides: list[Program] = []
+    for p in programs(root, code):
+        if only and only not in p.name:
+            continue
+        side = i18n.sidecar(root, folder, p.path)
+        base = os.path.join(cache_dir(root, p.code), f"{p.name}.{folder}")
+        if not os.path.exists(side):
+            for b, exts in ((base, (".pdf", ".svg", ".png", ".hash")),
+                            (os.path.join(p.folder, f"{p.name}.{folder}"), (".svg", ".png"))):
+                for e in exts:
+                    if os.path.exists(b + e):
+                        os.remove(b + e)
+            continue
+        sides.append(p)
+        h = lang_stamp(p, side)
+        if not force and os.path.exists(base + ".hash") and open(base + ".hash").read() == h and any(
+                os.path.exists(base + e) for e in (".pdf", ".png")):
+            COUNTS["reused"] += 1
+            to_store(base, h)
+            continue
+        if not force and from_store(base, h):
+            open(base + ".hash", "w").write(h)
+            COUNTS["reused"] += 1
+            continue
+        os.makedirs(os.path.dirname(base), exist_ok=True)
+        try:
+            t = _produce(p, loaded, base, {}, i18n.load(side))
+        except Exception as e:
+            print(f"figure {p.code}/{p.name} ({folder}): {type(e).__name__}: {e}", file=sys.stderr)
+            failed.append(f"{p.code}/{p.name}")
+            continue
+        if t is not None:
+            tikz.setdefault(p.code, []).append((p, t))
+            continue
+        to_store(base, h)
+        open(base + ".hash", "w").write(h)
+        drawn += 1
+    for c, items in tikz.items():
+        out = cache_dir(root, c)
+        bad = set(compile_tikz(c, [(f"{p.name}.{folder}", t) for p, t in items], out, jobs))
+        for p, _ in items:
+            if f"{p.name}.{folder}" in bad:
+                failed.append(f"{c}/{p.name}")
+                continue
+            side = i18n.sidecar(root, folder, p.path)
+            h = lang_stamp(p, side)
+            to_store(os.path.join(out, f"{p.name}.{folder}"), h)
+            open(os.path.join(out, f"{p.name}.{folder}.hash"), "w").write(h)
+            drawn += 1
+    COUNTS["drawn"] += drawn
+    COUNTS["failed"] += len(failed)
+    bad = set(failed)
+    used = uses(root, code) if sides else {}
+    for p in sides:
+        if f"{p.code}/{p.name}" not in bad:
+            beside(root, p, record(root, p, used, _old_alt(p)), f".{folder}")
+    return drawn, failed
+
+
+def label_report(root: str, lang: str, code: str = "all") -> list[tuple[Program, str, list[str], list[str]]]:
+    """For each figure of the volumes: its program, its sidecar (from the root), the labels that the sidecar does not
+    translate, and the entries of the sidecar that match no label. The programs run, but nothing is drawn (a draw()
+    program draws into a temporary folder). A program that fails is left out; `phb figs` reports it."""
+    from .figlib import i18n
+
+    folder = lang_folder(root, lang)
+    out = []
+    loaded: dict[str, tuple] = {}
+    by_file: dict[str, list[str]] = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for p in programs(root, code):
+            side = i18n.sidecar(root, folder, p.path)
+            found: list[str] = []
+            try:
+                # an entry of the sidecar that is the exact text of a label counts, even a single letter
+                words = i18n.load(side)
+                _produce(p, loaded, os.path.join(tmp, p.name), {}, words, found)    # the labels go to found
+            except Exception:
+                continue
+            by_file.setdefault(side, []).extend(found)
+            rel = os.path.relpath(side, root).replace(os.sep, "/")
+            out.append((p, rel, [x for x in found if not words.get(x)], []))
+    # an entry is stale when no figure of its program has the label
+    for i, (p, rel, missing, _) in enumerate(out):
+        side = os.path.join(root, rel)
+        words = i18n.load(side) if os.path.exists(side) else {}
+        last = max(j for j, x in enumerate(out) if x[1] == rel)
+        if i == last:
+            have = set(by_file.get(side, []))
+            out[i] = (p, rel, missing, [w for w in words if w not in have])
+    return out
+
+
+def _old_alt(p: Program) -> str:
+    rec = read_record(os.path.join(p.folder, p.name + ".svg")) or {}
+    return rec.get("alt", "")
+
+
+def _done(root: str, p: Program, used, alts):
+    base = os.path.join(cache_dir(root, p.code), p.name)
+    if os.path.exists(base + ".pdf"):
+        pdf_info(base + ".pdf", record(root, p, used, alts.get(p.name, "")))
+    open(base + ".hash", "w").write(stamp(p))
+
+
+def _draw_mpl(f, code: str, base: str):
+    from .figlib import mpl
+
+    mpl.setup(code)
+    fig = mpl.new(*f.size)
+    f.fn(fig)
+    mpl.save(fig, base)
+
+
+# ---------------------------------------------------------------------------------------------- the index
+def where(root: str, key: str) -> list[str]:
+    """The lines of `phb figs --where`: the program of a figure (by name or label) and the places that use it."""
+    used = uses(root)
+    names = {key} if not key.startswith("fig:") else {n for n, us in used.items() for u in us if u.label == key}
+    out = []
+    for p in programs(root):
+        if p.name in names:
+            out.append(f"{p.name}: {p.source(root)}")
+            out += [f"  used at {u.path}:{u.line} {u.label}".rstrip() for u in used.get(p.name, [])]
+            if not used.get(p.name):
+                out.append("  not used in the text")
+    return out
+
+
+def _doc(p: Program) -> str:
+    """The first line of the docstring of the function (decorator form) or of the module."""
+    text = open(p.path, encoding="utf-8").read()
+    if p.function:
+        m = re.search(rf"def {p.function}\([^)]*\)[^:]*:\s*\n\s*(?:r?\"\"\"|r?''')(.*)", text)
+    else:
+        m = re.match(r"\s*(?:r?\"\"\"|r?''')(.*)", text)
+    return m.group(1).strip().rstrip('"').rstrip("'") if m else ""
+
+
+def index(root: str, code: str) -> str:
+    """The text of figs/<code>/README.md: each figure with its picture, program, label and the places that use it."""
+    used = uses(root, code)
+    progs = programs(root, code)
+    lines = [f"# The figures of {code}", "",
+             f"Written by `phb figs --index --volume {code}`; do not edit. Each picture is drawn from its program by "
+             "`phb figs`; `phb figs --where NAME` prints the same facts for one figure.", "",
+             "| Figure | Program | Label | Used at |", "| --- | --- | --- | --- |"]
+    unused = []
+    for p in progs:
+        pic = next((p.name + e for e in (".svg", ".png") if os.path.exists(os.path.join(p.folder, p.name + e))), "")
+        img = f'<img src="{pic}" width="220" alt="{p.name}">' if pic else "(no picture)"
+        prog = os.path.basename(p.path) + (f" `{p.function}`" if p.function else "")
+        doc = _doc(p)
+        cell = f"{img}<br>{p.name}" + (f"<br>{_cell(doc)}" if doc else "")
+        us = used.get(p.name, [])
+        if not us:
+            unused.append(p.name)
+        labels = "<br>".join(sorted({u.label for u in us if u.label})) or ""
+        at = "<br>".join(f"[{u.path.split('/', 1)[1]}:{u.line}](../../{u.path}#L{u.line})" for u in us)
+        lines.append(f"| {cell} | [{prog}]({os.path.basename(p.path)}#L{p.line}) | {labels} | {at} |")
+    lines += ["", "## Figures no text uses", ""]
+    lines += [f"- {n}" for n in unused] or ["None."]
+    return "\n".join(lines) + "\n"
+
+
+def _cell(s: str) -> str:
+    return s.replace("|", "\\|")
+
+
+def write_index(root: str, code: str = "all") -> list[str]:
+    out = []
+    for d in sorted(glob.glob(os.path.join(root, "figs", "*"))):
+        c = os.path.basename(d)
+        if os.path.isdir(d) and (code == "all" or c in code.split(",")):
+            path = os.path.join(d, "README.md")
+            text = index(root, c)
+            if not os.path.exists(path) or open(path, encoding="utf-8").read() != text:
+                open(path, "w", encoding="utf-8").write(text)
+            out.append(path)
+    return out

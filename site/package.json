@@ -1,0 +1,9 @@
+{
+  "name": "physics3-site",
+  "private": true,
+  "description": "Build tools of the Physics 3.0 website (part of phb): KaTeX renders the math of the pages at build time.",
+  "license": "MIT",
+  "devDependencies": {
+    "katex": "0.19.1"
+  }
+}

@@ -1,0 +1,304 @@
+"""phb site: build, check and deploy the website of Physics 3.0 from a checkout of tamnd/physics3.
+
+    phb site build  [--site DIR] [--check]   assemble DIR/public/ from shell/ and site/, render the math, check
+    phb site check  [--site DIR]             check DIR/public/, and that the computed parts of shell/ are current
+    phb site gen    [--site DIR] [--check]   write the computed figures and tables into the pages of shell/
+    phb site deploy [--site DIR] [--no-build] [--dry-run]
+                                             build, check, pack (pack.py) and deploy DIR/public/ with wrangler
+    phb site pages  [--site DIR] [--root HANDBOOK] [--out DIR] [--volume all] [--split auto] [--downloads auto]
+                    [--lang all|en]          write the web reader of the handbook into DIR/site/read/ (reader.py), and
+                                             of each active language into DIR/site/<folder>/read/
+    phb site sync   [--site DIR] [--root HANDBOOK | --ref main] [--lang all|en] [--no-build]
+                                             the handbook at a ref, its figures, the readers, site/version.json,
+                                             then build --check, with each page marked with the build (stamp.py)
+
+`phb publish` (phb/publish.py) runs the same functions: sync() after the fetch of gitsync.py, then deploy().
+
+The site checkout holds only the static sources (shell/ and wrangler.jsonc). The tools are the files of site/ in
+this repository (in an installed wheel, phb/assets/site/): build.sh, deploy.sh, gen.py, check_site.py, tex.mjs, the
+package files of KaTeX, pack.py and worker.js. Each one also runs without phb, with the site folder as its argument.
+Without --site the folder is $PHYSICS3_SITE, else the current folder.
+
+The languages. English is at / and /read/. Each language of i18n/languages.yaml in the state active or released has
+its reader under its `url` (/vi/read/ for Vietnamese), with the volumes that have at least one translated file. A
+file with no translation is there in English, with a note; a page from a draft says that no reviewer has read it.
+The translated pages have the URLs of English below the path of the language (the English reader decides which
+chapters are on one page), each page links the same page in the other languages (hreflang, with English as
+x-default) and in a list of the languages by their own names, and nothing sends a reader to a language by itself.
+The home page of a language is shell/<folder>/index.html of the site; build.sh (with home.py) fills its shelf of
+covers from site/<folder>/read/volumes.json, and the row of volumes to come from the English one.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+from .paths import asset
+
+
+def tool(name: str) -> str:
+    return asset("site", name)
+
+
+def site_dir(arg: str) -> str:
+    d = os.path.abspath(arg or os.environ.get("PHYSICS3_SITE") or ".")
+    if not os.path.isdir(os.path.join(d, "shell")):
+        raise SystemExit(f"phb: {d} has no shell/ folder; give the checkout of tamnd/physics3 with --site")
+    return d
+
+
+def run(cmd: list[str]) -> int:
+    env = dict(os.environ, PYTHON=sys.executable)
+    return subprocess.run(cmd, env=env).returncode
+
+
+def build(site: str, check: bool = False, build_id: str = "", root: str = "") -> int:
+    """Assemble public/ with build.sh; with build_id, mark with it the pages that the check after a deploy fetches
+    (stamp.py); with check, run check()."""
+    rc = run(["bash", tool("build.sh"), site])
+    if rc:
+        return rc
+    if build_id:
+        from . import publish, stamp
+        paths = ["/", *publish.reader_paths(site)]
+        n = stamp.mark_pages(os.path.join(site, "public"), build_id, paths)
+        print(f"marked {n} pages with the build {build_id} ({', '.join(paths)}); the other pages keep their bytes",
+              file=sys.stderr)
+    return checks(site, root) if check else 0
+
+
+def check(site: str, root: str = "") -> int:
+    return checks(site, root)
+
+
+def checks(site: str, root: str = "") -> int:
+    """The checks of public/: the home page figures are current (gen.py), the links, anchors and text rules
+    (check_site.py), and the Content-Security-Policy of _headers allows what each page loads (csp.py)."""
+    from . import csp
+    if not os.path.isdir(os.path.join(site, "public")):
+        raise SystemExit(f"phb: {site}/public does not exist; run phb site build first")
+    from concurrent.futures import ThreadPoolExecutor
+    cache = os.path.join(os.path.dirname(csp.check_cache()), "pages.json")
+    with ThreadPoolExecutor(2) as pool:                  # the two scripts run while the CSP check runs here
+        a = pool.submit(run, [sys.executable, tool("gen.py"), "--check", site])
+        b = pool.submit(run, [sys.executable, tool("check_site.py"), *(["--handbook", root] if root else []),
+                              "--cache", cache, os.path.join(site, "public")])
+        faults = csp.check_tree(os.path.join(site, "public"), cache=csp.check_cache())
+        a, b = a.result(), b.result()
+    for f in faults:
+        print(f"csp: {f}")
+    print(f"CSP: {len(faults)} faults", file=sys.stderr)
+    return 1 if a or b or faults else 0
+
+
+def gen(site: str, check_only: bool = False) -> int:
+    return run([sys.executable, tool("gen.py"), *(["--check"] if check_only else []), site])
+
+
+def pack(site: str) -> int:
+    """Put the pages of each chapter of the reader in public/ into one pack (site/pack.py), unless PHB_PACK=0 or the
+    wrangler.jsonc of the site names no Worker. deploy.sh does it too, before wrangler."""
+    return run([sys.executable, tool("pack.py"), os.path.join(site, "public")])
+
+
+def pack_module():
+    """site/pack.py as a module: read() and index() of a pack."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("phb_site_pack", tool("pack.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def deploy(site: str, no_build: bool = False, dry_run: bool = False) -> int:
+    """Deploy public/ with wrangler (deploy.sh). With dry_run, wrangler checks the settings and uploads nothing."""
+    return run(["bash", tool("deploy.sh"), *(["--no-build"] if no_build else []), *(["--dry-run"] if dry_run else []),
+                site])
+
+
+HANDBOOK = "https://github.com/tamnd/physics3-handbook"
+
+
+def handbook(arg: str, ref: str) -> str:
+    """The handbook: the folder given, else a clone of tamnd/physics3-handbook at the ref in ~/.cache/phb/handbook."""
+    if arg:
+        return os.path.abspath(arg)
+    from . import gitsync
+    d = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "phb", "handbook")
+    # The clone belongs to phb, and `phb figs` redraws the pictures in it, so a checkout drops what changed.
+    try:
+        gitsync.fetch_clean(HANDBOOK, d, ref)
+    except gitsync.GitError as e:
+        raise SystemExit(f"phb: {e}") from e
+    return d
+
+
+def site_languages(root: str, which: str = "all") -> list:
+    """The languages of the site besides English: those in the state active or released, unless `which` is en."""
+    from . import languages
+
+    if which == "en":
+        return []
+    out = [x for x in languages.load(root)[1:] if x.state in ("active", "released")]
+    if which != "all":
+        want = {t.strip().lower() for t in which.split(",")}
+        out = [x for x in out if x.tag.lower() in want or x.folder in want]
+    return out
+
+
+def pages(args, site: str) -> int:
+    from .__main__ import find_root
+    root = handbook(args.root, args.ref) if args.cmd_action == "sync" else find_root(args.root)
+    return write_pages(root, site, volume=getattr(args, "volume", "all"), split=getattr(args, "split", "auto"),
+                       downloads=getattr(args, "downloads", "auto"), out=getattr(args, "out", ""),
+                       layout=getattr(args, "layout", ""), draw=args.cmd_action == "sync",
+                       lang=getattr(args, "lang", "all"))
+
+
+def sync(site: str, root: str, volume: str = "all", split: str = "auto", downloads: str = "auto",
+         build_site: bool = True, data: dict | None = None, lang: str = "all") -> int:
+    """The steps of `phb site sync` after the fetch, which `phb publish` runs too: the figures and the reader of
+    the handbook in `root`, site/version.json, then the build of public/ with the pages marked, and its checks."""
+    from . import stamp
+    rc = write_pages(root, site, volume=volume, split=split, downloads=downloads, draw=True, lang=lang)
+    if rc or not build_site:
+        return rc
+    data = data or stamp.info(_head(root), _head(site))
+    stamp.write_version(site, data)
+    return build(site, check=True, build_id=data["build"], root=root)
+
+
+def _head(folder: str) -> str:
+    r = subprocess.run(["git", "-C", folder, "rev-parse", "HEAD"], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", downloads: str = "auto",
+                out: str = "", layout: str = "", draw: bool = False, lang: str = "all") -> int:
+    """Write the web reader of the handbook in `root` into <site>/site/read/ (or `out`), and the reader of each other
+    language of the site into <site>/site/<folder>/read/. With draw, first draw the figures of all volumes, in English
+    and with the labels of each language (the cache keeps those that did not change)."""
+    from . import languages, reader
+    from .book import Book
+    if not os.path.isdir(os.path.join(root, "content")):
+        raise SystemExit(f"phb: {root} has no content/ folder; give the handbook with --root")
+    langs = site_languages(root, lang)
+    if draw:
+        from . import figs
+        drawn, failed = figs.run(root, "all")
+        print(f"{drawn} figures drawn, {len(failed)} failed", file=sys.stderr)
+        for x in langs:
+            drawn, failed = figs.run(root, "all", lang=x.tag)
+            print(f"{drawn} figures drawn with the labels of {x.tag}, {len(failed)} failed", file=sys.stderr)
+    out = os.path.abspath(out) if out else os.path.join(site, "site", "read")
+    layout = layout or os.path.join(site, "shell", "layout", "page.html")
+    want = None if volume == "all" else {c.strip() for c in volume.split(",")}
+    book = Book(root)
+    others = []
+    for x in langs:
+        tb = Book(root, x.tag)
+        codes = {v.code for v in tb.volumes if v.chapters and (want is None or v.code in want)
+                 and v.translation.get("total", 0) > v.translation.get("missing", 0)}
+        if codes:
+            others.append((x, tb, codes))
+    english = languages.load(root)[0]
+    alts = [reader.Alt(english.tag, english.name, "/read/", "/")] + [
+        reader.Alt(x.tag, x.name, f"{x.url}read/", x.url, codes) for x, _, codes in others]
+    kw = {"split_mode": split, "downloads": downloads, "alts": alts if others else None}
+    bad = False
+    try:
+        webs, faults = reader.run(book, out, layout, volumes=volume, **kw)
+        bad = report(webs, faults) or bad
+        splits = {w.volume.code: w.splits for w in webs}
+        outs = {english.tag: out}
+        for x, tb, codes in others:
+            lout = os.path.join(os.path.dirname(out), x.url.strip("/"), "read")
+            webs, faults = reader.run(tb, lout, layout, volumes=",".join(sorted(codes)), prefix=f"{x.url}read/",
+                                      home=x.url, splits=splits, shared=(out, "/read/"), **kw)
+            bad = report(webs, faults, x.tag) or bad
+            outs[x.tag] = lout
+        if others:
+            n = reader.fix_alternates(alts, outs)
+            if n:
+                print(f"{n} pages link the home page of a language that has no such page", file=sys.stderr)
+    except reader.Fault as e:
+        print(f"phb: {e}", file=sys.stderr)
+        return 1
+    return 1 if bad else 0
+
+
+def report(webs, faults, tag: str = "") -> bool:
+    """Print what the reader wrote; give back True when it has faults (warnings are not faults)."""
+    who = f"{tag}: " if tag else ""
+    for w in webs:
+        how = [f"{len(w.inline)} in the page"] if w.inline else []
+        how += [f"{len(w.shared)} the same as in English, linked there"] if w.shared else []
+        how_text = f" ({', '.join(how)})" if how else ""
+        print(f"{who}{w.volume.code} {w.volume.title}: {len(w.pages) + 1} pages, {len(w.figures)} figures{how_text}, "
+              f"{w.url}", file=sys.stderr)
+    if not webs:
+        print(f"{who}no volume has a written chapter; the reader lists none", file=sys.stderr)
+    for f in faults:
+        print(f"{who}{f}", file=sys.stderr)
+    return any(not f.startswith("warning:") for f in faults)
+
+
+def add_parser(sub, common) -> None:
+    s = sub.add_parser("site", parents=[common], help="build, check and deploy the website (tamnd/physics3)")
+    acts = s.add_subparsers(dest="action", required=True)
+    site = {"default": "", "help": "the checkout of tamnd/physics3 (default: $PHYSICS3_SITE, else the current folder)"}
+    b = acts.add_parser("build", help="assemble public/, render the math with KaTeX")
+    b.add_argument("--site", **site)
+    b.add_argument("--check", action="store_true", help="then check the output")
+    c = acts.add_parser("check", help="check public/ as it is")
+    c.add_argument("--site", **site)
+    g = acts.add_parser("gen", help="write the computed figures of the home page")
+    g.add_argument("--site", **site)
+    g.add_argument("--check", action="store_true", help="fail when a computed part of shell/ is not current")
+    d = acts.add_parser("deploy", help="build, check and deploy with wrangler")
+    d.add_argument("--site", **site)
+    d.add_argument("--no-build", action="store_true", help="deploy public/ as it is")
+    d.add_argument("--dry-run", action="store_true", help="let wrangler check the settings, and upload nothing")
+    p = acts.add_parser("pages", parents=[common], help="write the web reader of the handbook into site/read/")
+    p.add_argument("--site", **site)
+    p.add_argument("--out", default="", help="the output folder (default <site>/site/read)")
+    p.add_argument("--layout", default="", help="the page template (default <site>/shell/layout/page.html)")
+    p.add_argument("--volume", default="all")
+    p.add_argument("--split", choices=("auto", "section", "chapter"), default="auto",
+                   help="a page for each section, for each chapter, or by the length of the sections")
+    p.add_argument("--downloads", choices=("auto", "yes", "no"), default="auto",
+                   help="link the PDF and EPUB of the latest release: when it has them, always, or never")
+    p.add_argument("--lang", default="all",
+                   help="all: English and each active language (default); en: English only; or a list of tags")
+    y = acts.add_parser("sync", parents=[common], help="the handbook at a ref, its figures and the reader, then build")
+    y.add_argument("--site", **site)
+    y.add_argument("--ref", default="main", help="the branch, tag or commit of physics3-handbook (default main)")
+    y.add_argument("--volume", default="all")
+    y.add_argument("--split", choices=("auto", "section", "chapter"), default="auto")
+    y.add_argument("--downloads", choices=("auto", "yes", "no"), default="auto")
+    y.add_argument("--lang", default="all",
+                   help="all: English and each active language (default); en: English only; or a list of tags")
+    y.add_argument("--no-build", action="store_true", help="write the pages only")
+
+
+def cmd_site(args) -> int:
+    site = site_dir(args.site)
+    args.root = getattr(args, "root", "")
+    args.cmd_action = args.action
+    if args.action == "pages":
+        return pages(args, site)
+    if args.action == "sync":
+        root = handbook(args.root, args.ref)
+        return sync(site, root, volume=args.volume, split=args.split, downloads=args.downloads,
+                    build_site=not args.no_build, lang=args.lang)
+    if args.action == "build":
+        return build(site, args.check, root=args.root)
+    if args.action == "check":
+        return check(site, args.root)
+    if args.action == "gen":
+        return gen(site, args.check)
+    if not args.no_build and (rc := build(site, check=True, root=args.root)):
+        return rc
+    return deploy(site, no_build=True, dry_run=args.dry_run)
