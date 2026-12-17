@@ -74,7 +74,7 @@ def check(site: str, root: str = "") -> int:
 
 
 def checks(site: str, root: str = "") -> int:
-    """The checks of public/: the home page figures are current (gen.py), the links, anchors and text rules
+    """The checks of public/: the computed parts of shell/ are current (gen.py), the links, anchors and text rules
     (check_site.py), and the Content-Security-Policy of _headers allows what each page loads (csp.py)."""
     from . import csp
     if not os.path.isdir(os.path.join(site, "public")):
@@ -254,7 +254,7 @@ def add_parser(sub, common) -> None:
     b.add_argument("--check", action="store_true", help="then check the output")
     c = acts.add_parser("check", help="check public/ as it is")
     c.add_argument("--site", **site)
-    g = acts.add_parser("gen", help="write the computed figures of the home page")
+    g = acts.add_parser("gen", help="write the computed figures and tables of the pages of shell/")
     g.add_argument("--site", **site)
     g.add_argument("--check", action="store_true", help="fail when a computed part of shell/ is not current")
     d = acts.add_parser("deploy", help="build, check and deploy with wrangler")

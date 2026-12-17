@@ -139,13 +139,13 @@ shelf.S: Vật lý phổ thông
 shelf.F: Nền tảng và phương pháp
 shelf.M: Cơ học và động lực học
 shelf.E: Điện từ học, quang học và plasma
-shelf.T: Nhiệt học và vật lý thống kê
+shelf.T: Vật lý nhiệt và thống kê
 shelf.Q: Vật lý lượng tử và thông tin lượng tử
 shelf.R: Thuyết tương đối và hấp dẫn
-shelf.C: Vật lý chất ngưng tụ và vật liệu
-shelf.H: Vật lý hạt nhân, hạt cơ bản và lý thuyết trường
+shelf.C: Vật chất ngưng tụ và vật liệu
+shelf.H: Hạt nhân, hạt cơ bản và lý thuyết trường
 shelf.A: Vật lý thiên văn và vũ trụ học
 shelf.B: Vật lý của sự sống, Trái Đất và công nghệ
-shelf.X: Hướng nghiên cứu mới
+shelf.X: Biên giới nghiên cứu
 # The face with the Vietnamese letters (physics3 shell/fonts/).
 site.font: libertinus-serif-vi-regular

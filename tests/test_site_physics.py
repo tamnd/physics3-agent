@@ -36,11 +36,13 @@ def gen():
 def test_the_names_of_the_shelves_are_the_same_everywhere():
     g = gen()
     en, vi = Strings("en"), Strings("vi")
-    assert [code for code, _, _ in g.SHELVES] == SHELVES == list(covers.CLOTH)
-    for code, name, subject in g.SHELVES:
+    assert [code for code, _ in g.SHELVES] == SHELVES == list(covers.CLOTH)
+    for code, names in g.SHELVES:
+        (name, subject), (name_vi, subject_vi) = names["en"], names["vi"]
         assert name == covers.SHELF_NAMES[code] == en(f"shelf.{code}")
-        assert subject and vi(f"shelf.{code}") != name                  # each shelf has a name in Vietnamese
-    assert "shelf.N" not in en.msgs and "shelf.P" not in en.msgs          # no shelf of Math 3.0 is left
+        assert name_vi == vi(f"shelf.{code}") != name                   # the map and the home page say the same
+        assert subject and subject_vi
+    assert "shelf.N" not in en.msgs and "shelf.P" not in en.msgs          # no old shelf of the copy is left
 
 
 def test_the_shelf_map_has_the_181_volumes_of_the_12_shelves():
@@ -58,19 +60,28 @@ def test_the_shelf_map_has_the_181_volumes_of_the_12_shelves():
 
 
 def test_gen_fills_the_map_page_of_the_shell(tmp_path):
-    """The markers that the shell of tamnd/physics3 must hold: gen:linear-map, gen:linear-map-readout, gen:riemann,
-    gen:riemann-readout and gen:shelf-map, each on some page of shell/ outside shell/layout/."""
+    """The markers that the shell of tamnd/physics3 must hold: gen:orbit, gen:orbit-readout, gen:projectile,
+    gen:projectile-readout and gen:shelf-map, and each of them with -vi, on some page of shell/ outside
+    shell/layout/."""
     shell = tmp_path / "shell"
-    (shell / "map").mkdir(parents=True)
-    (shell / "about").mkdir()
-    names = ("linear-map", "linear-map-readout", "riemann", "riemann-readout")
-    (shell / "about" / "index.html").write_text("".join(f"<!-- gen:{n} --><!-- /gen:{n} -->\n" for n in names))
-    (shell / "map" / "index.html").write_text("<main><!-- gen:shelf-map --><!-- /gen:shelf-map --></main>\n")
+    names = ("orbit", "orbit-readout", "projectile", "projectile-readout")
+    for sfx, folder in (("", shell), ("-vi", shell / "vi")):
+        (folder / "map").mkdir(parents=True)
+        (folder / "about").mkdir()
+        (folder / "about" / "index.html").write_text("".join(f"<!-- gen:{n}{sfx} --><!-- /gen:{n}{sfx} -->\n"
+                                                             for n in names))
+        (folder / "map" / "index.html").write_text(f"<main><!-- gen:shelf-map{sfx} --><!-- /gen:shelf-map{sfx} -->"
+                                                   "</main>\n")
     out = subprocess.run([sys.executable, website.tool("gen.py"), str(tmp_path)], capture_output=True, text=True)
     assert out.returncode == 0, out.stdout
     page = (shell / "map" / "index.html").read_text()
+    page_vi = (shell / "vi" / "map" / "index.html").read_text()
+    vi = Strings("vi")
     for code in SHELVES:
         assert f'<span class="code">{code}</span> <span class="name">{covers.SHELF_NAMES[code]}</span>' in page
+        assert f'<span class="code">{code}</span> <span class="name">{vi(f"shelf.{code}")}</span>' in page_vi
+    assert 'class="fig-svg fig-orbit"' in (shell / "about" / "index.html").read_text()
+    assert "Hình 2" in (shell / "vi" / "about" / "index.html").read_text()
     out = subprocess.run([sys.executable, website.tool("gen.py"), "--check", str(tmp_path)], capture_output=True,
                          text=True)
     assert out.returncode == 0 and "current" in out.stdout

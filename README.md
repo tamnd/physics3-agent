@@ -353,7 +353,7 @@ The default is no `--remote`: the books build on the Mac. A measure on 2026-12-1
 | `filters/site.lua` | The pandoc filter from the Markdown of a volume to the HTML of the web reader |
 | `web/book.css` | The style of the EPUB |
 | `phb/publish.py`, `phb/gitsync.py`, `phb/csp.py`, `phb/stamp.py` | `phb publish`: the lock, the log, the clones, the check of the CSP, the build stamp and the checks after a deploy |
-| `site/` | The tools of the website: `build.sh`, `deploy.sh`, `publish.sh` (`phb publish` from any folder, run from a copy of the committed files so that a move of the checkout during a publish does not mix two versions), `gen.py` (the computed figures of the home page), `home.py` (the written chapters on the home page), `tex.mjs` (KaTeX at build time), `fingerprint.py` (the hash of each style sheet and script in its links), `check_site.py`, and the package files of KaTeX |
+| `site/` | The tools of the website: `build.sh`, `deploy.sh`, `publish.sh` (`phb publish` from any folder, run from a copy of the committed files so that a move of the checkout during a publish does not mix two versions), `gen.py` (the computed figures and tables of the pages of `shell/`), `home.py` (the written chapters on the home page), `tex.mjs` (KaTeX at build time), `fingerprint.py` (the hash of each style sheet and script in its links), `check_site.py`, and the package files of KaTeX |
 | `tests/` | The tests, run with pytest |
 | `testdata/handbook/` | The test volume Z0, a small handbook that uses each form of the format |
 | `scripts/ci.sh` | The checks that CI runs: ruff, pytest, the text rules and the build of the test volume |
