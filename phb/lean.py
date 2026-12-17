@@ -3,14 +3,16 @@
 A volume has Lean when its volume.yaml gives `lean_lib`. A tie is an entry of lean/book.json with the label of a
 block; an entry with `deprecated: true` is no tie. The checks:
 
-- L001: in a volume with Lean, each definition, theorem, proposition, lemma and corollary has a tie, or the
-  attribute lean="none: <reason>" with a reason, but not both. A statement with neither is a warning, because the
-  text does not wait for Lean: a Lean follower adds the tie later. An empty reason, or a tie and a reason, is a fault.
+- L001: in a volume with Lean, each definition, theorem, proposition, lemma, corollary, law, model and derivation
+  has a tie, or the attribute lean="none: <reason>" with a reason, but not both. A statement with neither is a
+  warning, because the text does not wait for Lean: a Lean follower adds the tie later. An empty reason, or a tie and
+  a reason, is a fault.
 - L002 (fault): each entry of book.json whose volume is in the series names a label of the book, of a matching kind,
   in that volume. A definition takes a definition, an inductive type, a structure, an instance or a `def ... : Prop`;
-  a theorem, proposition, lemma or corollary takes a theorem or a `def ... : Prop`; an algorithm takes a definition or
-  a theorem; an exercise takes an exercise or a solution. An entry whose label is not in the book is only a warning
-  (Lean is ahead of the text, or the label was renamed); a label of another volume or of the wrong kind is a fault.
+  a theorem, proposition, lemma or corollary takes a theorem or a `def ... : Prop`; a law, a model or a derivation
+  takes a definition or a theorem; an algorithm takes a definition or a theorem; an exercise takes an exercise or a
+  solution. An entry whose label is not in the book is only a warning (Lean is ahead of the text, or the label was
+  renamed); a label of another volume or of the wrong kind is a fault.
 - L003 (fault): at the elementary, middle, high and undergraduate levels, each tie is complete, has no `sorry`, and
   uses no axioms beyond propext, Classical.choice and Quot.sound; and a theorem, proposition, lemma or corollary has a
   proof, not only a `def ... : Prop`. The stubs of the library Exercises, which hold `sorry` on purpose, are exempt.
@@ -44,6 +46,8 @@ MATCH = {   # the kind of a block: the kinds of Lean declaration that may carry 
     **{k: {"theorem", "statement"} for k in STATEMENTS},
     "algorithm": {"definition", "inductive", "structure", "opaque", "theorem", "statement"},
     "exercise": {"exercise", "solution"},
+    # a law, a model or a derivation of physics: a definition, a structure or a theorem
+    **{k: _DEFINITIONS | {"theorem"} for k in ("law", "model", "derivation")},
 }
 _PIN = re.compile(r"^([a-z_]+):\s*(\S*)")
 

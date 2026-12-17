@@ -24,6 +24,29 @@ kind.informal: Nói đơn giản
 kind.solution: Lời giải
 kind.hint: Gợi ý
 kind.lean: Trong Lean
+kind.law: Định luật
+kind.model: Mô hình
+kind.derivation: Suy dẫn
+kind.estimate: Ước lượng
+kind.experiment: Thí nghiệm
+kind.lab: Thực hành
+kind.simulation: Mô phỏng
+kind.misconception: Quan niệm sai
+kind.safety: An toàn
+kind.state: Tình hình nghiên cứu
+state.title: "Tình hình nghiên cứu, {date}"
+lab.activity: Hoạt động
+lab.home: Thực hành ở nhà
+lab.data: Thực hành với dữ liệu
+lab.reproduction: Tái lập kết quả
+lab.adult: Làm cùng người lớn
+lab.data_set: "Dữ liệu: {name}"
+kit.kitchen: Bộ đồ dùng nhà bếp
+kit.phone: Bộ điện thoại
+kit.maker: Bộ vi điều khiển
+kit.optics: Bộ quang học
+kit.extras: Bộ bổ sung đại học
+sim.program: "Chương trình: {path}"
 
 note.parents: Dành cho cha mẹ
 note.teachers: Dành cho giáo viên

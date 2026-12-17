@@ -23,7 +23,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-from . import index
+from . import blocks, index
 from .diag import Diags
 from .refs import CITE, Refs
 
@@ -47,6 +47,17 @@ KINDS = {
     "example": Kind("ex", "stmt", "phbrem"),
     "remark": Kind("rem", "stmt", "phbrem"),
     "algorithm": Kind("alg", "stmt", "phbalgo"),
+    # the physics blocks (blocks.py): laws, models and derivations may have a tie to Lean
+    "law": Kind("law", "stmt", "phblaw", formal=True),
+    "model": Kind("mod", "stmt", "phbdefn", formal=True),
+    "derivation": Kind("der", "stmt", "phbrem", formal=True),
+    "estimate": Kind("est", "stmt", "phbrem"),
+    "experiment": Kind("xp", "stmt", "phbrem"),
+    "lab": Kind("lab", "stmt", "phblab"),
+    "simulation": Kind("sim", "stmt", "phbsim"),
+    "misconception": Kind("mis", "", "phbmisconception"),
+    "safety": Kind("", "", "phbsafety"),
+    "state": Kind("state", "", "phbstate"),
     "exercise": Kind("exr", "exercise", "phbexercise"),
     "figure": Kind("fig", "figure"),
     "pitfall": Kind("pit", "", "phbpitfall"),
@@ -76,7 +87,8 @@ NAMES = {w.lower(): w for w in """
                 "poincare": "Poincaré", "godel": "Gödel", "holder": "Hölder"}
 PARTICLES = frozenset(("de", "van", "von", "der", "la", "le", "da", "di", "du"))
 NOTES = ("parents", "teachers", "history")
-TIED = ("def", "thm", "prop", "lem", "cor", "alg", "exr")   # the prefixes that a ::: lean box can name
+# the prefixes that a ::: lean box can name
+TIED = ("def", "thm", "prop", "lem", "cor", "alg", "exr", "law", "mod", "der")
 OUT_OF_TEXT = ("answer", "solution", "hint")                 # blocks of solutions.md, printed elsewhere
 CAPTURED = OUT_OF_TEXT + ("algorithm",)                       # blocks whose body the converter reads as a whole
 
@@ -183,6 +195,7 @@ class _Open:
     out_at: int = 0       # where the output of the block starts
     attrs: dict = field(default_factory=dict)
     depth: int = 0        # the blocks open inside a captured block
+    block: blocks.Block | None = None   # the record of a physics block, for the checks of blocks.py
 
 
 @dataclass
@@ -341,6 +354,7 @@ class Converter:
         self.lean_reasons: list[tuple[str, str, str, int]] = []   # label, reason, path, line
         self.formal: list[Formal] = []   # the formal statements, for the Lean checks
         self.boxes: list[tuple[str, str, int]] = []               # ::: lean boxes: label, path, line
+        self.blocks: list[blocks.Block] = []                      # the physics blocks, in the order of the text
         self.links: list[tuple[str, str, str, int]] = []          # Link sections: label, volume, path, line
         self.index: list = []           # index.Place
         self.prose: list = []           # index.Prose
@@ -472,6 +486,8 @@ class Converter:
             if k not in self.cited:
                 self.cited.append(k)
             self.cited_all.add(k)
+            for o in self._open_blocks():
+                o.block.cites.add(k)
             out.append(f"[{r.short_in(self.s)}](#{self.cite_anchor(k)})")
         loc = f", {m[3]}" if m[3] else ""
         return "[" + "; ".join(out) + loc + "]"
@@ -629,6 +645,8 @@ class Converter:
     def _xref(self, m: re.Match, i: int) -> str:
         key, part = m[1], (m[2] or "")[1:-1]
         text, lab = self.ref_text(key, part)
+        for o in self._open_blocks():
+            o.block.refs.add(key)
         if lab is not None or key.split(":")[0] in PREFIXES or key.split(":")[0] in ("chk", "pit"):
             self.doubled_word(m, i, key, lab, text)
         if lab is not None and not self.collect:
@@ -719,6 +737,8 @@ class Converter:
         fence: str | None = None
         for i, ln in enumerate(lines):
             top = self._stack[-1] if self._stack else None
+            if top is not None and top.block is not None:
+                top.block.src.append(ln)
             if fence is None and (top is None or top.kind not in OUT_OF_TEXT):   # their body is read again, below
                 self._curly(ln, i)
             if fence is None and top is None and self.role == "solutions" and not self._taken:
@@ -769,6 +789,9 @@ class Converter:
             self.fault(self._stack[-1].start, "S004", f"the block {self._stack[-1].kind} is not closed")
             self._close(len(lines) - 1)
         return "\n".join(self._out)
+
+    def _open_blocks(self) -> list[_Open]:
+        return [o for o in getattr(self, "_stack", []) if o.block is not None]
 
     def _emit(self, ln: str):
         """Add a line of output; a statement head that waits goes in front of the first paragraph."""
@@ -1000,10 +1023,16 @@ class Converter:
             self.fault(i, "R001", f"a {kind} must {what} a label {k.prefix}:..., not {key}")
         if k.refers and not key:
             self.fault(i, "S004", f"::: {kind} needs the label of its {'check' if kind == 'answer' else 'block'}")
-        if self._stack and kind not in ("proof", "figure", "informal", "note"):
-            self.fault(i, "S004", f"a {kind} block cannot be inside a {self._stack[-1].kind} block")
+        inside = self._stack[-1].kind if self._stack else ""
+        if kind == "safety" and inside != "lab":
+            self.fault(i, "S004", "a safety block belongs inside a lab", "put it in the ::: lab block it is for")
+        elif inside and kind not in ("proof", "figure", "informal", "note", "safety"):
+            self.fault(i, "S004", f"a {kind} block cannot be inside a {inside} block")
         o = _Open(kind, key, label_id(key) if key and not k.refers else "", start=i, close=colons,
                   out_at=len(self._out), attrs=a)
+        if kind in blocks.PHYSICS and not self.collect:
+            o.block = blocks.Block(kind, key, a, self._path, self._line0 + i, parent=inside, lang=self.text_lang)
+            self.blocks.append(o.block)
         self._stack.append(o)
         getattr(self, f"_open_{kind}", self._open_box)(o, name, k, i)
 
@@ -1045,6 +1074,61 @@ class Converter:
 
     _open_definition = _open_theorem = _open_proposition = _open_lemma = _open_corollary = _open_statement
     _open_example = _open_remark = _open_algorithm = _open_statement
+    _open_law = _open_model = _open_derivation = _open_estimate = _open_experiment = _open_statement
+
+    def _numbered_box(self, o: _Open, name: str | None, k: Kind, i: int) -> None:
+        """A lab or a simulation: a box with a number from the counter of the statements in its title."""
+        num = self._numbered(o, k, i)
+        title = self._head_text(self.s(f"kind.{o.kind}"), num, name, i)[:-1]
+        self._box(o, o.kind, title)
+
+    def _meta(self, parts: list[str]):
+        """The line under the title of a box: the kind of a lab, its kit, the program of a simulation."""
+        if parts:
+            self._emit(f"[{' · '.join(parts)}]{{.boxmeta latex-cmd=\"phbboxmeta\"}}")
+            self._emit("")
+
+    def _open_lab(self, o: _Open, name: str | None, k: Kind, i: int):
+        self._numbered_box(o, name, k, i)
+        a = o.attrs
+        kind, kit, adult = a.get("kind", ""), a.get("kit", ""), a.get("adult", "")
+        if kind not in blocks.LAB_KINDS:
+            self.fault(i, "S004", f"a lab needs kind={', '.join(blocks.LAB_KINDS[:-1])} or {blocks.LAB_KINDS[-1]}" + (f", not {kind}" if kind else ""),
+                       "as {kind=home kit=phone}")
+        if kit and kit not in blocks.KITS:
+            self.fault(i, "S004", f"the kit of a lab is one of {', '.join(blocks.KITS)}, not {kit}")
+        if kind == "data" and not a.get("data"):
+            self.fault(i, "S004", "a data lab names its data set, as {kind=data data=horizons-mars}")
+        if adult and adult not in blocks.YES + blocks.NO:
+            self.fault(i, "S004", f"adult= of a lab is true or false, not {adult}")
+        parts = [self.s(f"lab.{kind}")] if kind in blocks.LAB_KINDS else []
+        if kit in blocks.KITS:
+            parts.append(self.s(f"kit.{kit}"))
+        if kind == "data" and a.get("data"):
+            parts.append(self.s("lab.data_set", name=f"`{a['data']}`"))
+        if adult in blocks.YES:
+            parts.append(self.s("lab.adult"))
+        self._meta(parts)
+
+    def _open_simulation(self, o: _Open, name: str | None, k: Kind, i: int):
+        self._numbered_box(o, name, k, i)
+        prog = o.attrs.get("sim", "")
+        if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", prog):
+            self.fault(i, "S004", "a simulation names its program in sims/, as {sim=orbit}")
+        else:
+            self._meta([self.s("sim.program", path=f"`sims/{self.volume.code}/{prog}`")])
+
+    def _open_safety(self, o: _Open, name: str | None, k: Kind, i: int):
+        self._box(o, "safety", self.s("kind.safety"))
+
+    def _open_state(self, o: _Open, name: str | None, k: Kind, i: int):
+        if o.label:
+            self.register(o.label, o.kind, "", o.anchor, i)
+        date = o.attrs.get("date", "")
+        title = self.s("state.title", date=date) if date else self.s("kind.state")
+        if name:
+            title += f" ({self.inline(name, i, plain=True)})"
+        self._box(o, "state", title)
 
     def _open_exercise(self, o: _Open, name: str | None, k: Kind, i: int):
         num = self._numbered(o, k, i)
@@ -1104,7 +1188,7 @@ class Converter:
         self._emit(f"{o.close} {{{ident}.box .{kind} latex-env=\"{k.env}\" title=\"{title}\"}}")
 
     def _open_box(self, o: _Open, name: str | None, k: Kind, i: int):
-        """pitfall, check and informal: a box with a title."""
+        """pitfall, check, informal and misconception: a box with a title."""
         if o.label:
             self.register(o.label, o.kind, "", o.anchor, i)
         title = self.s(f"kind.{o.kind}")
