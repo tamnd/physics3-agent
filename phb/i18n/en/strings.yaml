@@ -137,15 +137,17 @@ level.high: High school
 level.undergraduate: Undergraduate
 level.graduate: Graduate
 level.research: Research
-shelf.S: School
-shelf.F: Foundations
-shelf.A: Algebra
-shelf.N: Analysis
-shelf.G: Geometry and topology
-shelf.T: Number theory
-shelf.D: Discrete mathematics
-shelf.P: Probability and statistics
-shelf.C: Computation and applications
+shelf.S: School physics
+shelf.F: Foundations and methods
+shelf.M: Mechanics and dynamics
+shelf.E: Electromagnetism, optics and plasma
+shelf.T: Thermal and statistical physics
+shelf.Q: Quantum physics and quantum information
+shelf.R: Relativity and gravitation
+shelf.C: Condensed matter and materials
+shelf.H: Nuclear, particle and field theory
+shelf.A: Astrophysics and cosmology
+shelf.B: Physics of life, Earth and technology
 shelf.X: Frontiers
 # The regular face that the pages preload, a woff2 file in /fonts/ of the site (physics3 shell/fonts/).
 site.font: libertinus-serif-regular

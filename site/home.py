@@ -29,13 +29,13 @@ NAMES = {"en": "English", "vi": "Tiếng Việt", "zh-CN": "中文", "ja": "日�
 STAGES = (("school", ("elementary", "middle", "high")), ("university", ("undergraduate",)),
           ("beyond", ("graduate", "research")))
 WORDS = {
-    "en": {"school": "School", "school_sub": "From the first numbers to the end of high school.",
-           "university": "University", "university_sub": "The first years of a degree in mathematics.",
+    "en": {"school": "School", "school_sub": "From the first experiments to the end of high school.",
+           "university": "University", "university_sub": "The first years of a degree in physics.",
            "beyond": "Beyond", "beyond_sub": "Graduate study and research.",
            "read": "Read", "pdf": "PDF", "epub": "EPUB", "languages": "Languages",
            "english_only": "Not translated yet", "read_en": "Read in English"},
-    "vi": {"school": "Phổ thông", "school_sub": "Từ những con số đầu tiên đến hết trung học phổ thông.",
-           "university": "Đại học", "university_sub": "Những năm đầu của ngành toán ở đại học.",
+    "vi": {"school": "Phổ thông", "school_sub": "Từ những thí nghiệm đầu tiên đến hết trung học phổ thông.",
+           "university": "Đại học", "university_sub": "Những năm đầu của ngành vật lý ở đại học.",
            "beyond": "Sau đại học", "beyond_sub": "Cao học và nghiên cứu.",
            "read": "Đọc", "pdf": "PDF", "epub": "EPUB", "languages": "Ngôn ngữ",
            "english_only": "Chưa dịch", "read_en": "Đọc bằng tiếng Anh"},

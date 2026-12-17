@@ -17,8 +17,8 @@ def test_each_shelf_has_a_picture(shelf):
 
 
 def test_the_picture_is_the_same_each_time():
-    assert covers.art_svg("N1", "Calculus") == covers.art_svg("N1", "Calculus")
-    assert covers.art_svg("N1", "Calculus") != covers.art_svg("N2", "Calculus")
+    assert covers.art_svg("M1", "Mechanics") == covers.art_svg("M1", "Mechanics")
+    assert covers.art_svg("M1", "Mechanics") != covers.art_svg("M2", "Mechanics")
 
 
 @pytest.mark.parametrize("shelf", list(covers.CLOTH))
@@ -35,17 +35,41 @@ def test_each_volume_of_a_shelf_has_its_own_tint():
 
 
 def test_each_school_volume_has_its_own_picture():
-    codes = ("S1", "S2", "S5", "S6", "S9", "S11", "S15", "S23")
+    codes = ("S1", "S2", "S4", "S5", "S3")
     assert len({str(covers.motif(code)) for code in codes}) == len(codes)
-    # a volume with no picture of its own has the square of dots
-    assert covers.motif("S3") == covers.school_dots(3) and covers.motif("S1") == covers.school_dots(1)
+    # a volume with no picture of its own has the pendulum
+    assert covers.motif("S3") == covers.school_pendulum(3) and covers.motif("S7") == covers.school_pendulum(7)
 
 
-def test_p1_has_a_galton_board():
-    shapes = covers.motif("P1")
-    pegs = [s for s in shapes if s[0] == "circle" and s[3] == 5.5]
-    assert len(pegs) == sum(range(1, 11))
-    assert covers.motif("P2") == covers.probability_walks(2)
+def test_the_shelves_are_those_of_physics():
+    assert list(covers.CLOTH) == ["S", "F", "M", "E", "T", "Q", "R", "C", "H", "A", "B", "X"]
+    assert list(covers.SHELF_NAMES) == list(covers.CLOTH)
+    assert covers.SHELF_NAMES["H"] == "Nuclear, particle and field theory"
+    assert len(set(covers.CLOTH.values())) == len(covers.CLOTH)
+    assert set(covers.MOTIFS) == set(covers.CLOTH)
+    assert len({covers.MOTIFS[k] for k in covers.MOTIFS}) == len(covers.MOTIFS)
+
+
+@pytest.mark.parametrize("shelf", list(covers.CLOTH))
+def test_each_picture_stays_on_the_cover(shelf):
+    """The shapes of each motif stay near the box of the motif, above the type of the cover."""
+    for n in range(1, 30):
+        for s in covers.motif(f"{shelf}{n}"):
+            pts = [(s[1], s[2])] if s[0] == "circle" else s[1]
+            for x, y in pts:
+                assert -1 <= x <= covers.W + 1 and covers.BOX[1] - 130 <= y <= covers.BOX[3] + 80, (shelf, n, s[0])
+
+
+def test_each_shelf_has_a_gold_mark():
+    for shelf in covers.CLOTH:
+        shapes = covers.motif(f"{shelf}1")
+        assert any("gold" in s for s in shapes), shelf
+
+
+def test_the_oscillator_of_q_has_a_wave_on_each_level():
+    for n in (1, 2, 3):
+        waves = [s for s in covers.motif(f"Q{n}") if s[0] == "line" and s[2] in ("line", "gold") and len(s[1]) == 161]
+        assert len(waves) == 4 + n % 3
 
 
 def test_the_shelf_css_has_each_shelf():
@@ -57,9 +81,9 @@ def test_the_shelf_css_has_each_shelf():
 def test_the_shelf_css_gives_each_volume_the_tint_of_its_cover():
     """The tint of a cover is a class of covers-<hash>.css, not a style attribute, which the check of the site
     refuses: v0.1.9 stopped in the check of the site on 132 of them."""
-    css = covers.shelf_css(["S1", "P1", "S1", "bad code"])
+    css = covers.shelf_css(["S1", "Q1", "S1", "bad code"])
     assert f".cloth-S1 {{ --cloth: #{covers.cloth('S1')}; }}" in css
-    assert f".cloth-P1 {{ --cloth: #{covers.cloth('P1')}; }}" in css
+    assert f".cloth-Q1 {{ --cloth: #{covers.cloth('Q1')}; }}" in css
     assert css.count(".cloth-S1 ") == 1 and "bad" not in css
     assert css.index(".shelf-S ") < css.index(".cloth-S1 ")    # the tint of the volume wins over the shelf
 

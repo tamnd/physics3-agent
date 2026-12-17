@@ -246,29 +246,31 @@ def riemann_readout(n: int = RN) -> str:
 
 LEVELS = ["elementary", "middle", "high", "undergraduate", "graduate", "research"]
 
-# Shelf letter, name, short subject.
+# Shelf letter, name, short subject: the 12 shelves of roadmap.yaml of tamnd/physics3-handbook.
 SHELVES = [
-    ("S", "School", "From counting to precalculus"),
-    ("F", "Foundations", "Proof, logic, sets, categories, type theory"),
-    ("A", "Algebra", "Linear algebra, groups, rings, fields, representations"),
-    ("N", "Analysis", "Calculus, real and complex analysis, measure, equations"),
-    ("G", "Geometry and topology", "Manifolds, algebraic topology, algebraic geometry"),
-    ("T", "Number theory", "Elementary, algebraic, analytic, arithmetic"),
-    ("D", "Discrete mathematics", "Combinatorics, graphs, algorithms"),
-    ("P", "Probability and statistics", "Probability, processes, statistics, information"),
-    ("C", "Computation and applications", "Numerics, optimization, data, physics"),
+    ("S", "School physics", "From pushes and pulls to olympiad physics"),
+    ("F", "Foundations and methods", "Estimation, measurement, mathematical methods, computing, history"),
+    ("M", "Mechanics and dynamics", "Mechanics, oscillations, chaos, fluids, elasticity"),
+    ("E", "Electromagnetism, optics and plasma", "Electricity, magnetism, optics, lasers, plasmas"),
+    ("T", "Thermal and statistical physics", "Heat, thermodynamics, statistical mechanics"),
+    ("Q", "Quantum physics and quantum information", "Quantum mechanics, atoms, quantum information"),
+    ("R", "Relativity and gravitation", "Special and general relativity, gravitational waves"),
+    ("C", "Condensed matter and materials", "Solids, materials, soft matter, many-body physics"),
+    ("H", "Nuclear, particle and field theory", "Nuclei, particles, quantum field theory"),
+    ("A", "Astrophysics and cosmology", "Stars, galaxies, the universe"),
+    ("B", "Physics of life, Earth and technology", "Biophysics, the Earth and the climate, energy"),
     ("X", "Frontiers", "Research programs that join shelves"),
 ]
 
 # The number of volumes planned for each level and shelf, from the volume
-# list of the roadmap (302 volumes).
+# list of the roadmap (181 volumes).
 COUNTS = {
-    "elementary": {"S": 8},
+    "elementary": {"S": 7},
     "middle": {"S": 6},
-    "high": {"S": 10, "G": 1},
-    "undergraduate": {"F": 7, "A": 9, "N": 10, "G": 7, "T": 3, "D": 7, "P": 4, "C": 7},
-    "graduate": {"F": 7, "A": 11, "N": 17, "G": 17, "T": 8, "D": 8, "P": 4, "C": 14},
-    "research": {"F": 11, "A": 13, "N": 25, "G": 19, "T": 11, "D": 11, "P": 11, "C": 21, "X": 15},
+    "high": {"S": 12},
+    "undergraduate": {"F": 8, "M": 6, "E": 4, "T": 2, "Q": 5, "R": 2, "C": 2, "H": 1, "A": 3, "B": 4},
+    "graduate": {"F": 8, "M": 5, "E": 5, "T": 4, "Q": 4, "R": 1, "C": 7, "H": 5, "A": 6, "B": 6},
+    "research": {"F": 1, "M": 2, "E": 5, "T": 5, "Q": 6, "R": 5, "C": 8, "H": 13, "A": 10, "B": 4, "X": 9},
 }
 
 

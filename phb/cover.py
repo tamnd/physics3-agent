@@ -1,11 +1,11 @@
 """The covers of the volumes: one design for the whole series, drawn from the data of volume.yaml.
 
-Each cover has the cloth colour of its shelf, a mathematical motif of the shelf drawn in thin cream lines with one
-mark in gold, and the type: the series and the level at the top, the code in gold, the title and the author at the
-bottom. The number of the volume changes the motif (the matrix of a lattice, the multiplier of a times table on a
-circle, ...), so each volume of a shelf has its own picture. A school volume has a picture of its subject (SCHOOL: a
-number line for S2, a fraction wall for S5, a balance for S11, ...), or a square of dots. The number also makes the
-cloth a little darker (cloth), so two volumes of a shelf side by side differ.
+Each cover has the cloth colour of its shelf, a physical motif of the shelf drawn in thin cream lines with one mark
+in gold, and the type: the series and the level at the top, the code in gold, the title and the author at the
+bottom. The number of the volume changes the motif (the power law of a fit, the lattice of a crystal, the tilt of a
+dipole, ...), so each volume of a shelf has its own picture. A school volume has a picture of its subject (SCHOOL: a
+push for S1, a lamp and a mirror for S2, a magnet for S4, the phases of the Moon for S5), or a pendulum. The number
+also makes the cloth a little darker (cloth), so two volumes of a shelf side by side differ.
 
 The motif is a list of shapes (lines, circles, polygons) in a box of 700 by 1000 units, the page of the PDF at 7 by
 10 inches. Two writers draw the same list:
@@ -33,20 +33,24 @@ GOLD = "E9C46A"
 
 # The cloth of each shelf: dark enough that cream type has a contrast of 4.5 or more.
 CLOTH = {
-    "S": "A63D2A",   # School: brick red
-    "F": "1F3654",   # Foundations: navy
-    "A": "0D5652",   # Algebra: deep teal
-    "N": "6B1F2D",   # Analysis: burgundy
-    "G": "2C5638",   # Geometry and topology: forest green
-    "T": "7D5310",   # Number theory: ochre
-    "D": "4B2A5A",   # Discrete mathematics: plum
-    "P": "2A468A",   # Probability and statistics: cobalt
-    "C": "2E383E",   # Computation and applications: graphite
-    "X": "1E1C34",   # Frontiers: midnight
+    "S": "A63D2A",   # School physics: brick red
+    "F": "1F3654",   # Foundations and methods: navy
+    "M": "2C5638",   # Mechanics and dynamics: forest green
+    "E": "2A468A",   # Electromagnetism, optics and plasma: cobalt
+    "T": "7D5310",   # Thermal and statistical physics: ochre
+    "Q": "4B2A5A",   # Quantum physics and quantum information: plum
+    "R": "6B1F2D",   # Relativity and gravitation: burgundy
+    "C": "2E383E",   # Condensed matter and materials: graphite
+    "H": "0D5652",   # Nuclear, particle and field theory: deep teal
+    "A": "1E1C34",   # Astrophysics and cosmology: midnight
+    "B": "46521C",   # Physics of life, Earth and technology: olive
+    "X": "5C3A1E",   # Frontiers: umber
 }
-SHELF_NAMES = {"S": "School", "F": "Foundations", "A": "Algebra", "N": "Analysis", "G": "Geometry and topology",
-               "T": "Number theory", "D": "Discrete mathematics", "P": "Probability and statistics",
-               "C": "Computation and applications", "X": "Frontiers"}
+SHELF_NAMES = {"S": "School physics", "F": "Foundations and methods", "M": "Mechanics and dynamics",
+               "E": "Electromagnetism, optics and plasma", "T": "Thermal and statistical physics",
+               "Q": "Quantum physics and quantum information", "R": "Relativity and gravitation",
+               "C": "Condensed matter and materials", "H": "Nuclear, particle and field theory",
+               "A": "Astrophysics and cosmology", "B": "Physics of life, Earth and technology", "X": "Frontiers"}
 SOURCE = "phb/cover.py of tamnd/physics3-agent"
 
 
@@ -148,437 +152,392 @@ def _arc(x0, x1, y, h, up=True, k=24):
     return [(cx - rx * math.cos(math.pi * i / k), y + s * h * math.sin(math.pi * i / k)) for i in range(k + 1)]
 
 
-def school_dots(n: int) -> list:
-    """Dots in a square, in L-shaped layers: 1 + 3 + 5 + ... = m^2. S1, Numbers to 100, has the hundred."""
-    m = 10 if n == 1 else 4 + n % 7
-    cx, cy = _centre()
-    step = min(BOX[2] - BOX[0], BOX[3] - BOX[1]) / (m + 0.6)
-    r = step * 0.28
-    x0, y0 = cx - step * (m - 1) / 2, cy + step * (m - 1) / 2
-    out = []
-    for i in range(m):
-        for j in range(m):
-            layer = max(i, j)
-            x, y = x0 + i * step, y0 - j * step
-            role = "gold" if layer == m - 1 else "line" if layer % 2 == 0 else "faint"
-            out.append(("circle", x, y, r, role, None, 0))
-    return out
+def _arrow(p, q, role, width, head=26) -> list:
+    """A line from p to q with a filled head at q."""
+    (x0, y0), (x1, y1) = p, q
+    a = math.atan2(y1 - y0, x1 - x0)
+    left = (x1 - head * math.cos(a - 0.42), y1 - head * math.sin(a - 0.42))
+    right = (x1 - head * math.cos(a + 0.42), y1 - head * math.sin(a + 0.42))
+    back = (x1 - 0.8 * head * math.cos(a), y1 - 0.8 * head * math.sin(a))
+    return [("line", [p, back], role, width), ("poly", [q, left, right], role, None, 0)]
 
 
-def school_jumps(n: int) -> list:
-    """A number line from 0 to 20, jumps of 4 above it and jumps of 5 below it; they meet at 20, in gold."""
-    x0, x1 = BOX[0] + 10, BOX[2] - 10
-    y = (BOX[1] + BOX[3]) / 2 + 10
-    u = (x1 - x0) / 20
-    out = [("line", [(x0 - 10, y), (x1 + 10, y)], "line", 2.6)]
-    for i in range(21):
-        t = 16 if i % 5 == 0 else 9
-        out.append(("line", [(x0 + i * u, y - t), (x0 + i * u, y + t)], "line" if i % 5 == 0 else "faint", 2))
-    for a in range(0, 20, 4):
-        out.append(("line", _arc(x0 + a * u, x0 + (a + 4) * u, y - 14, 120), "gold" if a == 16 else "line", 2.6))
-    for a in range(0, 20, 5):
-        out.append(("line", _arc(x0 + a * u, x0 + (a + 5) * u, y + 14, 110, up=False), "faint", 2.4))
-    out.append(("circle", x0, y, 9, "ink", None, 0))
-    out.append(("circle", x1, y, 11, "gold", None, 0))
-    return out
-
-
-def school_fractions(n: int) -> list:
-    """A fraction wall: a whole, then halves, thirds, ... eighths, with one part of each row filled. The gold line
-    at one half goes through 1/2, 2/4, 3/6 and 4/8."""
-    x0, x1, top, bot = BOX[0] + 10, BOX[2] - 10, BOX[1], BOX[3]
-    rows = 8
-    gap = 8
-    h = (bot - top - gap * (rows - 1)) / rows
-    out = []
-    for r in range(rows):
-        k = r + 1
-        y = top + r * (h + gap)
-        w = (x1 - x0) / k
-        for i in range(k):
-            xa = x0 + i * w
-            out.append(("poly", [(xa + 3, y), (xa + w - 3, y), (xa + w - 3, y + h), (xa + 3, y + h)],
-                        "fill" if i == 0 else None, "line" if i == 0 else "faint", 2))
-    xm = (x0 + x1) / 2
-    out.append(("line", [(xm, top + h + gap - 14), (xm, bot + 14)], "gold", 3.4))
-    return out
-
-
-def school_percent(n: int) -> list:
-    """A hundred squares, a percent of them filled, and the last filled square in gold."""
-    cx, cy = _centre()
-    m, p = 10, 37
-    step = (BOX[3] - BOX[1]) / (m + 0.4)
-    s = step * 0.84
-    x0, y0 = cx - step * m / 2, cy - step * m / 2
-    out = []
-    for k in range(m * m):
-        i, j = k % m, k // m
-        x, y = x0 + i * step, y0 + j * step
-        sq = [(x, y), (x + s, y), (x + s, y + s), (x, y + s)]
-        if k < p - 1:
-            out.append(("poly", sq, "line", None, 0))
-        elif k == p - 1:
-            out.append(("poly", sq, "gold", None, 0))
+def _inside(pts, box=BOX, pad=0) -> list:
+    """The runs of a polyline that stay in the box, each of two points or more."""
+    runs, cur = [], []
+    for x, y in pts:
+        if box[0] - pad <= x <= box[2] + pad and box[1] - pad <= y <= box[3] + pad:
+            cur.append((x, y))
         else:
-            out.append(("poly", sq, None, "faint", 1.8))
+            if len(cur) > 1:
+                runs.append(cur)
+            cur = []
+    if len(cur) > 1:
+        runs.append(cur)
+    return runs
+
+
+def school_pendulum(n: int) -> list:
+    """A pendulum at the moments of one swing: faint strings and bobs, the path of the bob, and the bob in gold at
+    one end of the swing. The number sets the size of the swing."""
+    cx, top = (BOX[0] + BOX[2]) / 2, BOX[1] + 10
+    length = BOX[3] - BOX[1] - 70
+    amp = 0.45 + 0.08 * (n % 4)
+    k = 7
+    out = [("line", [(cx - 120, top), (cx + 120, top)], "line", 4)]
+    path = [(cx + length * math.sin(amp * t / 40), top + length * math.cos(amp * t / 40)) for t in range(-40, 41)]
+    out.append(("line", path, "faint", 2))
+    for i in range(k):
+        a = amp * math.cos(math.pi * i / (k - 1))
+        x, y = cx + length * math.sin(a), top + length * math.cos(a)
+        gold = i == 0
+        out.append(("line", [(cx, top), (x, y)], "gold" if gold else "faint", 2.6 if gold else 1.6))
+        out.append(("circle", x, y, 26, "gold" if gold else "fill", None if gold else "line", 0 if gold else 2.4))
+    out.append(("circle", cx, top, 8, "ink", None, 0))
     return out
 
 
-def school_ratio(n: int) -> list:
-    """A double number line: 3 on the top line goes with 5 on the bottom line, and so on; the gold pair is 12 to 20.
-    The bars between the lines grow in the same ratio."""
+def school_push(n: int) -> list:
+    """A box on the floor: the push in gold, the friction against it, the weight down and the floor up."""
     x0, x1 = BOX[0] + 10, BOX[2] - 10
-    ya, yb = BOX[1] + 70, BOX[3] - 70
-    out = [("line", [(x0 - 10, ya), (x1 + 10, ya)], "line", 3), ("line", [(x0 - 10, yb), (x1 + 10, yb)], "line", 3)]
-    ua, ub = (x1 - x0) / 15, (x1 - x0) / 25
-    for i in range(16):
-        t = 22 if i % 3 == 0 else 11
-        out.append(("line", [(x0 + i * ua, ya - t), (x0 + i * ua, ya)], "line" if i % 3 == 0 else "faint", 2.4))
-    for i in range(26):
-        t = 22 if i % 5 == 0 else 11
-        out.append(("line", [(x0 + i * ub, yb), (x0 + i * ub, yb + t)], "line" if i % 5 == 0 else "faint", 2.4))
-    for k in range(1, 6):
-        x = x0 + 3 * k * ua
-        gold = k == 4
-        hh = (yb - ya - 100) * k / 5
-        out.append(("poly", [(x - 16, yb - 30), (x + 16, yb - 30), (x + 16, yb - 30 - hh), (x - 16, yb - 30 - hh)],
-                    "gold" if gold else "fill", None if gold else "faint", 0 if gold else 2))
-    for k in range(6):
-        x = x0 + 3 * k * ua
-        gold = k == 4
-        out.append(("circle", x, ya, 12 if gold else 8, "gold" if gold else "ink", None, 0))
-        out.append(("circle", x, yb, 12 if gold else 8, "gold" if gold else "ink", None, 0))
+    floor = BOX[3] - 70
+    bx0, bx1, by0 = 230, 470, floor - 200
+    out = [("line", [(x0, floor), (x1, floor)], "line", 3)]
+    for i in range(14):
+        x = x0 + 20 + i * 41
+        out.append(("line", [(x, floor), (x - 24, floor + 30)], "faint", 1.8))
+    out.append(("poly", [(bx0, floor), (bx1, floor), (bx1, by0), (bx0, by0)], "fill", "line", 3))
+    mid = (floor + by0) / 2
+    out += _arrow((BOX[0] + 10, mid), (bx0 - 6, mid), "gold", 6)
+    out += _arrow(((bx0 + bx1) / 2 + 60, floor - 16), ((bx0 + bx1) / 2 - 70, floor - 16), "faint", 3.4)
+    out += _arrow(((bx0 + bx1) / 2, mid), ((bx0 + bx1) / 2, floor + 150), "line", 3.4)
+    out += _arrow(((bx0 + bx1) / 2, by0 - 4), ((bx0 + bx1) / 2, by0 - 150), "line", 3.4)
     return out
 
 
-def school_balance(n: int) -> list:
-    """A balance in equilibrium: on the left pan three boxes and one weight, on the right pan seven weights, so the
-    box is two. The beam is gold."""
-    cx = (BOX[0] + BOX[2]) / 2
-    beam_y, pan_y, base = BOX[1] + 120, BOX[1] + 330, BOX[3]
-    arm = 230
-    out = [("poly", [(cx, beam_y), (cx - 80, base), (cx + 80, base)], "fill", "line", 2.6),
-           ("line", [(cx - 160, base), (cx + 160, base)], "line", 2.6),
-           ("line", [(cx - arm, beam_y), (cx + arm, beam_y)], "gold", 5),
-           ("circle", cx, beam_y, 11, "gold", None, 0)]
-    for side in (-1, 1):
-        px = cx + side * arm
-        out.append(("line", [(px, beam_y), (px - 70, pan_y)], "faint", 2))
-        out.append(("line", [(px, beam_y), (px + 70, pan_y)], "faint", 2))
-        out.append(("line", _arc(px - 95, px + 95, pan_y, 26, up=False), "line", 2.6))
-        out.append(("line", [(px - 95, pan_y), (px + 95, pan_y)], "line", 2.6))
-    lx, rx = cx - arm, cx + arm
-    for i in range(3):                          # three boxes, the unknown
-        x = lx - 86 + i * 46
-        out.append(("poly", [(x, pan_y - 4), (x + 40, pan_y - 4), (x + 40, pan_y - 44), (x, pan_y - 44)],
-                    "fill", "ink", 2.6))
-    out.append(("circle", lx + 70, pan_y - 19, 15, "line", None, 0))
-    for i in range(7):                          # seven weights
-        x = rx - 72 + (i % 4) * 32 + (16 if i >= 4 else 0)
-        y = pan_y - 19 - (i // 4) * 30
-        out.append(("circle", x, y, 15, "line", None, 0))
+def school_light(n: int) -> list:
+    """A lamp that sends rays out in a fan: one ray in gold meets a mirror and comes back at the same angle."""
+    sx, sy = BOX[0] + 90, BOX[1] + 110
+    out = [("circle", sx, sy, 46, "gold", None, 0), ("circle", sx, sy, 70, None, "faint", 2)]
+    for i in range(9):
+        a = -0.15 + i * (math.pi / 2 + 0.3) / 8
+        out.append(("line", [(sx + 86 * math.cos(a), sy + 86 * math.sin(a)),
+                             (sx + 230 * math.cos(a), sy + 230 * math.sin(a))], "line", 2.4))
+    mx, my = BOX[2] - 40, BOX[3] - 30
+    out.append(("line", [(BOX[0] + 280, my), (mx, my)], "ink", 5))
+    hit = (BOX[0] + 380, my)
+    out.append(("line", [(sx + 60, sy + 60), hit, (hit[0] + (hit[0] - sx - 60), sy + 60)], "gold", 3.4))
+    out.append(("line", [(hit[0], my), (hit[0], my - 160)], "faint", 1.6))
     return out
 
 
-def school_parabola(n: int) -> list:
-    """Axes, a faint grid, and the parabola y = (x - 1)(x - 5); the roots and the vertex in gold."""
-    x0, x1, top = BOX[0], BOX[2], BOX[1]
-    u = (x1 - x0) / 10                          # x from -2 to 8
-    ox, oy = x0 + 2 * u, top + 6 * u           # the origin; y from 6 down to about -4
-
-    def p(x, y):
-        return ox + x * u, oy - y * u
-    out = []
-    for k in range(-2, 9):
-        s = _clip(p(k, -4), p(k, 6), BOX)
-        if s and k:
-            out.append(("line", list(s), "faint", 1.4))
-    for k in range(-4, 7):
-        s = _clip(p(-2, k), p(8, k), BOX)
-        if s and k:
-            out.append(("line", list(s), "faint", 1.4))
-    out.append(("line", [p(-2, 0), p(8, 0)], "line", 2.6))
-    out.append(("line", [p(0, -4.2), p(0, 6)], "line", 2.6))
-    pts = []
-    for i in range(201):
-        x = -0.2 + 6.4 * i / 200
-        y = (x - 1) * (x - 5)
-        if -4.2 <= y <= 6:
-            pts.append(p(x, y))
-    out.append(("line", pts, "ink", 3.4))
-    out.append(("line", [p(3, -4), p(3, 6)], "gold", 1.8))
-    for x, y in ((1, 0), (5, 0), (3, -4)):
-        out.append(("circle", *p(x, y), 10, "gold", None, 0))
-    return out
-
-
-def school_complex(n: int) -> list:
-    """The complex plane: the axes, the unit circle, the powers of a number z on a spiral, and z itself as a gold
-    arrow."""
+def school_magnet(n: int) -> list:
+    """A bar magnet, its two poles, and the loops of its field from pole to pole."""
     cx, cy = _centre()
-    rad = 130
-    out = [("line", [(BOX[0], cy), (BOX[2], cy)], "line", 2.4), ("line", [(cx, BOX[1]), (cx, BOX[3])], "line", 2.4),
-           ("circle", cx, cy, rad, None, "line", 2.4)]
-    r, a = 1.15, math.pi / 6
-    pts = []
-    for k in range(0, 15):
-        m = r ** k
-        if rad * m > 238:
-            break
-        pts.append((cx + rad * m * math.cos(a * k), cy - rad * m * math.sin(a * k)))
-    sp = [(cx + rad * r ** t * math.cos(a * t), cy - rad * r ** t * math.sin(a * t))
-          for t in (i / 10 for i in range(0, 10 * (len(pts) - 1) + 1))]
-    out.append(("line", sp, "faint", 1.8))
-    for q in pts[2:]:
-        out.append(("circle", *q, 7, "ink", None, 0))
-    zx, zy = pts[1]
-    ang = math.atan2(zy - cy, zx - cx)
-    head = [(zx, zy), (zx - 26 * math.cos(ang - 0.4), zy - 26 * math.sin(ang - 0.4)),
-            (zx - 26 * math.cos(ang + 0.4), zy - 26 * math.sin(ang + 0.4))]
-    out.append(("line", [(cx, cy), (zx - 10 * math.cos(ang), zy - 10 * math.sin(ang))], "gold", 4))
-    out.append(("poly", head, "gold", None, 0))
-    out.append(("circle", cx + rad, cy, 8, "ink", None, 0))
-    out.append(("circle", cx, cy, 7, "ink", None, 0))
+    out = []
+    for k in (70, 120, 185, 270, 380):
+        for side in (1, -1):
+            pts = []
+            for i in range(1, 120):
+                t = math.pi * i / 120
+                r = k * math.sin(t) ** 2
+                pts.append((cx + r * math.cos(t) * 1.25, cy + side * r * math.sin(t) * 1.0))
+            for run in _inside(pts):
+                out.append(("line", run, "gold" if k == 120 and side == 1 else "line", 2.8 if k == 120 else 1.8))
+    out.append(("poly", [(cx - 120, cy - 30), (cx, cy - 30), (cx, cy + 30), (cx - 120, cy + 30)], "fill", "line", 3))
+    out.append(("poly", [(cx, cy - 30), (cx + 120, cy - 30), (cx + 120, cy + 30), (cx, cy + 30)], "faint", "line", 3))
     return out
 
 
-# The picture of each school volume, by its number; a volume with no picture of its own gets the square of dots.
-SCHOOL = {1: school_dots, 2: school_jumps, 5: school_fractions, 6: school_percent, 9: school_ratio,
-          11: school_balance, 15: school_parabola, 23: school_complex}
+def school_moon(n: int) -> list:
+    """The Earth, and the Moon at eight places on its orbit: the half that the Sun (on the left) lights is gold."""
+    cx, cy = _centre()
+    rad = 205
+    out = [("circle", cx, cy, rad, None, "faint", 2), ("circle", cx, cy, 52, "line", None, 0)]
+    for i in range(8):
+        a = 2 * math.pi * i / 8
+        x, y = cx + rad * math.cos(a), cy + rad * math.sin(a)
+        out.append(("circle", x, y, 30, "fill", "line", 2))
+        half = [(x + 30 * math.cos(t), y + 30 * math.sin(t)) for t in
+                (math.pi / 2 + math.pi * j / 24 for j in range(25))]
+        out.append(("poly", half, "gold", None, 0))
+    for j in range(5):
+        y = BOX[1] + 60 + j * 90
+        out += _arrow((BOX[0] - 30, y), (BOX[0] + 20, y), "faint", 2, head=14)
+    return out
+
+
+# The picture of each school volume, by its number; a volume with no picture of its own gets the pendulum.
+SCHOOL = {1: school_push, 2: school_light, 4: school_magnet, 5: school_moon}
 
 
 def motif_school(n: int) -> list:
-    """The school shelf: a picture for each volume (SCHOOL), or the square of dots."""
-    return SCHOOL.get(n, school_dots)(n)
+    """The school shelf: a picture for each volume (SCHOOL), or the pendulum."""
+    return SCHOOL.get(n, school_pendulum)(n)
 
 
 def motif_foundations(n: int) -> list:
-    """Overlapping circles, as sets in a Venn diagram, and a gold point in all of them."""
-    k = 2 + n % 3
+    """Measured points with error bars on log-log axes, and the gold line of a power law through them. The number
+    sets the power."""
+    x0, x1, y0, y1 = BOX[0] + 30, BOX[2] - 10, BOX[3] - 20, BOX[1] + 10
+    power = (0.5, 1.0, 1.5, 2.0)[n % 4]
+    rng = Rng(n * 5 + 2)
+    out = [("line", [(x0, y1), (x0, y0), (x1, y0)], "line", 2.6)]
+    for d in range(4):                                         # decades
+        x = x0 + (x1 - x0) * d / 3
+        y = y0 - (y0 - y1) * d / 3
+        out.append(("line", [(x, y0), (x, y1)], "faint", 1.2))
+        out.append(("line", [(x0, y), (x1, y)], "faint", 1.2))
+
+    def at(u, v):                                              # u and v in decades, 0 to 3
+        return x0 + (x1 - x0) * u / 3, y0 - (y0 - y1) * v / 3
+    lo, hi = 0.2, 2.8 if power <= 1 else 2.8 / power
+    out.append(("line", [at(lo - 0.15, power * (lo - 0.15) + 0.1), at(hi + 0.15, power * (hi + 0.15) + 0.1)],
+                "gold", 3.4))
+    for i in range(9):
+        u = lo + (hi - lo) * i / 8
+        v = power * u + 0.1 + (rng() - 0.5) * 0.18
+        e = 0.06 + 0.1 * rng()
+        x, y = at(u, v)
+        out.append(("line", [at(u, v - e), at(u, v + e)], "line", 2))
+        out.append(("circle", x, y, 8, "ink", None, 0))
+    return out
+
+
+def motif_mechanics(n: int) -> list:
+    """The phase portrait of a pendulum: closed orbits round the rest point, the turning orbits above and below,
+    and the separatrix between them in gold."""
     cx, cy = _centre()
-    rr = 165 if k == 2 else 145
-    d = 85 if k == 2 else 90
-    out = [("circle", cx, cy, 238, None, "faint", 2)]
-    for i in range(k):
-        a = -math.pi / 2 + 2 * math.pi * i / k + (math.pi / k if k == 2 else 0)
-        out.append(("circle", cx + d * math.cos(a), cy + d * math.sin(a), rr, None, "line", 2.4))
-    out.append(("circle", cx, cy, 11, "gold", None, 0))
+    sx, sy = 270 / math.pi, 82.0
+    shift = 0.08 * (n % 4)
+
+    def at(q, p):
+        return cx + sx * q, cy - sy * p
+    out = [("line", [at(-math.pi - 0.1, 0), at(math.pi + 0.1, 0)], "faint", 1.4)]
+    for e in (-0.7 + shift, -0.2 + shift, 0.35 + shift):       # closed orbits, energy below the top
+        qm = math.acos(-e)
+        pts = []
+        for i in range(97):
+            t = 2 * math.pi * i / 96
+            q = qm * math.cos(t)
+            p = math.sqrt(max(0.0, 2 * (e + math.cos(q))))
+            pts.append(at(q, p if math.sin(t) >= 0 else -p))
+        out.append(("line", pts, "line", 2))
+    for e in (1.5 + shift, 2.3 + shift):                        # turning orbits
+        for s in (1, -1):
+            out.append(("line", [at(q, s * math.sqrt(2 * (e + math.cos(q))))
+                                 for q in (-math.pi + 2 * math.pi * i / 96 for i in range(97))], "line", 2))
+    for s in (1, -1):                                          # the separatrix, energy 1
+        out.append(("line", [at(q, s * 2 * math.cos(q / 2)) for q in (-math.pi + 2 * math.pi * i / 96
+                                                                       for i in range(97))], "gold", 3.4))
+    out.append(("circle", *at(0, 0), 9, "ink", None, 0))
+    for q in (-math.pi, math.pi):
+        out.append(("circle", *at(q, 0), 9, "gold", None, 0))
     return out
 
 
-def motif_algebra(n: int) -> list:
-    """The square grid and its image under a matrix: a lattice of parallelograms, with the two columns in gold."""
-    rng = Rng(n * 7 + 3)
-    a, b = 1.25 + 0.5 * rng(), 0.25 + 0.45 * rng()
-    c, d = 0.2 + 0.4 * rng(), 1.15 + 0.5 * rng()
-    u = 62.0
-    cx, cy = BOX[0] + 170, BOX[3] - 140
-    box = BOX
-    out = []
-
-    def pt(x, y):
-        return cx + u * (a * x + c * y), cy - u * (b * x + d * y)
-    for k in range(-14, 15):
-        for p, q in ((pt(k, -14), pt(k, 14)), (pt(-14, k), pt(14, k))):
-            s = _clip(p, q, box)
-            if s:
-                out.append(("line", list(s), "line" if k == 0 else "faint", 2.6 if k == 0 else 1.6))
-    out.append(("poly", [pt(0, 0), pt(1, 0), pt(1, 1), pt(0, 1)], "fill", "gold", 2.4))
-    for p in (pt(1, 0), pt(0, 1)):
-        out.append(("line", [pt(0, 0), p], "gold", 5))
-        out.append(("circle", *p, 8, "gold", None, 0))
-    out.append(("circle", *pt(0, 0), 7, "ink", None, 0))
-    return out
-
-
-def motif_analysis(n: int) -> list:
-    """A curve over strips of a Riemann sum, lower strips filled and upper strips outlined, and a gold tangent."""
-    strips = 6 + n % 7
-    x0, x1, yb, top = BOX[0] + 20, BOX[2] - 20, BOX[3] - 20, BOX[1] + 30
-    p = 2 + (n % 3) * 0.5
-
-    def f(t):
-        return t ** p
-
-    def y(v):
-        return yb - (yb - top) * v
-    out = [("line", [(x0 - 10, yb), (x1 + 10, yb)], "line", 2)]
-    w = (x1 - x0) / strips
-    for i in range(strips):
-        lo, hi = f(i / strips), f((i + 1) / strips)
-        xa = x0 + i * w
-        out.append(("poly", [(xa, yb), (xa + w, yb), (xa + w, y(hi)), (xa, y(hi))], None, "faint", 1.8))
-        if lo > 0:
-            out.append(("poly", [(xa, yb), (xa + w, yb), (xa + w, y(lo)), (xa, y(lo))], "fill", "line", 1.8))
-    pts = [(x0 + (x1 - x0) * t / 80, y(f(t / 80))) for t in range(81)]
-    out.append(("line", pts, "ink", 3.4))
-    t = 0.62
-    slope = p * t ** (p - 1)
-    xa, xb = t - 0.3, t + 0.3
-    out.append(("line", [(x0 + (x1 - x0) * xa, y(f(t) + slope * (xa - t))),
-                         (x0 + (x1 - x0) * xb, y(f(t) + slope * (xb - t)))], "gold", 3.4))
-    out.append(("circle", x0 + (x1 - x0) * t, y(f(t)), 9, "gold", None, 0))
-    return out
-
-
-def motif_geometry(n: int) -> list:
-    """A torus in wire: its parallels and meridians, seen at a tilt that the number sets."""
+def motif_electromagnetism(n: int) -> list:
+    """The field lines of a dipole, r = L sin^2 of the angle, and the dipole in gold at the centre. The number
+    turns the dipole a little."""
     cx, cy = _centre()
-    R, r = 190, 78
-    tilt = 0.95 + 0.12 * (n % 4)
-    st, ct = math.sin(tilt), math.cos(tilt)
-
-    def proj(u, v):
-        x = (R + r * math.cos(v)) * math.cos(u)
-        y = (R + r * math.cos(v)) * math.sin(u)
-        z = r * math.sin(v)
-        return cx + x, cy + y * ct - z * st, y * st + z * ct
+    tilt = 0.12 * (n % 5) - 0.24
+    ct, st = math.cos(tilt), math.sin(tilt)
     out = []
-    for k in range(10):                       # parallels
-        v = 2 * math.pi * k / 10
-        pts = [proj(2 * math.pi * i / 120, v) for i in range(121)]
-        out.append(("line", [(x, y) for x, y, _ in pts], "gold" if k == 0 else "faint", 3 if k == 0 else 1.6))
-    for k in range(24):                       # meridians
-        u = 2 * math.pi * k / 24
-        pts = [proj(u, 2 * math.pi * i / 60) for i in range(61)]
-        out.append(("line", [(x, y) for x, y, _ in pts], "line", 1.6))
+    for k, size in enumerate((80, 135, 205, 300, 430, 620)):
+        for side in (1, -1):
+            pts = []
+            for i in range(1, 180):
+                t = math.pi * i / 180
+                r = size * math.sin(t) ** 2
+                u, v = side * r * math.sin(t), -r * math.cos(t)
+                pts.append((cx + u * ct - v * st, cy + u * st + v * ct))
+            for run in _inside(pts):
+                out.append(("line", run, "line" if k % 2 == 0 else "faint", 2))
+    out += _arrow((cx - 34 * st, cy + 34 * ct), (cx + 34 * st, cy - 34 * ct), "gold", 6, head=24)
     return out
 
 
-def motif_number(n: int) -> list:
-    """A times table on a circle: m points, and a chord from k to q k mod m; the envelope is a cardioid or a
-    nephroid, and so on."""
+def motif_thermal(n: int) -> list:
+    """The Maxwell distributions of the speeds of a gas at four temperatures; the gold one is filled, with its
+    most probable speed."""
+    x0, x1, yb, top = BOX[0] + 10, BOX[2] - 10, BOX[3] - 20, BOX[1] + 20
+    vmax = 5.0
+    temps = [0.8, 1.15, 1.6, 2.2]
+    gold = n % 4
+
+    def f(v, a):
+        return 4 / math.sqrt(math.pi) * v * v / a ** 3 * math.exp(-(v / a) ** 2)
+
+    def at(v, y):
+        return x0 + (x1 - x0) * v / vmax, yb - (yb - top) * y / 1.1
+    out = [("line", [(x0 - 10, yb), (x1 + 10, yb)], "line", 2.6), ("line", [(x0, yb + 10), (x0, top)], "line", 2.6)]
+    for i, a in enumerate(temps):
+        pts = [at(vmax * j / 120, f(vmax * j / 120, a)) for j in range(121)]
+        if i == gold:
+            out.append(("poly", [at(0, 0), *pts, at(vmax, 0)], "fill", None, 0))
+            out.append(("line", [at(a, 0), at(a, f(a, a))], "gold", 2.4))
+            out.append(("line", pts, "gold", 3.4))
+        else:
+            out.append(("line", pts, "line", 2.2))
+    return out
+
+
+def motif_quantum(n: int) -> list:
+    """The harmonic oscillator: its parabola, its levels, and the wave function on each level; the ground state is
+    gold."""
+    cx, yb = (BOX[0] + BOX[2]) / 2, BOX[3] - 10
+    levels = 4 + n % 3
+    ux = (BOX[2] - BOX[0]) / 2 / 4.2
+    uy = (BOX[3] - BOX[1] - 20) / (levels + 0.3)
+
+    def at(x, e):
+        return cx + ux * x, yb - uy * e
+    xs = [-4.2 + 8.4 * i / 160 for i in range(161)]
+    out = [("line", [at(x, x * x / 2) for x in xs if x * x / 2 <= levels + 0.3], "line", 2.6)]
+    for k in range(levels):
+        e = k + 0.5
+        h = [[1.0] * len(xs), [2 * x for x in xs]]
+        for j in range(1, k):
+            h.append([2 * x * a - 2 * j * b for x, a, b in zip(xs, h[j], h[j - 1], strict=True)])
+        psi = [hk * math.exp(-x * x / 2) for x, hk in zip(xs, h[k], strict=True)]
+        top = max(abs(p) for p in psi)
+        turn = math.sqrt(2 * e)
+        out.append(("line", [at(-turn, e), at(turn, e)], "faint", 1.4))
+        out.append(("line", [at(x, e + 0.36 * p / top) for x, p in zip(xs, psi, strict=True)],
+                    "gold" if k == 0 else "line", 3 if k == 0 else 2))
+    return out
+
+
+def motif_relativity(n: int) -> list:
+    """A spacetime diagram: the light cone, the hyperbolas of the same proper time, and the gold world line of an
+    observer with a constant acceleration."""
     cx, cy = _centre()
-    rad = 232
-    m = 120
-    q = 2 + n % 6
+    u = 48.0
 
-    def p(k):
-        a = math.pi / 2 + 2 * math.pi * k / m
-        return cx + rad * math.cos(a), cy + rad * math.sin(a)
-    out = [("circle", cx, cy, rad, None, "gold", 2.4)]
-    for k in range(1, m):
-        j = (q * k) % m
-        if j != k:
-            out.append(("line", [p(k), p(j)], "line", 1.1))
-    return out
-
-
-def motif_discrete(n: int) -> list:
-    """A generalized Petersen graph: an outer polygon, an inner star, and the spokes. D1 has the Petersen graph."""
-    k = 5 + (n - 1) % 4
-    step = 2
-    cx, cy = _centre()
-    outer = [(cx + 232 * math.cos(a), cy + 232 * math.sin(a))
-             for a in (-math.pi / 2 + 2 * math.pi * i / k for i in range(k))]
-    inner = [(cx + 112 * math.cos(a), cy + 112 * math.sin(a))
-             for a in (-math.pi / 2 + 2 * math.pi * i / k for i in range(k))]
+    def at(x, t):
+        return cx + u * x, cy - u * t
     out = []
-    for i in range(k):
-        out.append(("line", [outer[i], outer[(i + 1) % k]], "line", 2.6))
-        out.append(("line", [inner[i], inner[(i + step) % k]], "line", 2.6))
-        out.append(("line", [outer[i], inner[i]], "faint" if i else "gold", 2.6 if i else 3.4))
-    for i, (x, y) in enumerate(outer + inner):
-        gold = i in (0, k)
-        out.append(("circle", x, y, 13, "gold" if gold else "bg", None if gold else "ink", 0 if gold else 2.6))
-    return out
-
-
-def probability_galton(n: int) -> list:
-    """A Galton board: rows of pegs, the path of one ball in gold, and the bins below it, filled as the binomial
-    numbers, under the gold bell curve."""
-    rows = 10
-    cx = (BOX[0] + BOX[2]) / 2
-    top, mid, bot = BOX[1] + 10, BOX[1] + 290, BOX[3]
-    dx = (BOX[2] - BOX[0] - 40) / (rows + 1)
-    dy = (mid - top) / rows
-
-    def peg(r, k):
-        return cx + (k - r / 2) * dx, top + r * dy
-    out = []
-    for r in range(rows):
-        for k in range(r + 1):
-            out.append(("circle", *peg(r, k), 5.5, "line", None, 0))
-    rng = Rng(n * 13 + 1)
-    k, path = 0, [(cx, top - 30)]
-    for r in range(rows):
-        x, y = peg(r, k)
-        path.append((x, y - 11))
-        k += 1 if rng() < 0.5 else 0
-    path.append((cx + (k - rows / 2) * dx, mid + 4))
-    biggest = math.comb(rows, rows // 2)
-    for j in range(rows + 1):
-        x = cx + (j - rows / 2) * dx
-        h = (bot - mid - 40) * math.comb(rows, j) / biggest
-        w = dx * 0.38
-        out.append(("line", [(x - dx / 2, mid + 14), (x - dx / 2, bot)], "faint", 1.6))
-        out.append(("poly", [(x - w, bot), (x + w, bot), (x + w, bot - h), (x - w, bot - h)],
-                    "gold" if j == k else "line", None, 0))
-    out.append(("line", [(cx + (rows + 1) / 2 * dx, mid + 14), (cx + (rows + 1) / 2 * dx, bot)], "faint", 1.6))
-    out.append(("line", [(BOX[0] + 10, bot), (BOX[2] - 10, bot)], "line", 2.4))
-    sd = math.sqrt(rows) / 2
-    bell = [(cx + t * dx, bot - (bot - mid - 40) * math.exp(-t * t / (2 * sd * sd)))
-            for t in (-rows / 2 - 0.5 + i * (rows + 1) / 120 for i in range(121))]
-    out.append(("line", bell, "ink", 2.6))
-    out.append(("line", path, "gold", 3))
-    out.append(("circle", *path[0], 10, "gold", None, 0))
-    return out
-
-
-def probability_walks(n: int) -> list:
-    """Random walks from one point, and the bell curve of where they end, in gold."""
-    rng = Rng(n * 11 + 5)
-    x0, x1 = BOX[0] + 10, BOX[2] - 120
-    cy = (BOX[1] + BOX[3]) / 2
-    steps, walks = 30, 9
-    dx = (x1 - x0) / steps
-    unit = 15.0
-    out = []
-    for _ in range(walks):
-        y, pts = 0.0, [(x0, cy)]
-        for i in range(steps):
-            y += unit if rng() < 0.5 else -unit
-            pts.append((x0 + (i + 1) * dx, cy - y))
-        out.append(("line", pts, "line", 1.6))
-    sd = unit * math.sqrt(steps)
-    bell = [(x1 + 25 + 95 * math.exp(-((t - 100) / 100 * 3 * sd) ** 2 / (2 * sd * sd)),
-             cy + (t - 100) / 100 * 3 * sd) for t in range(201)]
-    out.append(("line", [(x1 + 25, bell[0][1]), (x1 + 25, bell[-1][1])], "faint", 1.6))
-    out.append(("line", bell, "gold", 3.4))
-    out.append(("circle", x0, cy, 8, "gold", None, 0))
-    return out
-
-
-def motif_probability(n: int) -> list:
-    """The probability shelf: the Galton board for P1, random walks and their bell curve for the others."""
-    return probability_galton(n) if n == 1 else probability_walks(n)
-
-
-def motif_computation(n: int) -> list:
-    """The level sets of a quadratic and the zigzag of gradient descent to its minimum."""
-    cx, cy = _centre()
-    rot = -0.35 - 0.12 * (n % 4)
-    ratio = 0.36 + 0.05 * (n % 3)
-    cr, sr = math.cos(rot), math.sin(rot)
-
-    def at(u, v):
-        return cx + u * cr - v * sr, cy + u * sr + v * cr
-    out = []
-    for k in range(1, 9):
-        s = 31 * k
-        pts = [at(s * math.cos(2 * math.pi * i / 144), s * ratio * math.sin(2 * math.pi * i / 144)) for i in range(145)]
-        if all(BOX[0] - 40 < x < BOX[2] + 40 for x, _ in pts):
-            out.append(("line", pts, "line" if k % 2 else "faint", 1.8))
-    u, v = -235.0, 52.0                        # in the axes of the ellipses: slow along u, fast across
-    path = []
-    for _ in range(16):
-        path.append(at(u, v))
-        u, v = u * 0.78, v * -0.72
-    out.append(("line", path, "gold", 3))
-    for p in path[:-1]:
-        out.append(("circle", *p, 6, "gold", None, 0))
+    for tau in (1, 2, 3, 4):
+        for s in (1, -1):
+            pts = [at(tau * math.sinh(w), s * tau * math.cosh(w)) for w in (-3 + 6 * i / 120 for i in range(121))]
+            out += [("line", run, "faint", 1.6) for run in _inside(pts)]
+    for p, q in ((at(-6, -6), at(6, 6)), (at(-6, 6), at(6, -6))):
+        s = _clip(p, q, BOX)
+        if s:
+            out.append(("line", list(s), "line", 2.6))
+    out.append(("line", list(_clip(at(0, -6), at(0, 6), BOX)), "faint", 1.4))
+    rho = 1.6 + 0.3 * (n % 4)
+    pts = [at(rho * math.cosh(w), rho * math.sinh(w)) for w in (-2.5 + 5 * i / 120 for i in range(121))]
+    out += [("line", run, "gold", 3.4) for run in _inside(pts)]
     out.append(("circle", cx, cy, 8, "ink", None, 0))
+    return out
+
+
+def motif_condensed(n: int) -> list:
+    """A crystal: atoms and their bonds in a square, a triangular or a honeycomb lattice, with one cell in gold."""
+    kind = n % 3
+    cx, cy = _centre()
+    d = 74.0
+    if kind == 0:
+        a1, a2, basis = (d, 0.0), (0.0, d), [(0.0, 0.0)]
+    elif kind == 1:
+        a1, a2, basis = (d, 0.0), (d / 2, d * math.sqrt(3) / 2), [(0.0, 0.0)]
+    else:
+        s = d / math.sqrt(3)
+        a1, a2, basis = (d, 0.0), (d / 2, d * math.sqrt(3) / 2), [(0.0, 0.0), (d / 2, s / 2)]
+    pts = []
+    for i in range(-9, 10):
+        for j in range(-9, 10):
+            for bx, by in basis:
+                x = cx + i * a1[0] + j * a2[0] + bx
+                y = cy + i * a1[1] + j * a2[1] + by
+                if BOX[0] - 20 <= x <= BOX[2] + 20 and BOX[1] - 20 <= y <= BOX[3] + 20:
+                    pts.append((x, y))
+    near = min(math.dist(p, q) for p in pts[:40] for q in pts if p != q)
+    out = []
+    for i, p in enumerate(pts):
+        for q in pts[i + 1:]:
+            if math.dist(p, q) < near * 1.05:
+                s = _clip(p, q, BOX)
+                if s:
+                    out.append(("line", list(s), "faint", 2))
+    cell = [(cx, cy), (cx + a1[0], cy + a1[1]), (cx + a1[0] + a2[0], cy + a1[1] + a2[1]), (cx + a2[0], cy + a2[1])]
+    out.append(("poly", cell, "fill", "gold", 3.4))
+    for x, y in pts:
+        if BOX[0] <= x <= BOX[2] and BOX[1] <= y <= BOX[3]:
+            out.append(("circle", x, y, 11, "line", None, 0))
+    out.append(("circle", cx, cy, 13, "gold", None, 0))
+    return out
+
+
+def motif_particles(n: int) -> list:
+    """Tracks in a bubble chamber: charged particles leave a vertex and curl in the magnetic field as they lose
+    energy. One track is gold."""
+    rng = Rng(n * 17 + 9)
+    vx, vy = BOX[0] + 200, (BOX[1] + BOX[3]) / 2 + 20
+    out = []
+    for k in range(9):
+        x, y = vx, vy
+        a = -1.2 + 2.4 * rng()
+        r = 90 + 420 * rng() if k else 160
+        side = 1 if rng() < 0.5 else -1
+        pts = [(x, y)]
+        for _ in range(420):
+            x, y = x + 4 * math.cos(a), y + 4 * math.sin(a)
+            a += side * 4 / r
+            r *= 0.993
+            pts.append((x, y))
+            if r < 12:
+                break
+        runs = _inside(pts)
+        if runs:
+            out.append(("line", runs[0], "gold" if k == 0 else "line", 3 if k == 0 else 1.8))
+    out.append(("line", [(BOX[0] - 20, vy), (vx, vy)], "faint", 2))
+    out.append(("circle", vx, vy, 10, "gold", None, 0))
+    return out
+
+
+def motif_astrophysics(n: int) -> list:
+    """Orbits round a star at their common focus, a planet on each orbit, and faint stars behind them."""
+    rng = Rng(n * 19 + 4)
+    fx, fy = (BOX[0] + BOX[2]) / 2 + 40, (BOX[1] + BOX[3]) / 2
+    out = []
+    for _ in range(40):
+        out.append(("circle", BOX[0] + (BOX[2] - BOX[0]) * rng(), BOX[1] + (BOX[3] - BOX[1]) * rng(),
+                    1.5 + 2 * rng(), "faint", None, 0))
+    turn = 0.4 * (n % 5)
+    for k, (a, e) in enumerate(((80, 0.1), (140, 0.3), (190, 0.55), (225, 0.75))):
+        w = turn + 1.1 * k
+        pts = []
+        for i in range(181):
+            t = 2 * math.pi * i / 180
+            r = a * (1 - e * e) / (1 + e * math.cos(t))
+            pts.append((fx + r * math.cos(t + w), fy + r * math.sin(t + w)))
+        out += [("line", run, "line", 2) for run in _inside(pts)]
+        px, py = pts[30 + 37 * k]
+        if BOX[0] <= px <= BOX[2] and BOX[1] <= py <= BOX[3]:
+            out.append(("circle", px, py, 9, "ink", None, 0))
+    out.append(("circle", fx, fy, 22, "gold", None, 0))
+    return out
+
+
+def motif_life(n: int) -> list:
+    """A double helix: two strands and the rungs between them, with one rung in gold. The number sets the turn."""
+    x0, x1 = BOX[0] + 10, BOX[2] - 10
+    cy = (BOX[1] + BOX[3]) / 2
+    amp, k = 170.0, 2 * math.pi * (2.0 + 0.25 * (n % 3)) / (x1 - x0)
+    phase = 0.5 * (n % 4)
+
+    def y(x, off):
+        return cy + amp * math.sin(k * (x - x0) + phase + off)
+    out = []
+    rungs = 22
+    for i in range(rungs + 1):
+        x = x0 + (x1 - x0) * i / rungs
+        gold = i == rungs // 2
+        out.append(("line", [(x, y(x, 0)), (x, y(x, 2.4))], "gold" if gold else "faint", 3.4 if gold else 2))
+    for off in (0, 2.4):
+        out.append(("line", [(x, y(x, off)) for x in (x0 + (x1 - x0) * i / 200 for i in range(201))], "line", 4))
     return out
 
 
@@ -593,9 +552,9 @@ def motif_frontiers(n: int) -> list:
     return [("line", pts, "line", 1.8), ("circle", cx, cy, 230 * 0 + 9, "gold", None, 0)]
 
 
-MOTIFS = {"S": motif_school, "F": motif_foundations, "A": motif_algebra, "N": motif_analysis, "G": motif_geometry,
-          "T": motif_number, "D": motif_discrete, "P": motif_probability, "C": motif_computation,
-          "X": motif_frontiers}
+MOTIFS = {"S": motif_school, "F": motif_foundations, "M": motif_mechanics, "E": motif_electromagnetism,
+          "T": motif_thermal, "Q": motif_quantum, "R": motif_relativity, "C": motif_condensed, "H": motif_particles,
+          "A": motif_astrophysics, "B": motif_life, "X": motif_frontiers}
 
 
 def motif(code: str) -> list:
