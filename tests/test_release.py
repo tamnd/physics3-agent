@@ -99,4 +99,4 @@ def test_a_release_with_a_whole_translation(tmp_path, monkeypatch):
     names = set(os.listdir(out))
     assert {"Z0-even-and-odd.pdf", "Z0-even-and-odd-vi.pdf", "Z0-even-and-odd-vi.epub"} <= names
     text = open(os.path.join(out, "NOTES.md"), encoding="utf-8").read()
-    assert "| Z0 Chẵn và lẻ | draft, not reviewed | 19 of 19 |" in text
+    assert "| Z0 Chẵn và lẻ | draft, not reviewed | 21 of 21 |" in text
