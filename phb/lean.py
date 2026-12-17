@@ -20,10 +20,11 @@ block; an entry with `deprecated: true` is no tie. The checks:
   `def ... : Prop`, with no theorem that proves it.
 - L005: book.json comes from the commit that EDITION pins, with the same Lean and Mathlib. A pin that is still
   `pending` gives one warning; a pin that differs is a fault; `dirty: true` is a fault.
-- L006: each ::: lean box names a tied label (fault). At each level but elementary, where the reader sees no Lean,
-  a section (one file) that has tied formal statements has at least one box (warning, one for the section), as
-  docs/writing.md, section 6, asks for "at most one box for each section". A box under every tie is fine too. The
-  appendix "How to read Lean" is not checked yet.
+- L006: each ::: lean box names a tied label (fault). While lean/book.json does not exist, a box with no tie is
+  only a warning, so that the writers can put the boxes in before physics3-lean exports the file. At each level
+  but elementary, where the reader sees no Lean, a section (one file) that has tied formal statements has at least
+  one box (warning, one for the section), as docs/writing.md, section 6, asks for "at most one box for each
+  section". A box under every tie is fine too. The appendix "How to read Lean" is not checked yet.
 """
 
 from __future__ import annotations
@@ -98,6 +99,10 @@ def check_volume(book, v, conv, diags: Diags):
     labels = book.state.labels
     for label, path, line in conv.boxes:
         if label in labels and label.split(":")[0] in TIED and label not in tied:   # else R001 or R002
+            if book.lean_file is None:   # no book.json yet: the box waits for the export of physics3-lean
+                diags.warn(path, line, 1, "L006", f"the lean box names {label}, and there is no {BOOK_JSON} yet",
+                           f"the box waits for {BOOK_JSON} from physics3-lean; it is a fault once the file exists")
+                continue
             diags.fault(path, line, 1, "L006", f"the lean box names {label}, which has no tie in {BOOK_JSON}",
                         f'tie it with @[book "{label}"] in physics3-lean, or remove the box')
     if not v.lean_lib:

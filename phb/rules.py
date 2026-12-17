@@ -94,8 +94,8 @@ RULES = (
     Rule("L004", WARNING, "At the graduate and research levels, a statement-only tie (`def ... : Prop`)"),
     Rule("L005", "fault, warning", "`lean/book.json` is clean and comes from the commit pinned in `EDITION`, with the "
          "same Lean and Mathlib; a pin that is still pending is a warning"),
-    Rule("L006", "fault, warning", "Each Lean box names a tied label (fault); a section with tied formal statements "
-         "has a box, at each level but elementary (warning)"),
+    Rule("L006", "fault, warning", "Each Lean box names a tied label (fault; a warning while there is no "
+         "`lean/book.json`); a section with tied formal statements has a box, at each level but elementary (warning)"),
 
     Rule("E001", PLANNED, "Each chapter has at least 15 exercises, at least 3 at each of the levels 1 to 3"),
     Rule("E002", FAULT, "An exercise has at most one solution and at most one hint"),
