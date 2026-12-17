@@ -82,7 +82,7 @@ works_cited: Tài liệu tham khảo
 concept.home: "{volume} §{section}"
 
 solutions.title: Lời giải
-solutions.intro: Phụ lục này có lời giải và gợi ý của các bài tập, theo từng chương. Đầu mỗi lời giải là một liên kết về bài tập của nó.
+solutions.intro: Phụ lục này có đáp án, lời giải và gợi ý của các bài tập, theo từng chương. Đầu mỗi mục là một liên kết về bài tập của nó.
 notation.title: Ký hiệu
 notation.intro: Phụ lục này liệt kê các ký hiệu của tập sách, cùng ý nghĩa của chúng và mục nơi mỗi ký hiệu xuất hiện lần đầu.
 notation.symbol: Ký hiệu

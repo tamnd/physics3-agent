@@ -9,7 +9,7 @@ kind.corollary: Corollary
 kind.example: Example
 kind.remark: Remark
 kind.algorithm: Algorithm
-kind.exercise: Exercise
+kind.exercise: Problem
 kind.figure: Figure
 kind.equation: Equation
 kind.section: Section
@@ -69,7 +69,7 @@ exercise.compute: Compute
 exercise.stars: "{level, plural, one {★} =2 {★★} =3 {★★★} other {★★★★}}"
 answers.title: Answers
 answers.of: Section {number}
-solution.of: "{what} to Exercise {number}"
+solution.of: "{what} to Problem {number}"
 lean.name: "Lean name: {name}"
 lean.complete: The proof in Lean is complete.
 lean.open: The proof in Lean is not complete yet.
@@ -82,7 +82,7 @@ works_cited: Works cited
 concept.home: "{volume} §{section}"
 
 solutions.title: Solutions
-solutions.intro: This appendix gives the solutions and the hints of the exercises, by chapter. The head of each one is a link back to its exercise.
+solutions.intro: This appendix gives the answers, the solutions and the hints of the problems, by chapter. The head of each one is a link back to its problem.
 notation.title: Notation
 notation.intro: This appendix lists the symbols of the volume with their meaning and the section where each one first appears.
 notation.symbol: Symbol

@@ -62,8 +62,9 @@ def test_a_concept_prints_its_term_with_a_link_and_its_home(handbook):
 
 
 def test_concepts_before_their_home_and_promises(handbook):
-    idx = page("Small numbers", "::: figure fig:dots {fig=y1-dots}\nThree dots.\n:::\n\nYou count the dots of "
-               "@fig:dots and make a [[pair]], or a [[pair>]]. At the end you can:\n\n- count;\n- make pairs.")
+    idx = page("Small numbers", "::: figure fig:dots {fig=y1-dots alt=\"Three dots.\"}\nThree dots.\n:::\n\n"
+               "You count the dots of @fig:dots and make a [[pair]], or a [[pair>]]. At the end you can:\n\n"
+               "- count;\n- make pairs.")
     extra = {CONCEPTS: SET + "- id: pair\n  term: pair\n  home: Y1/01-small-numbers/02-pairs\n"
                              "- id: group\n  term: group\n",
              Y1CH: "title: Small numbers\nbudget: 10\nconcepts: [set, pair]\n",
@@ -253,14 +254,14 @@ def test_the_banned_list_of_the_handbook(handbook):
 def test_the_anatomy_of_a_chapter(handbook):
     root = handbook({"content/Y1-counting/01-small-numbers/notes.md": None})
     assert found(root) == [("S002", Y1CH, 1)]
-    idx = page("Small numbers", "- count\n\n::: figure fig:dots {fig=y1-dots}\nDots.\n:::")
+    idx = page("Small numbers", "- count\n\n::: figure fig:dots {fig=y1-dots alt=\"Three dots.\"}\nDots.\n:::")
     assert found(handbook({"content/Y1-counting/01-small-numbers/index.md": idx})) == [
         ("S002", "content/Y1-counting/01-small-numbers/index.md", 5)]
 
 
 def test_released_labels_and_figures_and_records(handbook):
     extra = {".phb/labels-released.txt": "# released in 0.1.0\nthm:three\nthm:gone\n",
-             PAIRS: page("Pairs", "::: figure fig:late {fig=y1-dots}\nLate.\n:::\n\nSee @fig:late."),
+             PAIRS: page("Pairs", "::: figure fig:late {fig=y1-dots alt=\"Dots.\"}\nLate.\n:::\n\nSee @fig:late."),
              "refs/knuth1997.yaml": "key: knuth1997\ntype: book\nauthors: [Donald Knuth]\ntitle: Art\npublisher: AW\n"
                                     "year: 1997\n"}
     root = handbook(extra)

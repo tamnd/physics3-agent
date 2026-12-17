@@ -5,7 +5,7 @@
 --   Header level 4                  LaTeX: \phbparagraph{title}{id}
 --   Div  latex-env=NAME             LaTeX: \begin{NAME} ... \end{NAME}, after the label of the Div
 --   Div  .box title=T               a box (pitfall, check, note, ...): LaTeX \begin{NAME}{T}; EPUB a title line
---   Div  .phbfig num word pdf svg width   a figure: LaTeX \phbfig[width]{pdf}{num}{caption}{id}; EPUB the SVG
+--   Div  .phbfig num word pdf svg width alt   a figure: LaTeX \phbfig[width]{pdf}{num}{caption}{id}; EPUB the SVG
 --   Div  .algorithm                 pseudocode; each line is a paragraph that starts with Span .ln (number, depth)
 --   Span latex-cmd=NAME             LaTeX: \NAME{...}
 --   Link .pageref to #id            LaTeX: \phbseeref{id}{text}, the text and the page; EPUB: the link
@@ -110,7 +110,9 @@ local function figure(el)
   local inl = { pandoc.Strong({ pandoc.Str(word), pandoc.Space(), pandoc.Str(num .. ".") }), pandoc.Space() }
   for _, x in ipairs(cap) do table.insert(inl, x) end
   local pct = tostring(math.floor(tonumber(width) * 100 + 0.5)) .. "%"
-  local img = pandoc.Image({ pandoc.Str(word .. " " .. num) }, el.attributes["svg"], "", { style = "width: " .. pct })
+  local alt = el.attributes["alt"]                  -- the alt text of md.py: alt= on the block, or of the program
+  if not alt or alt == "" then alt = word .. " " .. num end
+  local img = pandoc.Image({ pandoc.Str(alt) }, el.attributes["svg"], "", { style = "width: " .. pct })
   return pandoc.Div({ pandoc.Para({ img }), pandoc.Div({ pandoc.Para(inl) }, { class = "caption" }) },
     { id = el.identifier, class = "figure" })
 end

@@ -332,6 +332,26 @@ def test_record_round_trip(tmp_path):
     assert got["alt"] == "a <pair> & more"
 
 
+def test_a_picture_that_is_not_drawn_again_takes_the_alt_of_its_program(tmp_path):
+    """phb figs writes the record of a picture from the cache (not drawn again) with the alt of its program when the
+    old record has none, as for a picture of the store or of an older phb (F006 of md.py reads the record)."""
+    root = book(tmp_path)
+    prog = os.path.join(root, "figs", "T1", "t1-figs.py")
+    text = open(prog, encoding="utf-8").read()
+    text = text.replace('size=(2, 1))\ndef pair', 'size=(2, 1), alt="Two dots.")\ndef pair')
+    open(prog, "w", encoding="utf-8").write(text)
+    p = next(p for p in figs.programs(root, "T1") if p.name == "t1-pair")
+    base = os.path.join(figs.cache_dir(root, "T1"), "t1-pair")
+    os.makedirs(os.path.dirname(base), exist_ok=True)
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1pt" height="1pt"></svg>\n'
+    for e, body in ((".pdf", "%PDF-1.5\n"), (".svg", svg), (".hash", figs.stamp(p))):
+        open(base + e, "w").write(body)
+    open(os.path.join(p.folder, "t1-pair.svg"), "w").write(figs.stamp_svg(svg, figs.record(root, p, {})))
+    assert figs.current(root, p) and "alt" not in figs.read_record(os.path.join(p.folder, "t1-pair.svg"))
+    assert figs.run_volume(root, "T1", only="t1-pair") == (0, [])
+    assert figs.read_record(os.path.join(p.folder, "t1-pair.svg"))["alt"] == "Two dots."
+
+
 def test_small_svg_rounds_numbers():
     out = figs.small_svg('<svg width="10.123456">\n   <path d="M 1.23456 2.0001 L 3 4"/>  </svg>')
     assert 'd="M 1.23 2 L 3 4"' in out and 'width="10.123pt"' in out

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from .md import Block, glue
 
-ORDER = ("hint", "solution")
+ORDER = ("answer", "hint", "solution")
 
 
 def _key(b: Block) -> list:

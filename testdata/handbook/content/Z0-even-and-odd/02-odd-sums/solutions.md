@@ -6,6 +6,22 @@ title: Solutions
 It is $49 = 7^2$.
 :::
 
+::: answer exr:sum-to-19
+$100$.
+:::
+
+::: answer exr:even-sum
+$n(n + 1)$.
+:::
+
+::: answer exr:difference
+The difference is the $n$-th odd number, the $n$-th piece of @fig:gnomons.
+:::
+
+::: answer exr:cubes
+The sum is $(n(n + 1)/2)^2$.
+:::
+
 ::: solution exr:sum-to-19
 The last term is $19 = 2 \cdot 10 - 1$, so there are $10$ terms and the sum is $10^2 = 100$.
 :::

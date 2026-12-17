@@ -6,6 +6,18 @@ title: Solutions
 It is odd: $15 = 2 \cdot 7 + 1$.
 :::
 
+::: answer exr:parity-list
+Even: $0$ and $28$. Odd: $7$, $-5$ and $1001$.
+:::
+
+::: answer exr:even-times
+The product is even.
+:::
+
+::: answer exr:odd-minus-odd
+Odd minus odd is even. Even minus odd is odd.
+:::
+
 ::: solution exr:parity-list
 The numbers $0$ and $28$ are even. The numbers $7$, $-5$ and $1001$ are odd, since $-5 = 2 \cdot (-3) + 1$ and $1001 = 2 \cdot 500 + 1$.
 :::

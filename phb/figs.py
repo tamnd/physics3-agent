@@ -784,6 +784,7 @@ def run_volume(root: str, code: str, only: str = "", jobs: int = JOBS, force: bo
             to_store(base, stamp(p))          # a cache of an older phb fills the store
             continue
         if not force and from_store(base, stamp(p)):
+            alts[p.name] = _program_alt(p, loaded)       # the drawing of the store has no record
             _done(root, p, used, alts)
             COUNTS["reused"] += 1
             continue
@@ -817,7 +818,9 @@ def run_volume(root: str, code: str, only: str = "", jobs: int = JOBS, force: bo
     bad = set(failed)
     for p in progs:
         if f"{p.code}/{p.name}" not in bad and current(root, p):
-            beside(root, p, record(root, p, used, alts.get(p.name, _old_alt(p))))
+            # a picture that was not drawn now keeps its alt, else takes the alt of its program (F006 of md.py)
+            alt = alts.get(p.name) or _old_alt(p) or _program_alt(p, loaded)
+            beside(root, p, record(root, p, used, alt))
     return drawn, failed
 
 
@@ -931,13 +934,15 @@ def label_report(root: str, lang: str, code: str = "all") -> list[tuple[Program,
         for p in programs(root, code):
             side = i18n.sidecar(root, folder, p.path)
             found: list[str] = []
+            alts: dict[str, str] = {}
             try:
                 # an entry of the sidecar that is the exact text of a label counts, even a single letter
                 words = i18n.load(side)
-                _produce(p, loaded, os.path.join(tmp, p.name), {}, words, found)    # the labels go to found
+                _produce(p, loaded, os.path.join(tmp, p.name), alts, words, found)    # the labels go to found
             except Exception:
                 continue
-            by_file.setdefault(side, []).extend(found)
+            # the alt text of the figure is an entry of the sidecar too (md.py takes its translation, F006)
+            by_file.setdefault(side, []).extend(found + [i18n.norm(a) for a in alts.values() if a])
             rel = os.path.relpath(side, root).replace(os.sep, "/")
             out.append((p, rel, [x for x in found if not words.get(x)], []))
     # an entry is stale when no figure of its program has the label
@@ -954,6 +959,20 @@ def label_report(root: str, lang: str, code: str = "all") -> list[tuple[Program,
 def _old_alt(p: Program) -> str:
     rec = read_record(os.path.join(p.folder, p.name + ".svg")) or {}
     return rec.get("alt", "")
+
+
+def _program_alt(p: Program, loaded: dict) -> str:
+    """The alt text of a figure as its program gives it, @figure(..., alt=ALT); "" for a program of another form or a
+    program that fails (phb figs reports it when it draws)."""
+    if not p.function:
+        return ""
+    try:
+        if p.path not in loaded:
+            loaded[p.path] = _load(p.path, p.code)
+        f = loaded[p.path][1].get(p.name)
+    except Exception:
+        return ""
+    return f.alt if f is not None else ""
 
 
 def _done(root: str, p: Program, used, alts):

@@ -1,12 +1,12 @@
 ---
 title: Tính chẵn lẻ
 source: content/Z0-even-and-odd/01-parity/index.md
-source_hash: 8762079c
+source_hash: 69055d49
 translator: the tests of phb
 reviewed_by: ""
 ---
 
-::: figure fig:pairs {fig=z0-pairs width=0.5}
+::: figure fig:pairs {fig=z0-pairs width=0.5 alt="Bảy chấm: ba cặp trong ba khung, và một chấm đứng riêng bên phải, với chữ còn thừa."}
 Bảy chấm xếp thành cặp. Ta có ba cặp, và còn thừa một chấm.
 :::
 

@@ -98,12 +98,13 @@ RULES = (
          "`lean/book.json`); a section with tied formal statements has a box, at each level but elementary (warning)"),
 
     Rule("E001", PLANNED, "Each chapter has at least 15 exercises, at least 3 at each of the levels 1 to 3"),
-    Rule("E002", FAULT, "An exercise has at most one solution and at most one hint"),
+    Rule("E002", FAULT, "A problem has at most one answer, one solution and one hint"),
     Rule("E003", PLANNED, "No answer inside the text of an exercise"),
     Rule("E004", PLANNED, "Each Lean exercise has its statement in the library `Exercises` and its solution in "
          "`Solutions` of physics3-lean"),
-    Rule("E005", PLANNED, "Each level 1 and 2 exercise has a solution; each level 3 has a solution or a hint; each "
-         "level 4 has a source"),
+    Rule("E005", FAULT, "Each problem has an answer in `solutions.md`; a problem of level 1 or 2 has a solution, "
+         "and a problem of level 3 has a hint"),
+    Rule("E006", FAULT, "The `sim=` of a problem names a simulation in `sims/<code>/<name>/`"),
 
     Rule("F001", FAULT, "Each `fig=` names a figure program that exists"),
     Rule("F002", PLANNED, "Each figure program is used in the text"),
@@ -111,6 +112,8 @@ RULES = (
          "picture with no record of its program is a warning"),
     Rule("F004", PLANNED, "Figures for each 1000 words of the chapter, against the target of the volume plan"),
     Rule("F005", PLANNED, "Text in a figure uses only symbols of the notation registry"),
+    Rule("F006", WARNING, "Each figure has alt text: `alt=` on the block, or the alt of its program; in a translation, "
+         "the sidecar of the program translates it (a warning until M1 is released in v0.5.0, then a fault)"),
 
     Rule("W001", FAULT, "No em dash, no en dash, no ellipsis character"),
     Rule("W002", FAULT, "No word of the banned list"),

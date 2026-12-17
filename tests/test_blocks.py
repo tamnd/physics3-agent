@@ -257,7 +257,7 @@ def moving(handbook, monkeypatch, tmp_path_factory, fig: str, sim: str, registry
         (reg / "site" / "figures" / name).mkdir(parents=True)
     monkeypatch.setattr(blocks, "asset", lambda *parts: str(reg.joinpath(*parts)))
     monkeypatch.setattr(blocks, "STUB", stub)
-    index = BASE[INDEX].replace("{fig=y1-dots width=0.5}", f"{{fig=y1-dots width=0.5 interactive={fig}}}")
+    index = BASE[INDEX].replace("{fig=y1-dots width=0.5", f"{{fig=y1-dots width=0.5 interactive={fig}")
     root = handbook({**PHYS, INDEX: index, FALL: FALL_TEXT.replace("{sim=fall}", f"{{sim=fall interactive={sim}}}")})
     d = [(x.code, x.path, x.line, x.msg) for x in check(Book(root)) if x.code in ("S004", "K006")]
     return d, md_of(root)

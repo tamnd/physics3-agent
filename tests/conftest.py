@@ -43,7 +43,7 @@ BASE = {
         title: Small numbers
         ---
 
-        ::: figure fig:dots {fig=y1-dots width=0.5}
+        ::: figure fig:dots {fig=y1-dots width=0.5 alt="Three dots in a row."}
         Three dots in a row.
         :::
 
@@ -129,11 +129,11 @@ BASE = {
         title: Exercises
         ---
 
-        ::: exercise exr:to-three {level=1}
+        ::: exercise exr:to-three {level=1 kind=computation}
         Count to three.
         :::
 
-        ::: exercise exr:million {level=4 compute=yes}
+        ::: exercise exr:million {level=3 kind=computation compute=yes}
         Count to a million.
         :::
     """,
@@ -142,12 +142,24 @@ BASE = {
         title: Solutions
         ---
 
+        ::: answer exr:to-three
+        One, two, three.
+        :::
+
         ::: solution exr:to-three
         One, two, three.
         :::
 
         ::: hint exr:to-three
         Use your fingers.
+        :::
+
+        ::: answer exr:million
+        It takes about eleven days.
+        :::
+
+        ::: hint exr:million
+        Count one number in each second.
         :::
 
         ::: answer chk:count
@@ -173,7 +185,7 @@ BASE = {
         title: Sums
         ---
 
-        ::: figure fig:two-rows {fig=y2-rows width=0.5}
+        ::: figure fig:two-rows {fig=y2-rows width=0.5 alt="Two dots in a row and one dot below the first."}
         Two rows of dots.
         :::
 
@@ -200,8 +212,21 @@ BASE = {
         title: Exercises
         ---
 
-        ::: exercise exr:two-and-one {level=4}
+        ::: exercise exr:two-and-one {level=3 kind=computation}
         Add two and one.
+        :::
+    """,
+    "content/Y2-adding/01-sums/solutions.md": """
+        ---
+        title: Solutions
+        ---
+
+        ::: answer exr:two-and-one
+        Three.
+        :::
+
+        ::: hint exr:two-and-one
+        Count on from two.
         :::
     """,
     "content/Y2-adding/01-sums/01-two-sets.md": """

@@ -29,7 +29,7 @@ def test_solutions_go_by_chapter_and_number():
     assert md.startswith("# Solutions {#solutions}")
     heads = [ln for ln in md.split("\n") if ln.startswith("[]{#")]
     assert [h.split("}")[0][4:] for h in heads] == ["solution-1.2", "hint-1.10", "solution-1.10", "solution-2.1"]
-    assert "[[Solution to Exercise 1.2](#exr-1.2){.pageref} ★.]" in md
+    assert "[[Solution to Problem 1.2](#exr-1.2){.pageref} ★.]" in md
     assert md.index("## 1 One {#solutions-1") < md.index("## 2 Two {#solutions-2")
     assert solutions.appendix([], {}, S) == ""
 
