@@ -1,0 +1,26 @@
+# Các từ của phép kiểm tra an toàn cho các bài thực hành (phb/safety.py), bằng tiếng Việt. Các quy tắc ở mục 41.6 của
+# docs/plan/41-experiments.md trong sổ tay. Một từ khớp khi nó là cả từ, không kể chữ hoa hay chữ thường.
+
+# H002: trong một tập tiểu học hoặc trung học cơ sở, một hoạt động hoặc một bài thực hành ở nhà có một trong các từ
+# này thì có adult=true.
+adult:
+  heat: [nước nóng, nước sôi, đun sôi, đun, bếp ga, bếp điện, bếp lò, bếp nấu, lò nướng, ấm đun, nến, que diêm, diêm, bật lửa, ngọn lửa, lửa, bàn là, mỏ hàn, máy sấy tóc, súng bắn keo]
+  sharp tool: [dao, con dao, cái kéo, kéo cắt, dao rọc giấy, lưỡi dao, dao cạo, cây kim, kim khâu, đinh ghim, cưa, máy khoan, mũi khoan, mảnh kính vỡ]
+  small parts: [viên bi, hòn bi, hạt cườm, pin cúc áo, pin cúc, nam châm nhỏ, bóng bay, nắp chai]
+
+# H002: nước và điện trong cùng một bài thực hành.
+water: [nước, ướt, bát nước, chậu nước, bồn rửa]
+electricity: [pin, dây điện, dây dẫn, bóng đèn, mạch điện, đèn LED, LED, USB, bộ sạc, phích cắm]
+
+# H003: những thứ một bài thực hành không bao giờ dùng. Khóa là tên tiếng Anh của thứ đó, như thông báo ghi.
+never:
+  mains electricity: [điện lưới, ổ cắm điện, ổ cắm trên tường, phích cắm điện lưới, 230 V, 220 V, 120 V, 110 V]
+  high voltage: [điện cao thế, cuộn cảm ứng, bô bin đánh lửa, biến áp đèn neon, biến áp lò vi sóng, máy Van de Graaff]
+  a laser above class 2: [laser loại 3R, laser loại 3B, laser loại 4, laser trên 1 mW, laser công suất cao]
+  a strong acid or base: [axit clohiđric, axit clohidric, axit sunfuric, axit nitric, axit ắc quy, xút ăn da, natri hiđroxit, natri hidroxit, kali hiđroxit, nước thông cống]
+  a flame beyond a candle: [đèn khò, bếp ga mini, đèn Bunsen, đèn cồn, xăng, dầu hỏa, cồn đốt, pháo hoa, pháo]
+  a pressure vessel: [nồi áp suất, bình áp suất, bình ga, bình khí nén, bình xịt soda]
+  a radioactive source: [nguồn phóng xạ, americi, thủy tinh urani, radi, măng sông thori]
+  the inside of a smoke detector or a microwave oven: [mở đầu báo khói, bên trong đầu báo khói, mở lò vi sóng, bên trong lò vi sóng]
+  a lithium cell opened, shorted or charged outside its charger: [mở pin, cắt pin, làm chập pin, đoản mạch pin, chọc thủng pin]
+  the Sun through optics or with the eye: [nhìn Mặt Trời, nhìn thẳng vào Mặt Trời, nhìn Mặt Trời qua kính]

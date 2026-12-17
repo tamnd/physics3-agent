@@ -745,8 +745,9 @@ class Converter:
         fence: str | None = None
         for i, ln in enumerate(lines):
             top = self._stack[-1] if self._stack else None
-            if top is not None and top.block is not None:
-                top.block.src.append(ln)
+            own = next((o.block for o in reversed(self._stack) if o.block is not None), None)
+            if own is not None:                 # the line belongs to the nearest physics block (safety.py reads it)
+                own.src.append(ln)
             if fence is None and (top is None or top.kind not in OUT_OF_TEXT):   # their body is read again, below
                 self._curly(ln, i)
             if fence is None and top is None and self.role == "solutions" and not self._taken:
@@ -1043,6 +1044,9 @@ class Converter:
         if kind in blocks.PHYSICS and not self.collect:
             o.block = blocks.Block(kind, key, a, self._path, self._line0 + i, parent=inside, lang=self.text_lang)
             self.blocks.append(o.block)
+            outer = next((x.block for x in reversed(self._stack) if x.block is not None), None)
+            if outer is not None:
+                outer.inner.append(o.block)
         self._stack.append(o)
         getattr(self, f"_open_{kind}", self._open_box)(o, name, k, i)
 

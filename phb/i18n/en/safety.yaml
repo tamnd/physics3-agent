@@ -1,0 +1,26 @@
+# The words of the safety check of the labs (phb/safety.py), in English. The rules are in section 41.6 of
+# docs/plan/41-experiments.md of the handbook. A word matches as a whole word, in any case; a word in capitals
+# (LED) matches only in capitals.
+
+# H002: in an elementary or a middle volume, an activity or a home lab with one of these words has adult=true.
+adult:
+  heat: [hot water, boiling water, boil, stove, oven, hob, hot plate, kettle, candle, matchstick, matchsticks, box of matches, cigarette lighter, gas lighter, flame, clothes iron, soldering iron, hair dryer, glue gun]
+  sharp tool: [knife, knives, scissors, cutter, craft knife, blade, razor, needle, drawing pin, safety pin, handsaw, hacksaw, drill, broken glass]
+  small parts: [marble, marbles, bead, beads, button cell, coin cell, small magnet, small magnets, balloon, balloons, bottle cap, bottle caps]
+
+# H002: water and electricity in the same lab.
+water: [water, wet, bowl of water, bath, sink]
+electricity: [battery, batteries, wire, wires, bulb, circuit, LED, USB, charger, plug]
+
+# H003: what a lab never uses. The key is the thing, as the message names it.
+never:
+  mains electricity: [mains, wall socket, power socket, power outlet, mains plug, 230 V, 220 V, 120 V, 110 V]
+  high voltage: [high voltage, induction coil, ignition coil, neon sign transformer, microwave transformer, Van de Graaff]
+  a laser above class 2: [class 3R, class 3B, class 4 laser, laser above 1 mW, high-power laser, burning laser]
+  a strong acid or base: [hydrochloric acid, sulfuric acid, sulphuric acid, nitric acid, battery acid, caustic soda, sodium hydroxide, potassium hydroxide, lye, drain cleaner]
+  a flame beyond a candle: [blowtorch, blow torch, gas burner, Bunsen burner, camping stove, petrol, gasoline, lighter fluid, methylated spirit, spirit burner, fireworks]
+  a pressure vessel: [pressure cooker, pressure vessel, gas cylinder, gas canister, compressed air tank, soda siphon]
+  a radioactive source: [radioactive source, americium, uranium glass, radium, thorium mantle]
+  the inside of a smoke detector or a microwave oven: [open the smoke detector, open a smoke detector, inside the smoke detector, open the microwave, open a microwave, inside the microwave]
+  a lithium cell opened, shorted or charged outside its charger: [open the battery, open a lithium, cut the battery, short the battery, short-circuit the battery, puncture the battery]
+  the Sun through optics or with the eye: [look at the Sun, stare at the Sun, Sun through the telescope, Sun through binoculars]

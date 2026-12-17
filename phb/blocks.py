@@ -68,8 +68,9 @@ class Block:
     refs: set[str] = field(default_factory=set)    # the labels that its text refers to
     cites: set[str] = field(default_factory=set)   # the keys of the works that it cites
     parent: str = ""                                # the kind of the block it is in, for a safety box
-    src: list[str] = field(default_factory=list)   # the source lines of its body
+    src: list[str] = field(default_factory=list)   # the source lines of its body, not those of the inner blocks
     lang: str = "en"                                # the language of its text
+    inner: list[Block] = field(default_factory=list)   # the physics blocks in it, as the safety block of a lab
 
 
 def moving_figures() -> set[str] | None:
