@@ -268,6 +268,14 @@ def test_l006_a_box_with_no_tie(handbook):
     assert lcodes(root) == [("L006", "fault", SETS, 25)]
 
 
+def test_l006_a_box_before_book_json_exists_is_a_warning(handbook):
+    root = handbook(volume("high", lean_lib="") | sets())
+    got = [x for x in check(Book(root)) if x.code.startswith("L")]
+    assert [(x.code, x.level, x.path, x.line) for x in got] == [("L006", "warning", SETS, 19),
+                                                                ("L006", "warning", SETS, 22)]
+    assert "there is no lean/book.json yet" in got[0].msg
+
+
 def test_l006_one_box_is_enough_for_a_section(handbook):
     assert lcodes(lean_root(handbook, boxes="::: lean def:set\n:::\n")) == []
 
