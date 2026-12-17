@@ -154,6 +154,51 @@ s1-tally-cars: figs/S1/s1-tally-cars.py:13 (function tally_cars)
 
 The first line of the docstring of each program (or of each decorated function) names the chapter and the label, so that the program also points to the text.
 
+## Moving figures on the web
+
+A figure of the text can also move on the web: the reader moves a slider, and the picture, a readout of numbers and a sentence change with it. The PDF and the EPUB show the still picture of `fig=`, and so does the web page with JavaScript off. A chapter wants three or more of them. Each one is a folder with two files, so a writer adds one in a few minutes.
+
+1. Make the folder `interactive/<name>/` of the handbook, for example `interactive/gnomons/`. The name is lower case letters, digits and hyphens. phb ships `orbit` and `projectile` (in `site/figures/` of this repository); a handbook may not use these names for its own.
+2. Write `figure.yaml`: the inputs (one slider each), the readout, the sentences, and at least one check of the model.
+
+```yaml
+inputs:
+  - key: n
+    label: {en: "Pieces, <var>n</var>", vi: "Số mảnh, <var>n</var>"}
+    min: 1
+    max: 8
+    step: 1
+    start: 4                # the value of the still picture
+readout:
+  - key: sum
+    label: "1 + 3 + ⋯ + (2<var>n</var> − 1)"
+    unit: ""                # as "m", "s", "°" or "<var>r</var><sub>0</sub>"
+    digits: 0
+say:
+  square:
+    en: "The {n} pieces fill a square of {n} by {n} dots."
+    vi: "{n} mảnh lấp đầy một hình vuông {n} nhân {n} chấm."
+checks:
+  - in: {n: 8}
+    out: {sum: 64, say: square}
+```
+
+3. Write `figure.js`. `model` takes the values of the sliders by key and gives the values of the readout by key (null shows as ∞), and `say`, the key of the sentence. `draw` gives the SVG elements of the picture, in the coordinates of `view`. `t.f2(x)` writes a coordinate with two decimals, `t.num(x, digits)` a number with the decimal mark of the page, and `t.lang` is the language of the page.
+
+```js
+phbFigure("gnomons", {
+  view: "0 0 200 200",
+  model: function (v) { return { n: v.n, sum: v.n * v.n, say: "square" }; },
+  draw: function (v, m, t) { return '<circle class="dot-a" cx="100" cy="100" r="' + t.f2(4 * m.n) + '"/>'; },
+});
+```
+
+4. Name it on the figure of the text: `::: figure fig:gnomons {fig=z0-gnomons width=0.4 interactive=gnomons}`.
+5. Run `phb check`. K006 reports a name of `interactive=` with no folder, and a folder with a fault: a missing file, a slider whose start is outside its range, a label with markup other than `<var>`, `<sub>`, `<sup>`, `<i>`, `<b>` and `<em>`, and, when the machine has Node, a check of `figure.yaml` that the model does not pass or a readout key that the model does not give.
+6. Run `phb site pages` and open the page. The reader writes the controls under the picture and links `figures/figures.css`, `figures/figures.js` and `figures/<name>.js` in the head of the page, and only on the pages that use them. `site/check_site.py` fails on a moving figure whose page does not load its script.
+
+The classes of `site/figures/figures.css` give the colours of the page in light and dark: `bg`, `axis`, `tick`, `grid`, `ref` (dashed), `path` (the curve, in the accent colour), `alt` (a second curve, dashed), `vel` and `head` (an arrow), `dot`, `dot-a` (a dot in the accent colour), `soft`, `muted`, `num` (the numbers of an axis), `lab` (a label), `it` (italic) and `sub`. The model and the picture follow the program of `fig=`: the still picture is the state at the start values. The code is in `phb/interactive.py` and `site/figures/figures.js`, and `uv run pytest tests/test_interactive.py` tests them, with the figures of the about page against `site/gen.py`.
+
 ## Tools
 
 - `uv sync --extra plots` installs matplotlib for `backend="mpl"`. The TikZ figures need only numpy, Tectonic and poppler (`pdfseparate`, `pdftocairo`).

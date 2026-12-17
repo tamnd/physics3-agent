@@ -189,6 +189,24 @@ def _anatomy(v, diags: Diags):
             diags.fault(ch.index.rel, line, 1, "S002", "the goals come before the opening figure")
 
 
+def _moving(book: Book, diags: Diags):
+    """K006: each folder of interactive/ is a moving figure with a figure.yaml and a figure.js, and its model passes
+    the checks of its figure.yaml (in Node, when the machine has it)."""
+    from . import interactive
+
+    if not os.path.isdir(os.path.join(book.root, interactive.FOLDER)):
+        return
+    mine = set(os.listdir(os.path.join(book.root, interactive.FOLDER)))
+    figs, faults = interactive.registry(book.root)
+    local = {n: f for n, f in figs.items() if not f.folder.startswith(interactive.shipped())}
+    for msg in faults + (interactive.check_models(local) or []):
+        m = re.match(interactive.FOLDER + r"/([^/:]+)", msg) or re.match(r"([a-z][a-z0-9-]*):", msg)
+        if m and m.group(1) not in mine:
+            continue        # a fault of a figure that phb ships: the tests of phb catch it
+        where = f"{interactive.FOLDER}/{m.group(1)}/figure.yaml" if m else interactive.FOLDER
+        diags.fault(where, 1, 1, "K006", msg)
+
+
 def _pictures(book: Book, code: str, diags: Diags):
     """F003: the picture beside each figure program exists and has the sha256 of the program and its helpers. A
     picture with no record (drawn before phb wrote records) gives one warning for the volume, not a fault. So does a
@@ -413,7 +431,7 @@ def check_key(book: Book, codes: list[str] | None, web_pages: bool) -> str:
         h.update(p.encode() + b"\0" + open(p, "rb").read())
     for p in sorted(glob.glob(os.path.join(book.root, ".cache", "figs", "*", "*"))):
         h.update(os.path.relpath(p, book.root).encode() + b"\0")
-    moving = blocks.moving_figures()       # K006 reads the registry of the moving figures
+    moving = blocks.moving_figures(book.root)   # K006 reads the registry of the moving figures
     h.update(("-" if moving is None else ",".join(sorted(moving))).encode())
     return h.hexdigest()
 
@@ -468,6 +486,7 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
     _released(book, book.diags)
     languages.check_strings(book.root, book.diags)
     _blurbs(book, book.diags)
+    _moving(book, book.diags)
     if codes is None:
         _uncited(book, cited, book.diags)
         _records(book, book.diags)

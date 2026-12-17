@@ -1274,10 +1274,10 @@ class Converter:
             self.fault(i, "S004", f"interactive= names a moving figure in lower case with hyphens, not {name!r}",
                        "as {interactive=orbit}")
             return ""
-        known = blocks.moving_figures()
-        if known is not None and name not in known:
-            self.fault(i, "K006", f"the moving figure {name} is not in the registry site/figures/ of phb",
-                       f"use one of {', '.join(sorted(known))}" if known else "add the figure to the registry first")
+        known = blocks.moving_figures(self.root)
+        if name not in known:
+            self.fault(i, "K006", f"the moving figure {name} is not in site/figures/ of phb or in interactive/",
+                       f"add interactive/{name}/ (docs/figures.md) or use one of {', '.join(sorted(known))}")
         return f' interactive="{name}"'
 
     def _box(self, o: _Open, kind: str, title: str, extra: str = ""):

@@ -1,0 +1,39 @@
+# The path of a ball with no air drag (Figure 2 of the about page; chapter 6 of M1). figure.js draws it.
+inputs:
+  - key: deg
+    label:
+      en: "Launch angle, <var>θ</var>"
+      vi: "Góc ném, <var>θ</var>"
+    min: 5
+    max: 85
+    step: 5
+    start: 30
+readout:
+  - key: deg
+    label: "<var>θ</var>"
+    unit: "°"
+    digits: 0
+  - key: R
+    label: "<var>R</var>"
+    unit: "m"
+    digits: 1
+  - key: H
+    label: "<var>H</var>"
+    unit: "m"
+    digits: 1
+  - key: t
+    label: "<var>t</var>"
+    unit: "s"
+    digits: 2
+say:
+  same:
+    en: "The angle {alt}° gives the same range."
+    vi: "Góc {alt}° cho cùng tầm xa."
+  best:
+    en: "45° gives the longest range."
+    vi: "Góc 45° cho tầm xa lớn nhất."
+checks:
+  - in: {deg: 45}
+    out: {R: 40.77471967380224, alt: 45, say: best}
+  - in: {deg: 30}
+    out: {alt: 60, say: same}

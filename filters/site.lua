@@ -8,7 +8,8 @@
 --   Div .exercise, .box.check    a marker <!-- phb-after ID --> at the end, where reader.py puts the solution, the
 --                                hint or the answer in a <details> element
 --   Div .box                     the title in <p class="box-title">; a Lean box is a <details> element
---   Div .phbfig                  <figure> with the SVG and the caption; reader.py copies the SVG and fixes its URL
+--   Div .phbfig                  <figure> with the SVG and the caption; reader.py copies the SVG and fixes its URL;
+--                                interactive=NAME gives the figure data-figure=NAME (a moving figure)
 --   Div .algorithm               one <div class="algline dN"> for each line, N the depth
 --   Span latex-cmd=phbsolrefs    removed: the web shows the solutions in place
 --   Table                        no style attributes: the alignment of a column is a class al-l, al-r or al-c
@@ -135,8 +136,10 @@ local function figure(el)
   local cap = blocks_inlines(el.content)
   local alt = a["alt"]                              -- the alt text of md.py, else the words of the caption
   if not alt or alt == "" then alt = pandoc.utils.stringify(cap) end
+  -- a moving figure (interactive=NAME): reader.py puts its controls before the caption (phb/interactive.py)
+  local live = a["interactive"] and (' data-figure="' .. esc(a["interactive"]) .. '"') or ""
   local out = {
-    pandoc.RawBlock("html", '<figure id="' .. el.identifier .. '" class="fig fig-w' .. w .. '">'),
+    pandoc.RawBlock("html", '<figure id="' .. el.identifier .. '" class="fig fig-w' .. w .. '"' .. live .. ">"),
     pandoc.RawBlock("html", '<img src="' .. esc(a["svg"] or "") .. '" data-fig="' .. esc(a["name"] or "") ..
       '" alt="' .. esc(alt) .. '">'),
     pandoc.RawBlock("html", '<figcaption><span class="fig-n">' .. esc((a["word"] or "") .. " " .. (a["num"] or "")) ..

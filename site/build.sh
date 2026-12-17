@@ -33,6 +33,14 @@ mkdir -p "$out"
 
 # The shell, without the templates of the builder.
 rsync -a --exclude 'layout/' --exclude '.DS_Store' "$root/shell/" "$out/"
+# The moving figures that phb ships (figures/ next to this script; phb/interactive.py), for the pages of the shell:
+# the runtime and the script of each figure as /figures/<name>.js. The reader writes the ones it uses into
+# read/figures/ and <lang>/read/figures/.
+mkdir -p "$out/figures"
+cp "$tools/figures/figures.js" "$tools/figures/figures.css" "$out/figures/"
+for d in "$tools"/figures/*/; do
+  if [[ -f "$d/figure.js" ]]; then cp "$d/figure.js" "$out/figures/$(basename "$d").js"; fi
+done
 # The generated pages. They may not replace a file of the shell.
 if [[ -d "$root/site" ]]; then
   rsync -a --ignore-existing --exclude '.gitkeep' --exclude '.DS_Store' "$root/site/" "$out/"

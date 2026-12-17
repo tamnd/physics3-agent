@@ -1,0 +1,35 @@
+/* Physics 3.0: the styles of the moving figures (site/figures/ of tamnd/physics3-agent). The controls, the readout
+   and the help are hidden until figures.js starts the figure. A figure draws with these classes; the colours are
+   the variables of the page, with a fallback for a page that does not set them. */
+.fig-controls[hidden], .fig-help[hidden], .readout[hidden] { display: none; }
+.fig-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem; margin-top: .8rem; }
+.fig-controls label { color: var(--ink-2, #404040); }
+.fig-controls input[type=range] { flex: 1; min-width: 10rem; max-width: 22rem; min-height: 1.75rem; accent-color: var(--accent, #a1381b); }
+.readout { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1.2rem; margin: .6rem 0 0; font-variant-numeric: lining-nums tabular-nums; }
+.ro-eq { white-space: nowrap; }
+.ro-say { flex-basis: 100%; color: var(--ink-2, #404040); }
+.fig-help { margin: .5rem 0 0; font-size: .95em; color: var(--ink-3, #6b6b6b); }
+.fig-reset { margin-left: .3rem; padding: .05rem .55rem; font: inherit; color: var(--ink-2, #404040); background: none; border: 1px solid var(--rule, #d6d6d6); border-radius: 3px; cursor: pointer; }
+.fig-reset:hover { color: var(--ink, #1a1a1a); border-color: var(--ink-3, #6b6b6b); }
+@media print { .fig-controls, .fig-help { display: none; } }
+
+.fig-live-svg { display: block; width: 100%; height: auto; overflow: hidden; }
+.fig-live-svg .bg { fill: var(--paper, #fff); }
+.fig-live-svg .axis, .fig-live-svg .tick { stroke: var(--ink-2, #404040); stroke-width: .9; fill: none; }
+.fig-live-svg .grid { stroke: var(--grid0, #e4e4e4); stroke-width: .8; fill: none; }
+.fig-live-svg .ref { fill: none; stroke: var(--ink-3, #6b6b6b); stroke-width: .9; stroke-dasharray: 3 3; }
+.fig-live-svg .path { fill: none; stroke: var(--accent, #a1381b); stroke-width: 2; stroke-linejoin: round; }
+.fig-live-svg .alt { fill: none; stroke: var(--ink-3, #6b6b6b); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.fig-live-svg .vel { stroke: var(--ink, #1a1a1a); stroke-width: 1.5; fill: var(--ink, #1a1a1a); stroke-linecap: round; }
+.fig-live-svg .head { stroke: none; }
+.fig-live-svg .dot, .fig-live-svg .ball, .fig-live-svg .planet { fill: var(--ink, #1a1a1a); }
+.fig-live-svg .dot-a { fill: var(--accent, #a1381b); }
+.fig-live-svg .soft { fill: var(--accent-soft, #f7ebe6); stroke: var(--accent, #a1381b); stroke-width: 1; }
+.fig-live-svg .muted { fill: none; stroke: var(--ink-3, #6b6b6b); stroke-width: .8; }
+.fig-live-svg .sun { fill: var(--accent, #a1381b); fill-opacity: .25; stroke: var(--accent, #a1381b); stroke-width: 1.4; }
+.fig-live-svg .planet { stroke: var(--paper, #fff); stroke-width: 2; }
+.fig-live-svg .num { font-size: 10px; fill: var(--ink-2, #404040); }
+.fig-live-svg .lab { font-size: 11px; fill: var(--ink, #1a1a1a); paint-order: stroke; stroke: var(--paper, #fff); stroke-width: 3.5px; stroke-linejoin: round; }
+.fig-live-svg .lab.vel { font-weight: 700; }
+.fig-live-svg .it { font-style: italic; }
+.fig-live-svg .sub, .fig-live-svg .sup { font-size: 7.5px; }
