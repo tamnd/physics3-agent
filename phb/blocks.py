@@ -1,4 +1,4 @@
-"""The physics blocks of the content format, and their checks (K001 to K005).
+"""The physics blocks of the content format, and their checks (K001 to K006).
 
 The content format of Physics 3.0 (docs/content-format.md of the handbook, section 5) adds these kinds of block to
 the kinds of Math 3.0:
@@ -26,6 +26,8 @@ This module has the words of the attributes and the checks that need the whole v
   test and a README.md.
 - K004 (fault): a misconception refers to a section or a lab, where the text settles it.
 - K005 (fault): a state is in a research volume, has `date=YYYY-MM` (or a full date), and cites its sources.
+- K006 (fault): `interactive=<name>` on a figure or a simulation names a moving figure of the registry
+  (site/figures/<name>/ in phb). md.py checks it where it reads the block.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ import re
 from dataclasses import dataclass, field
 
 from .diag import Diags
+from .paths import asset
 
 PHYSICS = ("law", "model", "derivation", "estimate", "experiment", "lab", "safety", "simulation", "misconception",
            "state")
@@ -46,6 +49,11 @@ NO = ("false", "no")
 EVIDENCE = ("xp", "lab")            # the prefixes that the evidence of a law may name
 SETTLED_BY = ("sec", "lab")         # the prefixes that a misconception refers to
 STATE_LEVELS = ("research",)
+SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+# The moving figures that a figure or a simulation may show with interactive=<name>: the folders of site/figures/ in
+# phb, the registry that the site tools build. Until that folder exists, STUB is the list, and an empty STUB checks
+# only the form of the name.
+STUB: tuple[str, ...] = ()
 _DATE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$")
 
 
@@ -62,6 +70,14 @@ class Block:
     parent: str = ""                                # the kind of the block it is in, for a safety box
     src: list[str] = field(default_factory=list)   # the source lines of its body
     lang: str = "en"                                # the language of its text
+
+
+def moving_figures() -> set[str] | None:
+    """The names of the moving figures in the registry, or None when there is no registry and no stub yet."""
+    d = asset("site", "figures")
+    if os.path.isdir(d):
+        return {n for n in os.listdir(d) if os.path.isdir(os.path.join(d, n)) and SLUG.match(n)}
+    return set(STUB) or None
 
 
 def sim_dir(root: str, code: str, name: str) -> str:

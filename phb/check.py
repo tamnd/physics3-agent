@@ -389,8 +389,8 @@ def check_builder_hash() -> str:
 
 def check_key(book: Book, codes: list[str] | None, web_pages: bool) -> str:
     """What a check reads: phb and pandoc, the arguments, the files of the handbook, the page counts of the budgets
-    (budget.py, in the clone and in the shared store), and the names of the drawn pictures in .cache/figs/ (the dry
-    run of the reader, P001, takes them)."""
+    (budget.py, in the clone and in the shared store), the names of the drawn pictures in .cache/figs/ (the dry run
+    of the reader, P001, takes them), and the names of the moving figures (K006)."""
     import glob
     import hashlib
     import shutil
@@ -408,6 +408,8 @@ def check_key(book: Book, codes: list[str] | None, web_pages: bool) -> str:
         h.update(p.encode() + b"\0" + open(p, "rb").read())
     for p in sorted(glob.glob(os.path.join(book.root, ".cache", "figs", "*", "*"))):
         h.update(os.path.relpath(p, book.root).encode() + b"\0")
+    moving = blocks.moving_figures()       # K006 reads the registry of the moving figures
+    h.update(("-" if moving is None else ",".join(sorted(moving))).encode())
     return h.hexdigest()
 
 

@@ -1076,11 +1076,11 @@ class Converter:
     _open_example = _open_remark = _open_algorithm = _open_statement
     _open_law = _open_model = _open_derivation = _open_estimate = _open_experiment = _open_statement
 
-    def _numbered_box(self, o: _Open, name: str | None, k: Kind, i: int) -> None:
+    def _numbered_box(self, o: _Open, name: str | None, k: Kind, i: int, extra: str = "") -> None:
         """A lab or a simulation: a box with a number from the counter of the statements in its title."""
         num = self._numbered(o, k, i)
         title = self._head_text(self.s(f"kind.{o.kind}"), num, name, i)[:-1]
-        self._box(o, o.kind, title)
+        self._box(o, o.kind, title, extra)
 
     def _meta(self, parts: list[str]):
         """The line under the title of a box: the kind of a lab, its kit, the program of a simulation."""
@@ -1093,7 +1093,8 @@ class Converter:
         a = o.attrs
         kind, kit, adult = a.get("kind", ""), a.get("kit", ""), a.get("adult", "")
         if kind not in blocks.LAB_KINDS:
-            self.fault(i, "S004", f"a lab needs kind={', '.join(blocks.LAB_KINDS[:-1])} or {blocks.LAB_KINDS[-1]}" + (f", not {kind}" if kind else ""),
+            kinds = f"{', '.join(blocks.LAB_KINDS[:-1])} or {blocks.LAB_KINDS[-1]}"
+            self.fault(i, "S004", f"a lab needs kind={kinds}" + (f", not {kind}" if kind else ""),
                        "as {kind=home kit=phone}")
         if kit and kit not in blocks.KITS:
             self.fault(i, "S004", f"the kit of a lab is one of {', '.join(blocks.KITS)}, not {kit}")
@@ -1111,7 +1112,7 @@ class Converter:
         self._meta(parts)
 
     def _open_simulation(self, o: _Open, name: str | None, k: Kind, i: int):
-        self._numbered_box(o, name, k, i)
+        self._numbered_box(o, name, k, i, self._interactive(o, i))
         prog = o.attrs.get("sim", "")
         if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", prog):
             self.fault(i, "S004", "a simulation names its program in sims/, as {sim=orbit}")
@@ -1179,13 +1180,29 @@ class Converter:
             w = 0.8
         word = self.s("kind.figure")
         self._emit(f"{o.close} {{#{o.anchor} .phbfig num=\"{num}\" word=\"{word}\" pdf=\"{pdf}\" svg=\"{svg}\" "
-                   f"name=\"{prog}\" width=\"{w:g}\"}}")
+                   f"name=\"{prog}\" width=\"{w:g}\"{self._interactive(o, i)}}}")
 
-    def _box(self, o: _Open, kind: str, title: str):
+    def _interactive(self, o: _Open, i: int) -> str:
+        """The attribute interactive="name" of a figure or a simulation that the site shows as a moving figure, after
+        the check of the name (S004 for its form, K006 for the registry of phb)."""
+        name = o.attrs.get("interactive", "")
+        if "interactive" not in o.attrs:
+            return ""
+        if not blocks.SLUG.match(name):
+            self.fault(i, "S004", f"interactive= names a moving figure in lower case with hyphens, not {name!r}",
+                       "as {interactive=orbit}")
+            return ""
+        known = blocks.moving_figures()
+        if known is not None and name not in known:
+            self.fault(i, "K006", f"the moving figure {name} is not in the registry site/figures/ of phb",
+                       f"use one of {', '.join(sorted(known))}" if known else "add the figure to the registry first")
+        return f' interactive="{name}"'
+
+    def _box(self, o: _Open, kind: str, title: str, extra: str = ""):
         k = KINDS[kind]
         ident = f"#{o.anchor} " if o.anchor else ""
         title = title.replace('"', "&quot;")
-        self._emit(f"{o.close} {{{ident}.box .{kind} latex-env=\"{k.env}\" title=\"{title}\"}}")
+        self._emit(f"{o.close} {{{ident}.box .{kind} latex-env=\"{k.env}\" title=\"{title}\"{extra}}}")
 
     def _open_box(self, o: _Open, name: str | None, k: Kind, i: int):
         """pitfall, check, informal and misconception: a box with a title."""

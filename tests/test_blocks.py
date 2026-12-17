@@ -12,8 +12,9 @@ import re
 import shutil
 
 import pytest
+from conftest import BASE
 
-from phb import languages, reader
+from phb import blocks, languages, reader
 from phb.__main__ import main
 from phb.book import Book
 from phb.check import check
@@ -241,6 +242,46 @@ def test_k005_a_state_of_a_question(handbook):
     root = handbook({**PHYS, OPEN: STATE.replace(" {date=2026-12}", ""), "content/Y1-counting/volume.yaml": RESEARCH})
     assert [x.msg for x in check(Book(root)) if x.code == "K005"] == ["the state state:dark-matter has no date"]
     assert 'title="State of the question (What dark matter is)"' in md_of(root)
+
+
+INDEX = "content/Y1-counting/01-small-numbers/index.md"
+
+
+def moving(handbook, monkeypatch, tmp_path_factory, fig: str, sim: str, registry: list[str] | None, stub=()):
+    """The diagnostics and the Markdown of Y1 with interactive=`fig` on a figure and `sim` on the simulation, and with
+    the registry site/figures/ of phb holding `registry` (None: no registry)."""
+    reg = tmp_path_factory.mktemp("registry")
+    for name in registry or []:
+        (reg / "site" / "figures" / name).mkdir(parents=True)
+    monkeypatch.setattr(blocks, "asset", lambda *parts: str(reg.joinpath(*parts)))
+    monkeypatch.setattr(blocks, "STUB", stub)
+    index = BASE[INDEX].replace("{fig=y1-dots width=0.5}", f"{{fig=y1-dots width=0.5 interactive={fig}}}")
+    root = handbook({**PHYS, INDEX: index, FALL: FALL_TEXT.replace("{sim=fall}", f"{{sim=fall interactive={sim}}}")})
+    d = [(x.code, x.path, x.line, x.msg) for x in check(Book(root)) if x.code in ("S004", "K006")]
+    return d, md_of(root)
+
+
+def test_k006_a_moving_figure_of_the_registry(handbook, monkeypatch, tmp_path_factory):
+    d, md = moving(handbook, monkeypatch, tmp_path_factory, "orbit", "falling-stone", ["orbit", "falling-stone"])
+    assert d == []
+    assert 'name="y1-dots" width="0.5" interactive="orbit"}' in md
+    assert 'title="Simulation 1.11 (A falling stone)" interactive="falling-stone"}' in md
+    d, _ = moving(handbook, monkeypatch, tmp_path_factory, "orbit", "spring", ["orbit", "falling-stone"])
+    assert d == [("K006", FALL, 35, "the moving figure spring is not in the registry site/figures/ of phb")]
+    d, _ = moving(handbook, monkeypatch, tmp_path_factory, "wave", "spring", ["orbit"])
+    assert sorted((c, p, line) for c, p, line, _ in d) == [("K006", FALL, 35), ("K006", INDEX, 5)]
+
+
+def test_k006_with_no_registry_yet(handbook, monkeypatch, tmp_path_factory):
+    """Until the site tools have a registry, the stub list of blocks.py is the list; an empty stub checks only the
+    form of the name."""
+    d, md = moving(handbook, monkeypatch, tmp_path_factory, "orbit", "spring", None)
+    assert d == [] and 'interactive="spring"' in md
+    d, _ = moving(handbook, monkeypatch, tmp_path_factory, "orbit", "spring", None, stub=("orbit",))
+    assert [(c, line) for c, _, line, _ in d] == [("K006", 35)]
+    d, md = moving(handbook, monkeypatch, tmp_path_factory, "Orbit_1", "spring", None)
+    assert [(c, p, line) for c, p, line, _ in d] == [("S004", INDEX, 5)]
+    assert 'interactive="Orbit_1"' not in md
 
 
 def test_r001_the_prefix_of_each_kind(handbook):

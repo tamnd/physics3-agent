@@ -150,9 +150,11 @@ RULES = (
          "test and a `README.md`"),
     Rule("K004", FAULT, "A misconception refers to the section or the lab that settles it"),
     Rule("K005", FAULT, "A state of a question is in a research volume, has a date and cites its sources"),
-    Rule("K006", PLANNED, "A model lists its assumptions, and a section tests it"),
-    Rule("K007", PLANNED, "The test of each simulation passes"),
-    Rule("K008", PLANNED, "An experiment names its data source when the reader uses the data"),
+    Rule("K006", FAULT, "The `interactive=` of a figure or a simulation names a moving figure of the registry "
+         "`site/figures/` of phb"),
+    Rule("K007", PLANNED, "A model lists its assumptions, and a section tests it"),
+    Rule("K008", PLANNED, "The test of each simulation passes"),
+    Rule("K009", PLANNED, "An experiment names its data source when the reader uses the data"),
 )
 
 DOC = "docs/quality.md"
