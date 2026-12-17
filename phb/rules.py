@@ -29,7 +29,7 @@ FAMILIES = (
     ("S", "Structure"),
     ("R", "Labels and references"),
     ("C", "Concepts and notation"),
-    ("U", "Units and quantities"),
+    ("U", "Units, quantities and constants"),
     ("L", "Lean"),
     ("E", "Exercises"),
     ("F", "Figures"),
@@ -92,6 +92,11 @@ RULES = (
     Rule("U003", FAULT, "The sides of each relation and the terms of each sum have the same dimension"),
     Rule("U004", FAULT, "The argument of exp, log, sin and the other functions, and each exponent, is a pure number"),
     Rule("U005", FAULT, "Each `\\qty{value}{unit}` has a number and a unit of SI symbols"),
+    Rule("U006", FAULT, "Each entry of `constants.yaml` has a symbol, a name, a value, an uncertainty or `exact`, an "
+         "SI unit, a source and a version"),
+    Rule("U007", FAULT, "Each `\\const{key}` names a constant of `constants.yaml`, with no option or a number of "
+         "digits or `full`"),
+    Rule("U008", FAULT, "A number typed by hand is not the value of a constant of `constants.yaml`"),
 
     Rule("L001", "fault, warning", "Each formal statement has a tie in `book.json` or a reason `lean=\"none: ...\"`: "
          "a warning when there is neither, a fault for an empty reason or for a tie and a reason"),

@@ -1309,9 +1309,10 @@ def read(tex: str, ctx: Ctx) -> list[Result]:
 
 # ------------------------------------------------------------------ writing numbers and units
 
-def format_number(digits: str, exp: int, decimal: str = ".", unc: str = "") -> str:
-    """The LaTeX of a number: groups of three digits with a thin space when a part has more than four digits,
-    the decimal mark of the language, and ×10^n."""
+def format_number(digits: str, exp: int = 0, decimal: str = ".", unc: str = "", more: bool = False) -> str:
+    """The LaTeX of a number: groups of three digits with a thin space when a part has more than four digits, the
+    decimal mark of the language, \\ldots for an exact value with more digits (`more`), the uncertainty in brackets
+    and the power of ten: 6.674\\,30(15)\\times 10^{-11}."""
     ip, _, fp = digits.partition(".")
 
     def group(s: str, left: bool) -> str:
@@ -1324,8 +1325,8 @@ def format_number(digits: str, exp: int, decimal: str = ".", unc: str = "") -> s
 
     mark = "{,}" if decimal == "," else "."
     out = group(ip, True) + (mark + group(fp, False) if fp else "")
-    if digits.endswith("..."):
-        out = out.replace("...", "") + r"\ldots"
+    if more:
+        out += r"\ldots"
     if unc:
         out += f"({unc})"
     if exp:
@@ -1338,8 +1339,6 @@ def qty_tex(value: str, unit: str, decimal: str = ".") -> str:
     n = parse_number(value)
     u = parse_unit(unit)
     num = ("-" if n.sign else "") + format_number(n.digits, n.exp, decimal, n.unc)
-    if n.unc and n.exp:
-        num = f"({num.split(chr(92) + 'times')[0]})" + r"\times 10^{" + str(n.exp) + "}"
     if not u.tex:
         return num
     return num + (u.tex if u.angle else r"\ " + u.tex)

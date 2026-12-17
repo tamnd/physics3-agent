@@ -1,8 +1,22 @@
-"""The constants of constants.yaml (docs/content-format.md of the handbook, section 6).
+"""The constants of constants.yaml, `\\const{}` and `\\qty{}{}` (docs/content-format.md of the handbook, section 6,
+and docs/plan/44-numbers-and-data.md).
 
 constants.yaml is a mapping from the key that `\\const{key}` takes to an entry with `symbol`, `name`, `value`,
 `uncertainty`, `unit`, `source` and `version`. `load` reads it; the units check (quantities.py) takes the dimension and
 the value of a constant from it, by its key in `\\const{}` and by its symbol in the mathematics of the text.
+
+`expand` writes each `\\const{key}` and `\\qty{value}{unit}` of a Markdown text as LaTeX, in the mathematics and in
+the prose (where it is put between dollars). A constant has the significant digits of the level of the volume
+(`DIGITS`); from the undergraduate level on it has all its digits and its uncertainty. `\\const[4]{G}` asks for 4
+digits and `\\const[full]{G}` for all of them. The decimal mark is that of the language (`DECIMAL`).
+
+`check_volume` gives the faults of the constants:
+
+- U006: an entry of constants.yaml that is not right (a field is missing, or the value, the uncertainty or the unit
+  does not parse);
+- U007: a `\\const{}` that names no constant, or with an option that is not a number of digits or `full`;
+- U008: a number typed by hand that is the value of a constant at its printed digits, as 6.674e-11 or 299792458;
+- U005: a `\\qty{}{}` of the prose whose value or unit does not parse (the units check gives it in the formulas).
 """
 
 from __future__ import annotations
@@ -106,3 +120,240 @@ def load(root: str) -> tuple[dict[str, Constant], list[tuple[int, str]]] | None:
             c.sym_key = ""
         out[c.key] = c
     return out, problems
+
+
+# ------------------------------------------------------------------ \const{} and \qty{}{}
+
+DIGITS = {"elementary": 2, "middle": 3, "high": 4}      # the significant digits of a constant; above: all
+DECIMAL = {"vi": ","}                                  # the decimal mark of a language that does not use a point
+OPTION = re.compile(r"^(?:|full|[1-9][0-9]?)$")
+MACRO = re.compile(r"\\const(?:\[([^\]]*)\])?\{([^{}]*)\}|\\qty\{([^{}]*)\}\{((?:[^{}]|\{[^{}]*\})*)\}")
+_CODE_SPAN = re.compile(r"(`+)[^`\n].*?\1")
+_MATH = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$[^$\n]+\$", re.S)
+
+
+def decimal_of(lang: str) -> str:
+    return DECIMAL.get(lang.split("-")[0], ".")
+
+
+def rounded(n: dims.Number, digits: int) -> dims.Number:
+    """The number `n` rounded to `digits` significant digits, in the form d.ddd with a power of ten."""
+    mant, _, e = f"{abs(n.value):.{digits - 1}e}".partition("e")
+    return dims.Number(n.sign, mant, int(e))
+
+
+def _plain(mant: str, exp: int) -> str:
+    """d.ddd times 10^exp without the power: 1.23 and 1 give 12.3, 1.23 and -2 give 0.0123."""
+    ip, _, fp = mant.partition(".")
+    d = ip + fp
+    if exp >= 0:
+        d = d.ljust(exp + 1, "0")
+        whole, rest = d[:exp + 1], d[exp + 1:]
+        return whole + ("." + rest if rest else "")
+    return "0." + "0" * (-exp - 1) + d
+
+
+def number_tex(c: Constant, digits: int | None, decimal: str = ".") -> str:
+    """The number of a constant, rounded to `digits` significant digits, or as written (None) with its uncertainty
+    in brackets: 6.674\\,30(15)\\times 10^{-11}."""
+    n = c.number
+    if n is None:
+        return r"\mathord{?}"
+    sign = "-" if n.sign else ""
+    if digits is None:
+        unc = "" if c.exact else str(round(parse_value(c.uncertainty).value / n.ulp))
+        return sign + dims.format_number(n.digits, n.exp, decimal, unc, more="..." in c.value)
+    r = rounded(n, digits)
+    if -3 < r.exp < digits:
+        return sign + dims.format_number(_plain(r.digits, r.exp), 0, decimal)
+    return sign + dims.format_number(r.digits, r.exp, decimal)
+
+
+def digits_for(level: str, option: str | None) -> int | None:
+    """The significant digits of a constant: from the option (a number, or full), else from the level."""
+    if option == "full":
+        return None
+    if option:
+        return int(option)
+    return DIGITS.get(level)
+
+
+def const_tex(c: Constant, level: str, lang: str = "en", option: str | None = None) -> str:
+    """The LaTeX of `\\const[option]{key}`: the number for the level, a space and the unit."""
+    num = number_tex(c, digits_for(level, option), decimal_of(lang))
+    if c.si is None or not c.si.tex:
+        return num
+    return num + (c.si.tex if c.si.angle else r"\ " + c.si.tex)
+
+
+def expand(md: str, consts: dict[str, Constant], level: str, lang: str = "en") -> str:
+    """Write each `\\const{}` and `\\qty{}{}` of the Markdown `md` as LaTeX: in the mathematics as it is, in the
+    prose between dollars. Code keeps its text. A macro that does not parse stays as it is (the check gives its
+    fault)."""
+    if "\\const" not in md and "\\qty" not in md:
+        return md
+    dec = decimal_of(lang)
+
+    def one(m: re.Match) -> str | None:
+        try:
+            if m.group(2) is not None:
+                c = consts.get(m.group(2).strip())
+                opt = (m.group(1) or "").strip() or None
+                if c is None or not OPTION.match(opt or ""):
+                    return None
+                return const_tex(c, level, lang, opt)
+            return dims.qty_tex(m.group(3), m.group(4), dec)
+        except (ValueError, ZeroDivisionError):
+            return None
+
+    def prose(s: str) -> str:
+        return MACRO.sub(lambda m: f"${t}$" if (t := one(m)) else m.group(0), s)
+
+    out = []
+    for code, part in segments(md):
+        if code:
+            out.append(part)
+            continue
+        pos = 0
+        for m in _MATH.finditer(part):
+            out += [prose(part[pos:m.start()]), MACRO.sub(lambda m: one(m) or m.group(0), m.group(0))]
+            pos = m.end()
+        out.append(prose(part[pos:]))
+    return "".join(out)
+
+
+def segments(md: str) -> list[tuple[bool, str]]:
+    """The text in parts, each with True for code (a fenced block or inline code) and False for the rest. The parts
+    joined are the text."""
+    blocks: list[tuple[bool, str]] = []
+    cur: list[str] = []
+    fence = ""
+    for ln in md.splitlines(keepends=True):
+        m = None if fence else re.match(r"^\s*(`{3,}|~{3,})", ln)
+        if m:
+            blocks.append((False, "".join(cur)))
+            cur, fence = [ln], m.group(1)
+            continue
+        cur.append(ln)
+        if fence and ln.strip().startswith(fence) and len(cur) > 1:
+            blocks.append((True, "".join(cur)))
+            cur, fence = [], ""
+    blocks.append((bool(fence), "".join(cur)))
+    out: list[tuple[bool, str]] = []
+    for code, text in blocks:
+        if code:
+            out.append((True, text))
+            continue
+        pos = 0
+        for m in _CODE_SPAN.finditer(text):
+            out += [(False, text[pos:m.start()]), (True, m.group(0))]
+            pos = m.end()
+        out.append((False, text[pos:]))
+    return [x for x in out if x[1]]
+
+
+# ------------------------------------------------------------------ the checks
+
+def check_file(root: str, diags) -> dict[str, Constant] | None:
+    """The constants of constants.yaml, with a fault U006 for each problem of the file; None without the file."""
+    got = load(root)
+    if got is None:
+        return None
+    consts, problems = got
+    for line, msg in problems:
+        diags.fault("constants.yaml", line, 1, "U006", msg,
+                    f"each constant has {', '.join(FIELDS)}; the value and the uncertainty are numbers as 6.67430e-11, "
+                    "the unit is SI")
+    return consts
+
+
+# a number as the text writes it: 299792458, 299\,792\,458, 6.674\,30, 6.674e-11, 6.674 \times 10^{-11}
+_NUM = re.compile(r"(?<![\w.^_\\])(\d{1,3}(?:(?:\\,|\u2009|\u202f| )\d{3})+(?![\d])|\d+)"
+                  r"((?:\.|\{,\})\d+(?:\\,\d{1,3})*)?"
+                  r"(?:\s*(?:[eE]|(?:\\times|\\cdot|×)\s*10\s*\^\s*)\{?\s*([-−+]?\d+)\s*\}?)?(?!\w|\.\d)")
+_SKIP = re.compile(r"\\const(?:\[[^\]]*\])?\{[^{}]*\}|\{#[^}]*\}|\{[a-z]+=[^}]*\}|\[@[^\]]*\]|@[a-z]+:[\w-]+|"
+                   r"\]\([^)]*\)|<!--.*?-->|https?://\S+|\\(?:tag|label|ref)\{[^}]*\}")
+
+
+def typed(text: str):
+    """The numbers of a text, with their place: (start, digits as written, value, significant digits, exponent
+    written)."""
+    for m in _NUM.finditer(text):
+        ip = re.sub(r"\D", "", m.group(1))
+        fp = re.sub(r"\D", "", m.group(2) or "")
+        exp = int(m.group(3).replace("−", "-")) if m.group(3) else 0
+        digits = (ip + fp).lstrip("0")
+        if not digits:
+            continue
+        value = float(f"{ip}.{fp or '0'}e{exp}")
+        yield m.start(), m.group(0), value, len(digits), bool(m.group(3)), bool(fp)
+
+
+def matches(value: float, sig: int, exp_written: bool, has_point: bool, c: Constant) -> bool:
+    """Whether a number typed with `sig` significant digits is the value of `c` at those digits."""
+    if c.number is None or c.number.value == 0:
+        return False
+    if not (sig >= 3 or (sig >= 2 and exp_written)):
+        return False
+    if not (has_point or exp_written) and sig < 5:
+        return False
+    v = abs(c.number.value)
+    sig = min(sig, 17)
+    return f"{value:.{sig - 1}e}" == f"{v:.{sig - 1}e}"
+
+
+def check_volume(book, v, diags, consts: dict[str, Constant] | None) -> None:
+    """U007, U008 and the U005 of the prose in the Markdown files of `v`. Nothing without constants.yaml, but U005."""
+    for f in v.files:
+        if not f.rel.endswith(".md"):
+            continue
+        text = f.body
+        for code, part, start in _parts(text):
+            if code:
+                continue
+            for m in re.finditer(r"\\const(?![A-Za-z])(\[[^\]]*\])?(\{[^{}]*\})?", part):
+                line = f.line0 + text.count("\n", 0, start + m.start())
+                opt = (m.group(1) or "[]")[1:-1].strip()
+                key = (m.group(2) or "")[1:-1].strip()
+                if not m.group(2):
+                    diags.fault(f.rel, line, 1, "U007", "\\const needs the key of a constant in braces",
+                                "write \\const{G}")
+                elif consts is None or key not in consts:
+                    diags.fault(f.rel, line, 1, "U007", f"\\const{{{key}}} names no constant of constants.yaml",
+                                "use a key of constants.yaml, or add the constant there with its source")
+                elif not OPTION.match(opt):
+                    diags.fault(f.rel, line, 1, "U007", f"\\const[{opt}]{{{key}}}: the option is a number of digits "
+                                "or full", "write \\const[4]{G} or \\const[full]{G}")
+            for m in MACRO.finditer(part):
+                if m.group(3) is None:
+                    continue
+                line = f.line0 + text.count("\n", 0, start + m.start())
+                for what, fn in (("value", dims.parse_number), ("unit", dims.parse_unit)):
+                    try:
+                        fn(m.group(3) if what == "value" else m.group(4))
+                    except ValueError as e:
+                        diags.fault(f.rel, line, 1, "U005", str(e),
+                                    "write \\qty{value}{unit} with a number and an SI unit, as \\qty{9.81}{m/s^2}")
+            for m in re.finditer(r"\\qty(?![A-Za-z])(?!\{[^{}]*\}\{)", part):
+                line = f.line0 + text.count("\n", 0, start + m.start())
+                diags.fault(f.rel, line, 1, "U005", "\\qty needs a value and a unit in braces",
+                            "write \\qty{9.81}{m/s^2}")
+            if not consts:
+                continue
+            clean = _SKIP.sub(lambda x: " " * len(x.group(0)), part)
+            for pos, shown, value, sig, exp_written, point in typed(clean):
+                for c in consts.values():
+                    if matches(value, sig, exp_written, point, c):
+                        line = f.line0 + text.count("\n", 0, start + pos)
+                        diags.fault(f.rel, line, 1, "U008", f"{shown.strip()} is the value of the constant {c.key} "
+                                    f"({c.name}) typed by hand", f"write \\const{{{c.key}}}; it prints the digits "
+                                    "that the level asks for")
+                        break
+
+
+def _parts(text: str):
+    """The parts of `text` with True for code, and the offset of each part."""
+    pos = 0
+    for code, part in segments(text):
+        yield code, part, pos
+        pos += len(part)

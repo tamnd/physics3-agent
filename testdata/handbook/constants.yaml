@@ -1,0 +1,19 @@
+# The constants of the test handbook (docs/content-format.md of physics3-handbook, section 6). Z0 writes each of them
+# with \const{}, and a number typed by hand that matches one is a fault of `phb check`.
+
+c:
+  symbol: c
+  name: speed of light in vacuum
+  value: "299792458"
+  uncertainty: exact
+  unit: m/s
+  source: SI
+  version: "9th edition, 2019"
+G:
+  symbol: G
+  name: Newtonian constant of gravitation
+  value: "6.67430e-11"
+  uncertainty: "0.00015e-11"
+  unit: m^3 kg^-1 s^-2
+  source: CODATA
+  version: "2022"
