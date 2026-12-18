@@ -885,8 +885,8 @@ class Converter:
         """A line of text outside a code block."""
         s = ln.strip()
         if self._display is None and _COMMENT.match(ln):
-            self._emit("")          # a comment, as <!-- phb:allow W003 reason -->, is not printed
-            return
+            return                  # a comment, as <!-- phb:allow W003 reason -->, is not printed, and the paragraph
+                                    # around it stays one paragraph
         if self._display is None and s.startswith("$$"):
             self._display = len(self._out)
             ends = s.count("$$") >= 2
