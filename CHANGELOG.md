@@ -18,6 +18,8 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 - In Vietnamese figures (`phb figs --lang vi`) a decimal point in a label becomes a decimal comma: `0.5` becomes `0{,}5` in math and `0,5` in text. The coordinates of the drawing do not change.
 - The units check reads the notation of the shelf first (`notation/M.yaml` for the volumes of shelf M) and `quantities.yaml` second. Of the entries of a symbol in `quantities.yaml`, it takes those whose name has the meaning that the notation gives at the place: a meaning local to the chapter first, then an entry whose home is the chapter, then a meaning of the whole shelf. A letter of the notation with an index, as a_0 in shelf M where a is the acceleration, is a value of the quantity of the letter and not a constant (the Bohr radius), unless the meaning of the letter names the constant. The entries of another shelf count only when the shelf has none, so that a clash is one inside a shelf.
 - An entry of `constants.yaml` can have `digits`, the significant digits that `\const{key}` prints at every level, and a `note`. The constant `g` of the handbook, 9.81 m/s^2 with `digits: 3`, prints 9.81 at every level. U008 lets 9.81 pass right after the symbol g (`g = 9.81`, `g = \qty{9.81}{m/s^2}`), and names the constant whose value is nearest to the typed number, so 9.81 names g and not g_n.
+- `phb release --remote HOST` runs the check and the builds of a release on a server and uploads the files from your computer, so the server needs no GitHub login. phb copies itself to `~/physics3/release/agent` on the server, clones the handbook at the commit of the tag (or of `--ref`, main by default), cleans the clone and runs `phb release --stage build` there; `~/physics3/release/env.sh` sets the PATH and the caches. `--out` names the folder for the files. `$PHB_RELEASE_REMOTE` gives the default host.
+- The notes of a release start with the section of its version in `CHANGELOG.md` of the handbook (`## [0.1.3] - 2026-12-18` or `## v0.1.3`), and list the written chapters of each volume and the open issues with the label `doubt`. A real release with no such section stops; a dry run warns.
 
 ### Changed
 
@@ -27,6 +29,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 - The problems of Z0 have their kinds and answers, and its figures have alt text.
 - I001 does not compare `alt=` on a block: the alt text of a figure is reader text, as the title is, and a translation may change it or leave it out.
 - The PDF and the EPUB of every volume have the rust red A1381B of the site as their accent (headings, rules, the boxes of the statements and the links), in place of the hue of the shelf (`util.book_accent()`). The shelf still gives the cloth of the cover.
+- S002, a chapter with no notes, summary or problems yet, does not stop a patch release (`vX.Y.Z` with Z above 0), which ships the draft of a volume in progress. The notes list the chapter. A minor release still needs each chapter whole.
 
 ### Changed
 

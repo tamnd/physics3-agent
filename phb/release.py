@@ -14,9 +14,18 @@ The steps:
    every file is translated, no draft follows an older English text, no file is stale, and `phb check --lang` gives
    no fault in the files of the volume. A draft that no reviewer has read yet is allowed; its copyright page says
    so. Those files are <code>-<slug>-<lang>.pdf and .epub, and the notes give the state of each language.
-6. `gh release create` makes the tag on the commit of HEAD and uploads the files. When the release exists already on
+6. The notes also give the section of CHANGELOG.md for the version (`## [0.1.2] - 2026-12-18`, or `## v0.1.2`),
+   the written chapters of each volume, and the open issues with the label `doubt`. A release with no section for
+   its version in CHANGELOG.md stops; a dry run only warns.
+7. `gh release create` makes the tag on the commit of HEAD and uploads the files. When the release exists already on
    the same commit, `gh release upload --clobber` replaces the files and `gh release edit` replaces the notes. A tag
    on another commit stops the release.
+
+With --remote HOST (or $PHB_RELEASE_REMOTE), steps 1 to 5 run on HOST over ssh, in a clean clone of the handbook at
+the commit of the tag (or of --ref, default main, when the tag does not exist yet). rsync copies this phb to
+<remote-dir>/agent; the clone is <remote-dir>/handbook, fetched with a forced checkout and `git clean`, so only the
+cache that phb writes in .cache/ stays from one release to the next. This computer takes back the files, reads the
+doubts and uploads with gh. No secret and no GitHub login goes to HOST.
 
 `phb publish` (phb/publish.py) runs the same steps through faults(), build_files(), translations(), write_notes()
 and publish().
@@ -26,13 +35,20 @@ The files stay in .cache/release/<version>/ in the handbook. Nothing here needs 
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
 
 DEFAULT_REPO = "tamnd/physics3-handbook"
+HANDBOOK_GIT = "https://github.com/tamnd/physics3-handbook"
+REMOTE_DIR = "~/physics3/release"
+REMOTE_ENV = "~/physics3/release/env.sh"
+STAGE = "release.json"        # what the build on a server gives back: the rows, the languages and the changes
 
 
 def git(root: str, *args: str) -> str:
@@ -94,9 +110,60 @@ def lang_notes(version: str, langs: list[dict], repo: str) -> list[str]:
     return lines
 
 
+def changelog(root: str, version: str) -> str:
+    """The body of the section of CHANGELOG.md for `version` (0.1.2 or v0.1.2), without its heading, or "" when the
+    file has no such section. The heading may be `## [0.1.2] - 2026-12-18`, `## v0.1.2` or `## 0.1.2 (2026-12-18)`.
+    A heading `### Added` in the section becomes a line in bold, so that the notes keep one level of headings."""
+    path = os.path.join(root, "CHANGELOG.md")
+    if not os.path.exists(path):
+        return ""
+    v = re.escape(version.removeprefix("v"))
+    head = re.compile(rf"^## \[?v?{v}\]?(?![\w.])")
+    out, inside = [], False
+    for line in open(path, encoding="utf-8").read().splitlines():
+        if line.startswith("## "):
+            if inside:
+                break
+            inside = bool(head.match(line))
+            continue
+        if inside:
+            out.append(f"**{line[4:].strip()}**" if line.startswith("### ") else line)
+    return "\n".join(out).strip()
+
+
+def chapter_list(v) -> str:
+    """The written chapters of a volume on one line: 1 Describing motion, 2 Motion in space, ..."""
+    return ", ".join(f"{c.num} {c.title}" if hasattr(c, "title") else str(c) for c in v.chapters)
+
+
+def open_doubts(repo: str) -> list[dict] | None:
+    """The open issues of `repo` with the label `doubt`, as {number, title}; None when gh cannot read them."""
+    r = gh("issue", "list", "-R", repo, "--label", "doubt", "--state", "open", "--limit", "200",
+           "--json", "number,title", check=False)
+    if r.returncode != 0:
+        return None
+    try:
+        return sorted(json.loads(r.stdout or "[]"), key=lambda d: d["number"])
+    except (ValueError, KeyError):
+        return None
+
+
+def doubt_notes(doubts: list[dict] | None, repo: str) -> list[str]:
+    lines = ["", "## Open doubts", ""]
+    if doubts is None:
+        return lines + ["phb could not read the issues with the label `doubt`."]
+    if not doubts:
+        return lines + ["No issue with the label `doubt` is open."]
+    return lines + [f"- [#{d['number']}](https://github.com/{repo}/issues/{d['number']}) {d['title']}" for d in doubts]
+
+
 def notes(version: str, commit: str, agent: str, rows: list[dict], repo: str, langs: list[dict] | None = None,
-          soft: list | None = None) -> str:
+          soft: list | None = None, changes: str = "", doubts: list[dict] | None | bool = False) -> str:
+    """The text of the release. `doubts` False leaves out the section of the doubts (a dry run that does not ask
+    GitHub); None says that gh could not read them."""
     lines = [f"Physics 3.0, {version}. The PDF and the EPUB of each volume that has written chapters.", ""]
+    if changes:
+        lines += ["## Changes", "", changes, "", "## Volumes", ""]
     lines += ["| Volume | State | Pages | Figures | Exercises | Files |", "| --- | --- | --- | --- | --- | --- |"]
     for r in rows:
         files = " ".join(f"[{ext.upper()}](https://github.com/{repo}/releases/download/{version}/{r['name']}.{ext})"
@@ -105,8 +172,13 @@ def notes(version: str, commit: str, agent: str, rows: list[dict], repo: str, la
                      f"{r.get('exercises', '')} | {files} |")
     lines += ["", "A draft volume has only the chapters that are written; the rest come in later releases. The link "
               f"https://github.com/{repo}/releases/latest/download/<file> always gives the newest file."]
+    written = [r for r in rows if r.get("chapters")]
+    if written:
+        lines += ["", "## Chapters", ""] + [f"- {r['code']}: {r['chapters']}." for r in written]
     lines += lang_notes(version, langs or [], repo)
     lines += soft_notes(soft or [])
+    if doubts is not False:
+        lines += doubt_notes(doubts, repo)
     lines += ["", f"Built from {commit[:12]} with phb {agent}."]
     return "\n".join(lines) + "\n"
 
@@ -122,29 +194,60 @@ def gh(*args: str, check: bool = True) -> subprocess.CompletedProcess:
 # a volume). A chapter over its budget is a matter of length, and the books are still right, so a release ships
 # them and its notes list them. Every other fault (references, labels, figures, builds, translations) stops it.
 SOFT = ("B001", "B002")
+# The faults that stop a minor release but not a patch release: S002, a chapter that has no notes, summary or
+# problems yet. A volume is written a chapter part at a time, and a patch release ships the draft of the volume in
+# progress (docs/releasing.md of the handbook); its notes list each chapter that is not whole.
+DRAFT = ("S002",)
 
 
-def faults(book) -> tuple[list, int, list]:
+def is_patch(tag: str) -> bool:
+    """A patch release vX.Y.Z has Z > 0; a minor release vX.Y.0 closes a milestone."""
+    from .gitsync import parse
+    p = parse(tag if tag.startswith("v") else "v" + tag)
+    return bool(p and p[2] > 0)
+
+
+def faults(book, patch: bool = False) -> tuple[list, int, list]:
     """Run `phb check` on the whole handbook. Print each fault, and return the faults that stop a release, the count
-    of warnings, and the faults of SOFT (the page budgets), which do not stop it."""
+    of warnings, and the faults of SOFT (the page budgets), and in a patch release of DRAFT, which do not stop it."""
     from .check import check, counts
     diags = check(book, None)
-    bad = [d for d in diags if d.level == "fault" and d.code not in SOFT]
-    soft = [d for d in diags if d.level == "fault" and d.code in SOFT]
+    codes = SOFT + (DRAFT if patch else ())
+    bad = [d for d in diags if d.level == "fault" and d.code not in codes]
+    soft = [d for d in diags if d.level == "fault" and d.code in codes]
     for d in bad + soft:
         print(d, file=sys.stderr)
     nf, nw = counts(diags)
-    print(f"phb check: {nf} faults, {nw} warnings" + (f"; {len(soft)} of the faults are page budgets, which do not "
-          "stop a release" if soft else ""), file=sys.stderr)
+    budgets = sum(1 for d in soft if d.code in SOFT)
+    drafts = len(soft) - budgets
+    print(f"phb check: {nf} faults, {nw} warnings"
+          + (f"; {budgets} of the faults are page budgets, which do not stop a release" if budgets else "")
+          + (f"; {drafts} of the faults are chapters in progress (S002), which do not stop a patch release"
+             if drafts else ""), file=sys.stderr)
     return bad, nw, soft
 
 
+def _soft(d) -> tuple[str, str, str]:
+    """The code, the path and the message of a soft fault: a Diag, or a dict from the stage file of a server."""
+    if isinstance(d, dict):
+        return d.get("code", "B001"), d["path"], d["msg"]
+    return d.code, d.path, d.msg
+
+
 def soft_notes(soft: list) -> list[str]:
-    """The lines of the notes for the faults of SOFT: each chapter or volume over its page budget."""
-    if not soft:
-        return []
-    out = ["", "Over the page budget (`phb check` B001 and B002; a release still ships these volumes):", ""]
-    return out + [f"- {d.path}: {d.msg}" for d in soft]
+    """The lines of the notes for the faults of SOFT and DRAFT: each chapter or volume over its page budget, and each
+    chapter in progress."""
+    rows = [_soft(d) for d in soft]
+    out = []
+    budgets = [f"- {p}: {m}" for c, p, m in rows if c in SOFT]
+    drafts = [f"- {p}: {m}" for c, p, m in rows if c not in SOFT]
+    if budgets:
+        out += ["", "Over the page budget (`phb check` B001 and B002; a release still ships these volumes):", ""]
+        out += budgets
+    if drafts:
+        out += ["", "Chapters in progress (`phb check` S002; a patch release ships the parts that are written):", ""]
+        out += drafts
+    return out
 
 
 def build_files(book, vols, version: str, out: str, date: str = "", jobs: int = 0) -> tuple[list[dict], list]:
@@ -169,7 +272,7 @@ def build_files(book, vols, version: str, out: str, date: str = "", jobs: int = 
             from .latex import pdf_pages
             info["pages"] = pdf_pages(info["pdf"]) or ""
         row = {"code": v.code, "title": v.title, "name": stable_name(v), "state": status(v),
-               "pages": info.get("pages", ""), "figures": info.get("figures", ""),
+               "chapters": chapter_list(v), "pages": info.get("pages", ""), "figures": info.get("figures", ""),
                "exercises": info.get("exercises", ""), "cached": bool(info.get("cached"))}
         for ext in ("pdf", "epub"):
             src = info.get(ext)
@@ -184,10 +287,12 @@ def build_files(book, vols, version: str, out: str, date: str = "", jobs: int = 
 
 
 def write_notes(tag: str, commit: str, rows: list[dict], repo: str, out: str, langs: list[dict] | None = None,
-                soft: list | None = None) -> str:
+                soft: list | None = None, changes: str = "", doubts: list[dict] | None | bool = False,
+                agent: str = "") -> str:
     from . import __version__
     nf = os.path.join(out, "NOTES.md")
-    open(nf, "w", encoding="utf-8").write(notes(tag, commit, __version__, rows, repo, langs, soft))
+    open(nf, "w", encoding="utf-8").write(notes(tag, commit, agent or __version__, rows, repo, langs, soft, changes,
+                                                doubts))
     return nf
 
 
@@ -219,17 +324,26 @@ def publish(tag: str, commit: str, files: list[str], notes_file: str, repo: str)
 
 
 def cmd_release(args) -> int:
-    from .__main__ import load, pick
     tag = args.tag if args.tag.startswith("v") else "v" + args.tag
+    if getattr(args, "remote", ""):
+        return remote_release(args, tag)
+    from .__main__ import load, pick
     version = tag[1:]
     book = load(args)
     root = book.root
+    stage = getattr(args, "stage", "") == "build"
     if git(root, "status", "--porcelain", "--untracked-files=no") and not args.dry_run:
         raise SystemExit("phb release: the handbook has changes that are not committed")
     commit = git(root, "rev-parse", "HEAD")
+    changes = changelog(root, tag)
+    if not changes:
+        msg = f"CHANGELOG.md has no section for {tag}: add `## [{version}] - <date>` with the changes"
+        if not (args.dry_run or stage):
+            raise SystemExit("phb release: " + msg)
+        print("phb release: warning: " + msg, file=sys.stderr)
 
     print(f"phb release {tag}: check", file=sys.stderr)
-    bad, _, soft = faults(book)
+    bad, _, soft = faults(book, patch=is_patch(tag))
     if bad:
         raise SystemExit("phb release: phb check gives faults; fix them first")
 
@@ -241,13 +355,117 @@ def cmd_release(args) -> int:
     print(f"phb release {tag}: build {', '.join(v.code for v in vols)}", file=sys.stderr)
     rows, files = build_files(book, vols, version, out, jobs=args.jobs)
     langs = translations(root, vols, out, version, files, jobs=args.jobs)
-    nf = write_notes(tag, commit, rows, args.repo, out, langs, soft)
+    if stage:
+        from . import __version__
+        soft_rows = [{"code": d.code, "path": d.path, "msg": d.msg} for d in soft]
+        data = {"tag": tag, "commit": commit, "agent": __version__, "rows": rows, "langs": langs, "soft": soft_rows,
+                "changes": changes, "files": [os.path.basename(f) for f in files], "out": out}
+        json.dump(data, open(os.path.join(out, STAGE), "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+        print(f"phb release {tag}: staged in {out}", file=sys.stderr)
+        return 0
+    doubts = False if args.dry_run else open_doubts(args.repo)
+    nf = write_notes(tag, commit, rows, args.repo, out, langs, soft, changes, doubts)
     print(open(nf, encoding="utf-8").read())
     if args.dry_run:
         print(f"phb release {tag}: dry run, files in {out}", file=sys.stderr)
         return 0
     publish(tag, commit, files, nf, args.repo)
     return 0
+
+
+def target_commit(tag: str, repo: str, ref: str) -> str:
+    """The commit to release: the commit of the tag when it exists on GitHub, else the commit of `ref`."""
+    have = tag_commit(tag, repo)
+    if have:
+        return have
+    r = gh("api", f"repos/{repo}/commits/{ref}", "--jq", ".sha", check=False)
+    sha = r.stdout.strip()
+    if r.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise SystemExit(f"phb release: {repo} has no commit {ref}: {r.stderr.strip()}")
+    return sha
+
+
+def remote_command(rdir: str, renv: str, git_url: str, commit: str, tag: str, args) -> str:
+    """The shell command that the server runs: fetch the clean clone at `commit`, make the environment of phb with
+    the figure library, and stage the release with `phb release --stage build`."""
+    from .publish import home_relative
+    q = shlex.quote
+    rdir = home_relative(rdir)
+    home = "" if rdir.startswith("/") else '"$HOME"/'
+    base = f"{home}{q(rdir)}"
+    env = f"if [ -f {q(home_relative(renv))} ]; then . {q(home_relative(renv))}; fi; " if renv else ""
+    hb = f"{base}/handbook"
+    fetch = (f"if [ ! -d {hb}/.git ]; then git clone -q {q(git_url)} {hb}; fi && "
+             f"git -C {hb} remote set-url origin {q(git_url)} && "
+             f"git -C {hb} fetch -q --tags --force origin && "
+             f"git -C {hb} checkout -q --force --detach {q(commit)} && "
+             f"git -C {hb} clean -q -d -x --force -e .cache && "
+             f"test \"$(git -C {hb} rev-parse HEAD)\" = {q(commit)}")
+    opts = ["--volume", args.volume, "--repo", args.repo, *(["--jobs", str(args.jobs)] if args.jobs else [])]
+    run = (f"cd {base}/agent && uv sync --quiet --locked --extra plots && "
+           f"nice -n 10 uv run --quiet --locked --extra plots phb release {q(tag)} --root {hb} --stage build "
+           + " ".join(q(a) for a in opts))
+    return f"{env}export XDG_CACHE_HOME={base}/cache; {fetch} && {run}"
+
+
+def remote_release(args, tag: str) -> int:
+    """--remote HOST: check and build on HOST from a clean clone at the commit of the release; take back the files;
+    write the notes with the doubts and upload them from this computer, where gh is logged in."""
+    from .publish import agent_root, home_relative
+    version = tag[1:]
+    missing = [t for t in ("ssh", "rsync", "gh") if not shutil.which(t)]
+    if missing:
+        raise SystemExit(f"phb release: these tools are not on PATH: {', '.join(missing)}")
+    commit = target_commit(tag, args.repo, args.ref)
+    host, rdir = args.remote, home_relative(args.remote_dir)
+    src = agent_root()
+    if not os.path.isfile(os.path.join(src, "pyproject.toml")):
+        raise SystemExit(f"phb release: {src} is not a copy of physics3-agent, so it cannot go to {host}")
+    print(f"phb release {tag}: build {commit[:12]} of {args.repo} on {host}", file=sys.stderr)
+    if _ssh(host, f"mkdir -p {shlex.quote(rdir)}/agent").returncode != 0:
+        raise SystemExit(f"phb release: ssh {host} fails")
+    _rsync("--delete", "--exclude=.venv", "--exclude=.git", "--exclude=__pycache__", "--exclude=build",
+           "--exclude=.cache", "--exclude=tests", "--exclude=testdata", f"{src}/", f"{host}:{rdir}/agent/")
+    rc = _ssh(host, remote_command(args.remote_dir, args.remote_env, args.handbook_git, commit, tag, args)).returncode
+    if rc != 0:
+        raise SystemExit(f"phb release: the build on {host} stopped with exit {rc} (its lines are above)")
+    stage_dir = f"{rdir}/handbook/.cache/release/{version}"
+    r = _ssh(host, f"cat {shlex.quote(stage_dir)}/{STAGE}", capture=True)
+    try:
+        st = json.loads(r.stdout)
+    except ValueError:
+        raise SystemExit(f"phb release: no {STAGE} on {host} after the build") from None
+    if st["commit"] != commit:
+        raise SystemExit(f"phb release: {host} built {st['commit'][:12]}, not {commit[:12]}")
+    out = os.path.join(args.out or os.path.join(os.path.expanduser("~"), ".cache", "phb", "release"), version)
+    shutil.rmtree(out, ignore_errors=True)
+    os.makedirs(out)
+    _rsync(*[f"{host}:{stage_dir}/{f}" for f in st["files"]], out + "/")
+    files = [os.path.join(out, f) for f in st["files"]]
+    if not st["changes"] and not args.dry_run:
+        raise SystemExit(f"phb release: CHANGELOG.md of {commit[:12]} has no section for {tag}")
+    doubts = False if args.dry_run else open_doubts(args.repo)
+    nf = write_notes(tag, commit, st["rows"], args.repo, out, st["langs"], st["soft"], st["changes"], doubts,
+                     agent=st["agent"])
+    print(open(nf, encoding="utf-8").read())
+    for f in files:
+        print(f"{os.path.basename(f)}\t{os.path.getsize(f)} bytes", file=sys.stderr)
+    if args.dry_run:
+        print(f"phb release {tag}: dry run, files in {out}", file=sys.stderr)
+        return 0
+    publish(tag, commit, files, nf, args.repo)
+    return 0
+
+
+def _ssh(host: str, command: str, capture: bool = False) -> subprocess.CompletedProcess:
+    from .publish import ssh
+    return ssh(host, command, capture)
+
+
+def _rsync(*argv: str) -> None:
+    r = subprocess.run(["rsync", "-a", *argv])
+    if r.returncode != 0:
+        raise SystemExit(f"phb release: rsync {' '.join(argv[-2:])} fails with exit {r.returncode}")
 
 
 def translations(root: str, vols: list, out: str, version: str, files: list[str],
@@ -315,3 +533,16 @@ def add_parser(sub, common) -> None:
     r.add_argument("--dry-run", action="store_true", help="build and write the notes, but publish nothing")
     r.add_argument("--jobs", type=int, default=0, help="the books built at once (default $PHB_JOBS, else the cores "
                    "less two)")
+    r.add_argument("--remote", default=os.environ.get("PHB_RELEASE_REMOTE", ""), metavar="HOST",
+                   help="check and build on HOST over ssh from a clean clone, then upload here "
+                   "(default $PHB_RELEASE_REMOTE)")
+    r.add_argument("--remote-dir", default=REMOTE_DIR, metavar="DIR",
+                   help=f"the folder of the release on HOST (default {REMOTE_DIR})")
+    r.add_argument("--remote-env", default=REMOTE_ENV, metavar="FILE",
+                   help=f"a shell file that HOST sources first, for PATH and the caches (default {REMOTE_ENV})")
+    r.add_argument("--ref", default="main", help="with --remote: the branch or commit to release when the tag does "
+                   "not exist yet (default main)")
+    r.add_argument("--handbook-git", default=HANDBOOK_GIT, help=argparse.SUPPRESS)
+    r.add_argument("--out", default="", help="with --remote: the folder for the files here "
+                   "(default ~/.cache/phb/release)")
+    r.add_argument("--stage", default="", choices=["", "build"], help=argparse.SUPPRESS)
