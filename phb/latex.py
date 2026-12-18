@@ -49,7 +49,7 @@ def pandoc_latex(md: str, log: list[str] | None = None) -> str:
         else:
             log.append(warnings[:2000])
     tex_ = "\n\n".join(t for t, _ in got if t)     # pandoc puts a blank line between two blocks
-    return tex_ + "\n" if tex_ else ""
+    return tex_ + "\n"
 
 
 def pandoc_jobs() -> int:
