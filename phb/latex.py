@@ -83,6 +83,12 @@ def chapter_parts(md: str) -> list[str]:
     construct that pandoc reads across the document stays one part (_WHOLE)."""
     if _WHOLE.search(md) or any(_names_heading(t, md) for t in set(_HEADING_TEXT.findall(md)) if t):
         return [md]
+    return cut_parts(md)
+
+
+def cut_parts(md: str) -> list[str]:
+    """The Markdown of a volume cut before each heading of level 1 outside fenced code and outside a fenced div,
+    with no check of what pandoc reads across the document. The parts join to `md`."""
     lines = md.splitlines(keepends=True)
     cuts, fence, depth, blank = [], "", 0, True
     for i, ln in enumerate(lines):
