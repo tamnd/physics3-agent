@@ -314,7 +314,7 @@ GREEK = {"alpha", "beta", "gamma", "delta", "epsilon", "varepsilon", "zeta", "et
          "varsigma", "tau", "upsilon", "phi", "varphi", "chi", "psi", "omega", "Gamma", "Delta", "Theta", "Lambda",
          "Xi", "Pi", "Sigma", "Upsilon", "Phi", "Psi", "Omega", "hbar", "ell", "eth", "aleph"}
 _SAME = {"varepsilon": "epsilon", "vartheta": "theta", "varphi": "phi", "varrho": "rho", "varsigma": "sigma",
-         "varpi": "pi", "varkappa": "kappa"}
+         "varkappa": "kappa"}
 FUNCS = {"sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "coth",
          "exp", "ln", "log", "lg", "arsinh", "arcosh", "artanh", "erf", "sgn", "sign"}
 RELATIONS = {"=": "=", r"\approx": "≈", r"\simeq": "≃", r"\sim": "~", r"\equiv": "≡", "<": "<", ">": ">",
@@ -340,25 +340,30 @@ class Tok:
     text: str
     pos: int       # the offset in the statement
     space: bool = False    # a space or a spacing command before it
+    gap: bool = False      # a spacing command before it: \, \; \ ~
 
 
 def tokens(tex: str) -> list[Tok]:
     out: list[Tok] = []
-    space = False
+    space = gap = False
     for m in _TOKEN.finditer(tex):
         if m.group(3) is not None:
             space = True
             continue
         if m.group(1) is not None:
-            out.append(Tok("num", m.group(1), m.start(), space))
+            out.append(Tok("num", m.group(1), m.start(), space, gap))
         elif m.group(2) is not None:
             if m.group(2) in (r"\,", r"\;", r"\:", r"\!", r"\ ", r"\>"):
                 space = True
+                gap = gap or m.group(2) != r"\!"
                 continue
-            out.append(Tok("cmd", m.group(2), m.start(), space))
+            out.append(Tok("cmd", m.group(2), m.start(), space, gap))
+        elif m.group(4) == "~":
+            space = gap = True
+            continue
         else:
-            out.append(Tok("ch", m.group(4), m.start(), space))
-        space = False
+            out.append(Tok("ch", m.group(4), m.start(), space, gap))
+        space = gap = False
     return out
 
 
@@ -396,6 +401,54 @@ def statements(tex: str) -> list[str] | None:
     return out
 
 
+_UNIT_WRAPS = (r"\mathrm", r"\text", r"\textrm", r"\mbox")
+_NOT_UNITS = {"d", "at", "as", "in", "e", "i"}
+
+
+def is_unit_text(raw: str, wrap: str) -> bool:
+    """Whether the text of \\mathrm{...} or \\text{...} after a number is a unit: `m/s`, ` kg`, not ` at ` or d."""
+    if raw.strip() in _NOT_UNITS or not raw.strip():
+        return False
+    if wrap != r"\mathrm" and raw != raw.rstrip():
+        return False                # \text{ and } is a word between two formulas
+    try:
+        parse_unit(raw)
+    except ValueError:
+        return False
+    return True
+
+
+def _unit_group(toks: list, k: int) -> bool:
+    """Whether toks[k] (\\text and the like) is the unit of a number before it: 5.0\\ \\text{m/s}."""
+    j = k - 1
+    while j >= 0 and (toks[j].group(0).isspace() or toks[j].group(0) in ("~", r"\ ", r"\,", r"\;")):
+        j -= 1
+    if j < 0 or not re.fullmatch(r"\d+(?:\.\d+)?|\.\d+", toks[j].group(0)):
+        return False
+    i = k + 1
+    while i < len(toks) and toks[i].group(0).isspace():
+        i += 1
+    if i >= len(toks) or toks[i].group(0) != "{":
+        return False
+    d, i0 = 1, i + 1
+    i += 1
+    while i < len(toks) and d:
+        d += {"{": 1, "}": -1}.get(toks[i].group(0), 0)
+        i += 1
+    if d:
+        return False
+    raw = "".join(x.group(0) for x in toks[i0:i - 1])
+    return is_unit_text(raw, toks[k].group(0))
+
+
+def _subscript(toks: list, k: int) -> bool:
+    """Whether toks[k] (\\text and the like) is a subscript or a superscript: U_\\text{eff}."""
+    j = k - 1
+    while j >= 0 and toks[j].group(0).isspace():
+        j -= 1
+    return j >= 0 and toks[j].group(0) in ("_", "^")
+
+
 def _split_top(s: str) -> list[str]:
     """Split at the commas, semicolons and words at depth 0 of braces and brackets."""
     out, cur, depth, k = [], [], 0, 0
@@ -406,7 +459,7 @@ def _split_top(s: str) -> list[str]:
             depth += 1
         elif t in ("}", ")", "]"):
             depth -= 1
-        if depth == 0 and (t in (",", ";") or t in _SPLIT):
+        if depth == 0 and (t in (",", ";") or t in _SPLIT) and not _unit_group(toks, k) and not _subscript(toks, k):
             out.append("".join(cur))
             cur = []
             if t in (r"\text", r"\textrm", r"\mbox", r"\textbf", r"\textit", r"\hspace"):
@@ -635,6 +688,9 @@ class _Reader:
             if t.text in ("/", r"\div"):
                 self.k += 1
                 r = self.factor(stop)
+                # a^3/GM and v^2/2g: the factors that follow the divisor with no sign and no space divide too
+                while self.peek() is not None and not self.peek().gap and self._starts_factor(stop):
+                    r = self._mul(r, self.factor(stop))
                 q = Q(_combine(q, r, lambda a, b: a / b), q.val / r.val if q.val is not None and r.val else None)
             elif t.text in (r"\cdot", r"\times", "*"):
                 self.k += 1
@@ -672,6 +728,10 @@ class _Reader:
                 q = Q.of(ONE, math.gamma(q.val + 1) if q.val is not None and 0 <= q.val < 170 else None)
             else:
                 break
+        t = self.peek()
+        if t is not None and t.gap and q.dims == frozenset((ONE,)) and (u := self._unit_after()) is not None:
+            # \sqrt{0.02^2 + 0.02^2}\ \mathrm{s}, 6.378 \times 10^6\ \text{m}: a number and its unit
+            q = Q.of(u.dim, q.val * u.factor if q.val is not None else None)
         return q
 
     _MARKS = {"*", r"\ast", r"\star", r"\dagger", r"\prime", r"\top", r"\intercal", r"\mathrm", r"\mathsf",
@@ -727,6 +787,11 @@ class _Reader:
             while (self.peek() is not None and self.peek().kind == "num" and self.peek().space
                    and re.fullmatch(r"\d{3}(?:\.\d+)?", self.peek().text) and "." not in text):
                 text += self.take().text
+            if self.at(r"\pm") and self.k + 1 < len(self.t) and self.t[self.k + 1].kind == "num":
+                self.k += 2                         # 12.3 \pm 0.4\ \mathrm{m/s}: the uncertainty takes the unit
+            u = self._unit_after()
+            if u is not None:                      # 1.89\ \mathrm{s}, 5.0\ \text{m/s}^2: a number with its unit
+                return Q.of(u.dim, float(text) * u.factor + u.offset)
             if float(text) == 0:
                 return Q(None, 0.0)                # 0 has each dimension: x > 0, v = 0
             return Q.of(ONE, float(text))
@@ -939,6 +1004,9 @@ class _Reader:
                 return Q.of(ONE, math.e)
             if word == "i":
                 return Q.of(ONE)
+            if name == "mathrm" and is_unit_text(word, name):
+                u = parse_unit(word)        # \mathrm{N}\times\mathrm{m} = \mathrm{J}: upright letters are units
+                return Q.of(u.dim, u.factor)
             if re.fullmatch(r"[A-Za-z]", word):
                 return self.lookup(word, "", t)
             if re.fullmatch(r"[A-Za-z]+", word):
@@ -1051,6 +1119,34 @@ class _Reader:
             self.balanced("{", "}")
         return ANY
 
+    def _unit_after(self) -> Unit | None:
+        """The unit right after a number, as \\mathrm{m/s} or \\text{ m/s}^2, or None (and nothing is read)."""
+        save = self.k
+        t = self.peek()
+        if t is None or t.kind != "cmd" or t.text not in _UNIT_WRAPS:
+            self.k = save
+            return None
+        self.k += 1
+        try:
+            raw = self._raw_group()
+            if self.at("^"):
+                k = self.k
+                self.k += 1
+                e = self.peek()
+                if e is not None and e.kind == "num":
+                    self.k += 1
+                    raw += "^" + e.text
+                elif e is not None and e.text == "{":
+                    raw += "^{" + self._raw_group() + "}"
+                else:
+                    self.k = k
+            if not is_unit_text(raw, t.text):
+                raise ValueError(raw)
+            return parse_unit(raw)
+        except (Unsupported, ValueError):
+            self.k = save
+            return None
+
     def _raw_group(self) -> str:
         """The source text of the next {group}, as written (for \\qty{9.81}{m/s^2})."""
         t = self.peek()
@@ -1123,7 +1219,7 @@ class _Reader:
             arg = self.whole(self.balanced("{", "}"))
         else:
             arg = self.factor()
-            while self.peek() is not None and self._starts_factor(()) and not (
+            while self.peek() is not None and not self.peek().gap and self._starts_factor(()) and not (
                     self.peek().kind == "cmd" and (self.peek().text[1:] in FUNCS or self.peek().text in
                                                    (r"\mathrm", r"\operatorname", r"\int", r"\sum"))):
                 arg = self._mul(arg, self.factor())

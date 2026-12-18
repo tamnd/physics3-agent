@@ -314,3 +314,22 @@ def test_z0_passes_the_units_check():
                 assert scope.faults == [], (f.rel, fm.tex)
     assert read >= 2
     assert not [x for x in check(book) if x.code.startswith("U")]
+
+
+@pytest.mark.parametrize("tex, codes", [
+    ("\\Delta t = 1.89\\ \\mathrm{s} - 0.146\\ \\mathrm{s}", []),
+    ("t = 2\\ \\mathrm{s}", []),
+    ("a = 5.0\\ \\text{m/s}^2", []),
+    ("v = 12~\\mathrm{m/s}", []),
+    ("F = 1200\\ \\text{kg} \\times 5.0\\ \\text{m/s}^2", []),
+    ("x = 3\\ \\mathrm{s}", ["U003"]),
+    ("x = 3\\ \\mathrm{m} \\text{ and } t = 4\\ \\mathrm{s}", []),
+    ("x = 3 \\text{ at } t = 4\\ \\mathrm{s}", ["U003"]),
+    ("v = 12.3 \\pm 0.4\\ \\mathrm{m/s}", []),
+    ("t = \\sqrt{0.02^2 + 0.02^2}\\ \\mathrm{s} = 0.028\\ \\mathrm{s}", []),
+    ("x = \\frac{30^2}{2 \\times 9.81}\\,\\mathrm{m}", []),
+    ("x = v \\cos\\theta\\; t - \\tfrac12 g t^2", []),
+    ("x = v \\cos\\theta t", ["U004", "U003"]),
+])
+def test_a_number_with_its_unit_in_roman(tex, codes):
+    assert faults(tex) == codes
