@@ -312,10 +312,10 @@ def book_jobs() -> int:
 def cmd_build(args) -> int:
     """Build the books of the volumes. First the figures of all the volumes, a process for each volume and as many
     processes as figs.fig_jobs() gives ($PHB_FIG_JOBS, else $PHB_JOBS, else the cores). Then, one volume at a time,
-    the Markdown and the input key: a volume whose key is in the store (bookstore.py) takes its books from there. Then the other volumes, `--jobs` at a time: the LaTeX and EPUB
-    sources, their output key, and tectonic and pandoc only when the store has no book under that key. A volume
-    that fails does not stop the others; each volume writes its own build.log, and the summary at the end names the
-    volumes that failed."""
+    the Markdown and the input key: a volume whose key is in the store (bookstore.py) takes its books from there.
+    Then the other volumes, `--jobs` at a time: the LaTeX and EPUB sources, their output key, and tectonic and
+    pandoc only when the store has no book under that key. A volume that fails does not stop the others; each volume
+    writes its own build.log, and the summary at the end names the volumes that failed."""
     import threading
     import traceback
 
