@@ -9,6 +9,7 @@
     phb site build|check|gen|deploy|pages|sync [--site DIR]   (the website, see phb/website.py)
     phb release vX.Y.Z [--dry-run]                             (a GitHub release, see phb/release.py)
     phb publish [--dry-run] [--release vX.Y.Z|patch]          (all steps from clean clones, see phb/publish.py)
+    phb roadmap check|regen|print CMD [--plan DIR]           (the roadmap of the plan, see phb/roadmap.py)
 
 Each command takes --root DIR, the checkout of the handbook. Without it the root is $PHB_ROOT, else the nearest
 folder above the current folder with an EDITION file, else the current folder. The exit code is 0 for success, 1
@@ -34,7 +35,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 
-from . import __version__, publish, release, rules, website
+from . import __version__, publish, release, roadmap, rules, website
 from .paths import ASSETS, HERE
 
 
@@ -493,6 +494,7 @@ def main(argv=None) -> int:
     release.add_parser(sub, common)
     publish.add_parser(sub, common)
     rules.add_parser(sub, common)
+    roadmap.add_parser(sub, common)
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
@@ -500,7 +502,8 @@ def main(argv=None) -> int:
     args.root = getattr(args, "root", "")
     cmds = {"check": cmd_check, "build": cmd_build, "figs": cmd_figs, "number": cmd_number, "i18n": cmd_i18n,
             "site": website.cmd_site, "release": release.cmd_release,
-            "publish": publish.cmd_publish, "rules": rules.cmd_rules}
+            "publish": publish.cmd_publish, "rules": rules.cmd_rules,
+            "roadmap": roadmap.cmd_roadmap}
     return cmds[args.cmd](args)
 
 
