@@ -84,13 +84,13 @@ def load(root: str, diags: Diags | None = None) -> Quantities | None:
         data = yaml.safe_load(text)
     except yaml.YAMLError as e:
         mark = getattr(e, "problem_mark", None)
-        diags.fault(rel, (mark.line + 1) if mark else 1, 1, "U001", f"quantities.yaml is not YAML: {e}")
+        constants.say(diags)(rel, (mark.line + 1) if mark else 1, 1, "U001", f"quantities.yaml is not YAML: {e}")
         return out
     if data is None:
         return out
     if not isinstance(data, list):
-        diags.fault(rel, 1, 1, "U001", "quantities.yaml must be a list of entries",
-                    "each entry is `- symbol: ...` with name, dim, unit and home")
+        constants.say(diags)(rel, 1, 1, "U001", "quantities.yaml must be a list of entries",
+                             "each entry is `- symbol: ...` with name, dim, unit and home")
         return out
     lines = [n.start_mark.line + 1 for n in node.value] if isinstance(node, yaml.SequenceNode) else []
     seen: dict[tuple[str, str], int] = {}
@@ -98,7 +98,7 @@ def load(root: str, diags: Diags | None = None) -> Quantities | None:
         line = lines[k] if k < len(lines) else 1
 
         def bad(msg: str, hint: str = "", line=line):
-            diags.fault(rel, line, 1, "U001", msg, hint)
+            constants.say(diags)(rel, line, 1, "U001", msg, hint)
 
         if not isinstance(e, dict):
             bad("an entry of quantities.yaml must be a mapping", f"give {', '.join(FIELDS)}")
@@ -301,4 +301,4 @@ def check_volume(book, v: Volume, diags: Diags, qs: Quantities | None = None) ->
                 hint = {"U002": "add the symbol to quantities.yaml, with its dimension and its home",
                         "U003": "each side of a relation and each term of a sum has one dimension",
                         "U004": "the argument of a function, and an exponent, are pure numbers"}[code]
-                diags.fault(f.rel, fm.line, 1, code, msg, hint)
+                constants.say(diags)(f.rel, fm.line, 1, code, msg, hint)
