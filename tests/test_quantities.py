@@ -1,0 +1,335 @@
+"""Tests of the units check: the dimensions and units of dims.py, quantities.yaml, and the check of the formulas of a
+volume (quantities.py).
+
+    uv run pytest tests/test_quantities.py
+"""
+
+from __future__ import annotations
+
+import functools
+import os
+import tempfile
+from fractions import Fraction
+
+import pytest
+from conftest import make
+
+from phb import dims, quantities
+from phb.book import Book
+from phb.check import check
+
+SETS = "content/Y1-counting/01-small-numbers/01-sets.md"
+Z0 = os.path.join(os.path.dirname(__file__), "..", "testdata", "handbook")
+
+QUANTITIES = """
+- {symbol: t, name: time, dim: T, unit: s, home: Y1}
+- {symbol: x, name: position, dim: L, unit: m, home: Y1}
+- {symbol: v, name: speed, dim: L T^-1, unit: m/s, home: Y1}
+- {symbol: a, name: acceleration, dim: L T^-2, unit: m/s^2, home: Y1}
+- {symbol: g, name: free-fall acceleration, dim: L T^-2, unit: m/s^2, home: Y1}
+- {symbol: m, name: mass, dim: M, unit: kg, home: Y1}
+- {symbol: F, name: force, dim: M L T^-2, unit: N, home: Y1}
+- {symbol: E, name: energy, dim: M L^2 T^-2, unit: J, home: Y1}
+- {symbol: 'E_\\mathrm{k}', name: kinetic energy, dim: M L^2 T^-2, unit: J, home: Y1}
+- {symbol: \\ell, name: length, dim: L, unit: m, home: Y1}
+- {symbol: T, name: period, dim: T, unit: s, home: Y1}
+- {symbol: \\omega, name: angular frequency, dim: T^-1, unit: rad/s, home: Y1}
+- {symbol: \\theta, name: angle, dim: 1, unit: rad, home: Y1}
+- {symbol: \\phi, name: phase, dim: 1, unit: rad, home: Y1}
+- {symbol: \\tau, name: time constant, dim: T, unit: s, home: Y1}
+- {symbol: k, name: spring constant, dim: M T^-2, unit: N/m, home: Y1}
+- {symbol: k, name: wave number, dim: L^-1, unit: m^-1, home: Y1/01-small-numbers}
+- {symbol: \\rho, name: density, dim: M L^-3, unit: kg/m^3, home: Y1}
+- {symbol: p, name: pressure, dim: M L^-1 T^-2, unit: Pa, home: Y1}
+- {symbol: h, name: height, dim: L, unit: m, home: Y1}
+- {symbol: r, name: distance, dim: L, unit: m, home: Y1}
+- {symbol: M, name: mass of a star, dim: M, unit: kg, home: Y1}
+"""
+
+CONSTANTS = """
+c:
+  symbol: c
+  name: speed of light in vacuum
+  value: "299792458"
+  uncertainty: exact
+  unit: m/s
+  source: SI
+  version: "9th edition, 2019"
+G:
+  symbol: G
+  name: Newtonian constant of gravitation
+  value: "6.67430e-11"
+  uncertainty: "0.00015e-11"
+  unit: m^3 kg^-1 s^-2
+  source: CODATA
+  version: "2022"
+hbar:
+  symbol: \\hbar
+  name: reduced Planck constant
+  value: "1.054571817...e-34"
+  uncertainty: exact
+  unit: J s
+  source: SI
+  version: "9th edition, 2019"
+"""
+
+
+@functools.cache
+def qs() -> quantities.Quantities:
+    root = tempfile.mkdtemp()
+    for name, text in (("quantities.yaml", QUANTITIES), ("constants.yaml", CONSTANTS)):
+        with open(os.path.join(root, name), "w", encoding="utf-8") as f:
+            f.write(text)
+    return quantities.load(root)
+
+
+def faults(tex: str, place: str = "Y1/02-other", root: str | None = None) -> list[str]:
+    """The codes of the faults of one formula."""
+    q = qs()
+    if root:
+        q = quantities.load(root)
+    scope = quantities.Scope(q, place, {"Y1"})
+    dims.read(tex, scope)
+    return [c for c, _ in scope.faults]
+
+
+# ------------------------------------------------------------------ dimensions and units
+def test_dimensions():
+    assert str(dims.parse_dim("M L^2 T^-2")) == "L^2 M T^-2"
+    assert dims.parse_dim("1") == dims.ONE
+    assert dims.parse_dim("L^1/2") == dims.L ** Fraction(1, 2)
+    assert dims.parse_dim("Θ") == dims.parse_dim("Theta") == dims.TH
+    for bad in ("", "X", "L^a", "kg"):
+        with pytest.raises(ValueError):
+            dims.parse_dim(bad)
+
+
+@pytest.mark.parametrize("unit,dim,factor", [
+    ("m/s^2", "L T^-2", 1), ("kg m^2 s^-2", "M L^2 T^-2", 1), ("J/(kg K)", "L^2 T^-2 Θ^-1", 1),
+    ("km/h", "L T^-1", 1 / 3.6), ("km h^-1", "L T^-1", 1 / 3.6), ("\\mu s", "T", 1e-6), ("µs", "T", 1e-6),
+    ("kJ", "M L^2 T^-2", 1e3), ("N.m", "M L^2 T^-2", 1), ("N \\cdot m", "M L^2 T^-2", 1), ("eV", "M L^2 T^-2",
+    1.602176634e-19), ("\\Omega", "M L^2 T^-3 I^-2", 1), ("kOhm", "M L^2 T^-3 I^-2", 1e3), ("1", "1", 1),
+    ("", "1", 1), ("m^{1/2}", "L^1/2", 1), ("°", "1", 0.017453292519943295), ("GeV", "M L^2 T^-2",
+    1.602176634e-10), ("mol^-1", "N^-1", 1), ("W/(m^2 K^4)", "M T^-3 Θ^-4", 1), ("au", "L", 149597870700),
+])
+def test_units(unit, dim, factor):
+    u = dims.parse_unit(unit)
+    assert u.dim == dims.parse_dim(dim)
+    assert u.factor == pytest.approx(factor)
+
+
+def test_bad_units():
+    for bad in ("furlong", "m/", "(m", "kmin", "m^x", "m s)"):
+        with pytest.raises(ValueError):
+            dims.parse_unit(bad)
+
+
+def test_numbers():
+    n = dims.parse_number("9.807(3)")
+    assert n.value == 9.807 and n.unc == "3" and n.ulp == pytest.approx(1e-3) and n.sig == 4
+    assert dims.parse_number("6.02e23").value == 6.02e23
+    assert dims.parse_number("6.02\\times 10^{23}").value == 6.02e23
+    assert dims.parse_number("-1.5e-3").value == -1.5e-3
+    assert dims.parse_number("0.0050").sig == 2
+    with pytest.raises(ValueError):
+        dims.parse_number("abc")
+
+
+def test_symbol_keys():
+    assert dims.symbol_key("v_\\mathrm{max}") == ("v_max", "v")
+    assert dims.symbol_key("E_\\mathrm{k}") == ("E_k", "E")
+    assert dims.symbol_key("\\mathbf{F}") == ("F", "F")
+    assert dims.symbol_key("\\varepsilon_0") == ("\\epsilon_0", "\\epsilon")
+    assert dims.symbol_key("m_{1}") == ("m_1", "m")
+    with pytest.raises(ValueError):
+        dims.symbol_key("a b")
+
+
+# ------------------------------------------------------------------ formulas
+@pytest.mark.parametrize("tex", [
+    "F = m a",
+    "E = m c^2",
+    "E_\\mathrm{k} = \\frac{1}{2} m v^2",
+    "E_\\mathrm{k} = \\tfrac12 m v^2",
+    "v = \\frac{dx}{dt}",
+    "a = \\frac{\\mathrm{d}^2 x}{\\mathrm{d}t^2} = \\ddot{x}",
+    "\\mathbf{F} = m \\mathbf{a} = m \\dot{\\mathbf{v}}",
+    "T = 2\\pi \\sqrt{\\frac{\\ell}{g}}",
+    "x(t) = x_0 \\cos(\\omega t + \\phi_0)",
+    "x(t) = x_0 e^{-t/\\tau}",
+    "x = x_0 \\exp\\left(-\\frac{t}{\\tau}\\right)",
+    "\\omega = \\sqrt{k/m}",
+    "x = v_0 t + \\tfrac{1}{2} a t^2",
+    "v^2 = v_0^2 + 2 a (x - x_0)",
+    "\\Delta x = v \\, \\Delta t",
+    "x = \\int_0^t v \\, dt'",
+    "x = \\int_0^t v(t') \\, \\mathrm{d}t'",
+    "p = \\rho g h",
+    "F = \\frac{G M m}{r^2}",
+    "g \\approx \\qty{9.81}{m/s^2}",
+    "v \\ll c",
+    "x \\propto t^2",
+    "E = \\hbar \\omega",
+    "\\ln\\frac{x}{x_0} = -\\frac{t}{\\tau}",
+    "T^2 \\propto r^3",
+    "\\frac{d}{dt}\\left(\\tfrac12 m v^2\\right) = F v",
+    "\\begin{aligned} x &= v t \\\\ &= \\qty{3}{m} \\end{aligned}",
+    "x = v t, \\quad t > 0",
+    "\\frac{\\partial p}{\\partial x} = -\\rho g",
+    "\\sum_{i=1}^{n} m_i = M",
+    "\\left| x \\right| \\le \\ell",
+    "\\displaystyle x = v t",
+    "\\theta = 30^\\circ",
+    "x := v t",
+    "\\phi = \\qty{30}{\\degree}",
+    "v = \\qty{1.5e3}{km/h}",
+    "x = 0",
+])
+def test_good_formulas(tex):
+    assert faults(tex) == []
+
+
+@pytest.mark.parametrize("tex,code", [
+    ("E = m c", "U003"),
+    ("F = m v", "U003"),
+    ("x = v_0 t + a t", "U003"),
+    ("x = \\exp(x)", "U004"),
+    ("x = x_0 e^{x}", "U004"),
+    ("x = \\ell \\sin(t)", "U004"),
+    ("E = \\ln m", "U004"),
+    ("x = t^{v}", "U004"),
+    ("x = z t", "U002"),
+    ("g = \\qty{9.81}{furlongs}", "U005"),
+    ("g = \\qty{9,81 x}{m/s^2}", "U005"),
+    ("g = \\qty{9.81}{m/s}", "U003"),
+    ("E = \\tfrac12 m v", "U003"),
+    ("T = 2\\pi\\sqrt{\\ell g}", "U003"),
+    ("\\displaystyle x = v", "U003"),
+    ("x := v", "U003"),
+    ("\\theta = x^\\circ", "U004"),
+])
+def test_wrong_formulas(tex, code):
+    assert code in faults(tex)
+
+
+def test_a_symbol_takes_the_entry_of_its_chapter():
+    # k is a spring constant in Y1, and a wave number in its first chapter
+    assert faults("\\omega = \\sqrt{k/m}", "Y1/02-other") == []
+    assert faults("\\omega = \\sqrt{k/m}", "Y1/01-small-numbers/01-sets") == ["U003"]
+    assert faults("\\omega t = k x", "Y1/01-small-numbers/01-sets") == []
+
+
+def test_unknown_forms_are_left_out():
+    assert faults("\\begin{cases} x & t > 0 \\\\ 0 & t \\le 0 \\end{cases}") == []
+    assert faults("x \\in \\mathbb{R}") == []
+    assert faults("\\{ x : x > 0 \\}") == []
+
+
+def test_formulas_of_a_body():
+    body = ("Text $x = v t$ and $x$.\n\n::: law law:n2 (Second law)\nThen $F = m a$ and $m$.\n\n$$\nF = m v\n"
+            "$$\n:::\n\n```text\n$$ E = m $$ {#eq:no}\n```\n\n$$ E = m c^2 $$ {#eq:e}\n")
+    got = [(f.line, f.tex.strip(), quantities.checked(f)) for f in quantities.formulas(body, 1)]
+    assert got == [(1, "x = v t", False), (1, "x", False), (4, "F = m a", True), (4, "m", False),
+                   (6, "F = m v", True), (15, "E = m c^2", True)]
+
+
+# ------------------------------------------------------------------ the check of a handbook
+def page(body: str) -> str:
+    return f"---\ntitle: Sets\n---\n\n{body}\n"
+
+
+def codes(root: str) -> list[tuple[str, str, int]]:
+    return [(d.code, d.path, d.line) for d in check(Book(root)) if d.code.startswith("U")]
+
+
+def test_a_wrong_equation_fails_the_check(tmp_path):
+    body = ("A **set** is a collection of things, and @thm:three counts one [@euclid300, Book VII].\n\n"
+            "::: definition def:set (Set)\nA set is a collection of distinct objects.\n:::\n\n"
+            "::: theorem thm:three (Three dots)\nThe row has three dots, as @eq:sum shows.\n:::\n\n"
+            "$$\nE = m c\n$$ {#eq:sum}\n\n$$\nx = \\exp(x)\n$$ {#eq:exp}\n\n$$ E = m c^2 $$ {#eq:right}\n\n"
+            "::: proof\nCount them one by one.\n:::\n\n::: check chk:count\nHow many dots are there?\n:::\n")
+    root = make(str(tmp_path), {"quantities.yaml": QUANTITIES, "constants.yaml": CONSTANTS, SETS: page(body)})
+    assert codes(root) == [("U003", SETS, 15), ("U003", SETS, 19), ("U004", SETS, 19)]
+    d = [x for x in check(Book(root)) if x.code == "U003"][0]
+    assert "`E` is L^2 M T^-2" in d.msg and "`m c` is L M T^-1" in d.msg
+    # a volume in natural units has no units check
+    vol = os.path.join(root, "content", "Y1-counting", "volume.yaml")
+    with open(vol, "a", encoding="utf-8") as f:
+        f.write("units: natural\n")
+    assert codes(root) == []
+
+
+def test_no_quantities_yaml_no_check(tmp_path):
+    body = "$$\nE = m c\n$$ {#eq:sum}\n"
+    root = make(str(tmp_path), {SETS: page(body)})
+    assert quantities.load(root) is None
+    assert not [x for x in check(Book(root)) if x.code.startswith("U")]
+
+
+def test_the_faults_of_quantities_yaml(tmp_path):
+    bad = """
+- {symbol: v, name: speed, dim: L T^-1, unit: m/s, home: Y1}
+- {symbol: v, name: speed again, dim: L T^-1, unit: m/s, home: Y1}
+- {symbol: x, name: position, dim: L, unit: s, home: Y1}
+- {symbol: y, name: position, dim: Q, unit: m, home: Y1}
+- {symbol: z, name: position, dim: L, unit: m, home: mechanics}
+- {symbol: w, name: width, dim: L, unit: m}
+- {symbol: a b, name: two, dim: L, unit: m, home: Y1}
+- {symbol: u, name: speed, dim: L T^-1, unit: m/s, home: Y1, note: extra}
+- just a string
+"""
+    root = make(str(tmp_path), {"quantities.yaml": bad})
+    d = Book(root).diags
+    q = quantities.load(root, d)
+    got = [(x.code, x.line) for x in d]
+    assert got == [("U001", n) for n in (2, 3, 4, 5, 6, 7, 8, 9)]
+    assert sorted(q.by_key) == ["u", "v", "x"]
+    root = make(str(tmp_path), {"quantities.yaml": "a: 1\n"})
+    d = Book(root).diags
+    quantities.load(root, d)
+    assert [x.code for x in d] == ["U001"]
+
+
+def test_the_constants_give_their_dimensions(tmp_path):
+    root = make(str(tmp_path), {"quantities.yaml": QUANTITIES, "constants.yaml": CONSTANTS})
+    assert faults("E = m c^2", root=root) == []
+    assert faults("E = m c", root=root) == ["U003"]
+    assert faults("F = \\frac{G M m}{r^2}", root=root) == []
+    assert faults("F = \\frac{G M m}{r}", root=root) == ["U003"]
+    assert faults("E = \\const{hbar} \\omega", root=root) == []
+    assert faults("E = \\const{hbar}", root=root) == ["U003"]
+
+
+def test_z0_passes_the_units_check():
+    book = Book(Z0)
+    q = quantities.load(Z0, book.diags)
+    assert q is not None and not list(book.diags)
+    v = book.volume("Z0")
+    read = 0
+    for f in v.files:
+        scope = quantities.Scope(q, quantities.place_of(v, f.rel), {"Z0"})
+        for fm in quantities.formulas(f.body, f.line0):
+            if quantities.checked(fm):
+                read += len(dims.read(book.notation.expand(f"$${fm.tex}$$")[2:-2], scope))
+                assert scope.faults == [], (f.rel, fm.tex)
+    assert read >= 2
+    assert not [x for x in check(book) if x.code.startswith("U")]
+
+
+@pytest.mark.parametrize("tex, codes", [
+    ("\\Delta t = 1.89\\ \\mathrm{s} - 0.146\\ \\mathrm{s}", []),
+    ("t = 2\\ \\mathrm{s}", []),
+    ("a = 5.0\\ \\text{m/s}^2", []),
+    ("v = 12~\\mathrm{m/s}", []),
+    ("F = 1200\\ \\text{kg} \\times 5.0\\ \\text{m/s}^2", []),
+    ("x = 3\\ \\mathrm{s}", ["U003"]),
+    ("x = 3\\ \\mathrm{m} \\text{ and } t = 4\\ \\mathrm{s}", []),
+    ("x = 3 \\text{ at } t = 4\\ \\mathrm{s}", ["U003"]),
+    ("v = 12.3 \\pm 0.4\\ \\mathrm{m/s}", []),
+    ("t = \\sqrt{0.02^2 + 0.02^2}\\ \\mathrm{s} = 0.028\\ \\mathrm{s}", []),
+    ("x = \\frac{30^2}{2 \\times 9.81}\\,\\mathrm{m}", []),
+    ("x = v \\cos\\theta\\; t - \\tfrac12 g t^2", []),
+    ("x = v \\cos\\theta t", ["U004", "U003"]),
+])
+def test_a_number_with_its_unit_in_roman(tex, codes):
+    assert faults(tex) == codes
