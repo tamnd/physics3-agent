@@ -53,6 +53,16 @@ def test_blocks_get_numbers_and_heads(handbook):
     assert '## Exercises {#exercises-1 .unnumbered}' in md
 
 
+def test_a_comment_does_not_split_a_paragraph(handbook):
+    body = ("The speed is\n<!-- phb:allow U003 the units of the coefficients are in the text -->\n$$ v = 3 t^2 $$\n"
+            "at the time t.\n\n<!-- phb:allow W003 a comment between two paragraphs -->\n\nThe next paragraph.")
+    md = md_of(handbook({SETS: page("Sets", body)}))
+    assert "phb:allow" not in md
+    assert "The speed is\n$$" in md and "v = 3 t^2" in md
+    after = md[md.index("v = 3 t^2"):]
+    assert "$$\nat the time t." in after and "The next paragraph." in after
+
+
 def test_exercise_levels_print_as_stars(handbook):
     md = md_of(handbook())
     assert "[Problem 1.1 ★.]" in md
