@@ -126,9 +126,16 @@ def test_a_condition_and_an_equation_for_an_unknown_are_left():
     assert run(md % "0.8816") == []
     # with a \qty the relation is a result to check
     assert run(md % "\\qty{0.8816}{}") == [(2, "N001")]
-    # a condition that phb can compute is checked
+    # a condition is left also when phb can compute it: its symbols are the unknowns, not their values so far
     md = "::: example ex:net (Two forces)\nWith $F = \\qty{3}{N}$, $F - F = %s$.\n:::\n"
     assert run(md % "0") == []
+    assert run(md % "1") == []
+    # M1/06-work-and-energy/05-energy-diagrams: s = x/b was +1 before, and the turning points solve s^3 - 3s = 0
+    md = ("::: example ex:cubic (A cubic potential)\nWith $b = \\qty{1.0}{m}$ and $x = \\qty{1.0}{m}$, "
+          "$s = x/b$. For $E = 0$ the turning points solve $s^3 - 3s = 0$: $x = 0$ and "
+          "$x = \\sqrt3\\,b = \\qty{%s}{m}$.\n:::\n")
+    assert run(md % "1.7") == []
+    assert run(md % "1.9") == [(2, "N002")]
 
 
 def test_a_number_with_groups_of_digits():
