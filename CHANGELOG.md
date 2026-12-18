@@ -4,6 +4,8 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-19
+
 ### Added
 
 - The test volume Z0 has each physics block kind: a law with its evidence, a model, a derivation, an estimate, an experiment with its source, a home lab with a safety block, an activity with an adult, a simulation with its Go program and test in `sims/Z0/fall/`, and two misconceptions, in English and Vietnamese. A test runs `go test` on the programs of `sims/`.
@@ -32,9 +34,6 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 - I001 does not compare `alt=` on a block: the alt text of a figure is reader text, as the title is, and a translation may change it or leave it out.
 - The PDF and the EPUB of every volume have the rust red A1381B of the site as their accent (headings, rules, the boxes of the statements and the links), in place of the hue of the shelf (`util.book_accent()`). The shelf still gives the cloth of the cover.
 - S002, a chapter with no notes, summary or problems yet, does not stop a patch release (`vX.Y.Z` with Z above 0), which ships the draft of a volume in progress. The notes list the chapter. A minor release still needs each chapter whole.
-
-### Changed
-
 - The web reader gives a page and a card to a volume with a plan of chapters in `volume.yaml` before its first chapter: its cover, what it teaches and its state. It has no Start button and no contents, and its front matter waits for the first chapter.
 
 ### Fixed
