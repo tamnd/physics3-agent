@@ -60,7 +60,7 @@ def make(root, physh=None, edit=None) -> str:
 def proto(plan: str, *args: str, script: str = "catalogue.py") -> tuple[str, int]:
     r = subprocess.run([sys.executable, os.path.join(plan, "tools", script), *args], capture_output=True,
                        text=True, timeout=120)
-    return r.stdout, r.returncode
+    return r.stdout.replace("(set MATH3_ROADMAP)", "(set PHB_ROADMAP)"), r.returncode       # the variable of phb
 
 
 def proto_check(plan: str) -> tuple[str, int]:
@@ -77,7 +77,9 @@ def phb(capsys, *args: str) -> tuple[str, int]:
 
 @pytest.fixture(autouse=True)
 def _no_math3(monkeypatch, tmp_path_factory):
-    monkeypatch.setenv("MATH3_ROADMAP", str(tmp_path_factory.mktemp("m3") / "none.yaml"))
+    none = str(tmp_path_factory.mktemp("m3") / "none.yaml")
+    monkeypatch.setenv("PHB_ROADMAP", none)
+    monkeypatch.setenv("MATH3_ROADMAP", none)          # the variable of the prototype
 
 
 def test_the_same_output_as_the_three_scripts(tmp_path, capsys):
@@ -151,6 +153,7 @@ def test_the_math3_codes(tmp_path, capsys, monkeypatch):
     m3 = tmp_path / "math3.yaml"
     m3.write_text("volumes:\n  - code: S6\n    level: elementary\n  - code: N1\n    level: graduate\n",
                   encoding="utf-8")
+    monkeypatch.setenv("PHB_ROADMAP", str(m3))
     monkeypatch.setenv("MATH3_ROADMAP", str(m3))
     plan = make(tmp_path)
     want = proto(plan, "check")
@@ -158,6 +161,10 @@ def test_the_math3_codes(tmp_path, capsys, monkeypatch):
     assert "M1: math3:N1 higher level" in lines and "S8: math3:S9 not in Math 3.0" in lines
     assert "S6: math3:S6 not in Math 3.0" not in lines and "math3 codes not checked" not in want[0]
     assert phb(capsys, "print", "check", "--plan", plan) == want
+    monkeypatch.delenv("PHB_ROADMAP")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))       # phb reads PHB_ROADMAP, not MATH3_ROADMAP
+    out, _ = phb(capsys, "print", "check", "--plan", plan)
+    assert "math3 codes not checked: no roadmap.yaml of math3-handbook (set PHB_ROADMAP)" in out
 
 
 def test_the_faults_of_the_coverage(tmp_path, capsys):
