@@ -169,11 +169,14 @@ def cart_graph(c):
 def conics(a, b):
     """Orbits r = p / (1 + e cos nu) for four eccentricities, and the paths of a ball thrown at three angles."""
     a.circle((0, 0), 0.07, color="accent", fill="accent!40")
-    for e, dash in ((0.0, "solid"), (0.5, "solid"), (1.0, "dashed"), (1.6, "dotted")):
+    # Each label goes where its curve is alone: the periapsis of the circle, the apoapsis of the ellipse and the far
+    # ends of the open orbits. All four meet at (0, 1) and (0, -1), where r = p.
+    for e, dash, at, pos in ((0.0, "solid", 180, "right"), (0.5, "solid", 0, "left"), (1.0, "dashed", -1, "above"),
+                             (1.6, "dotted", 0, "below")):
         pts = ph.conic(1.0, e, rmax=2.6)
         col = "accent" if e == 0.5 else "ink"
         a.path(pts, color=col, width=1.0, dash=dash)
-        a.label(pts[len(pts) // 3], f"e = {e:g}", color=col)
+        a.label(pts[at], f"e = {e:g}", pos=pos, color=col)
     a.caption = "conics"
     ph.ground(b, -0.4, 10.8)
     for deg in (30, 45, 60):

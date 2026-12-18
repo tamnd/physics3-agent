@@ -354,6 +354,52 @@ def incline_forces(c):
     ph.force(c, blk.side("bottom") + 0.2 * s.u, g * math.sin(th) * s.u, "f")
 ```
 
+### gallery-cart-graph
+
+A push on a cart, a graph of its speed in a frame beside it, and energy bars, all on one canvas.
+
+![gallery-cart-graph](gallery-cart-graph.png)
+
+```python
+@figure("gallery-cart-graph", size=(FULL, 2.0))
+def cart_graph(c):
+    ph.ground(c, -0.5, 2.4)
+    hand = ph.person(c, (0, 0), h=1.4, arm=-40, lean=0.1)
+    cart = ph.cart(c, (hand[0] + 0.6, 0), w=1.2, h=0.7, r=0.12, label="m")
+    ph.force(c, cart.corner("top left") + (0, 0.2), (0.8, 0), "F", kind="push")
+    ph.cm_mark(c, cart.center + (0.35, -0.12), r=0.08)
+    f = ph.Frame(c, (0, 4), (0, 2), box=(3.2, 0.1, 5.8, 1.6))
+    f.axes("t", "v", "s", "m/s", xticks=range(5), yticks=(0, 1, 2))
+    f.curve(lambda t: 0.45 * t, 0, 4, label="v = a t", at=0.9)
+    f.errorbars([0.5, 1.5, 2.5, 3.5], [0.25, 0.66, 1.15, 1.55], yerr=0.1)
+    ph.energy_bars(c, (7.0, 0.1), [0.5, 1.0], labels=["K", "U"], colors=["accent", "muted"], total=1.5,
+                   total_label="E")
+```
+
+### gallery-conics
+
+Orbits r = p / (1 + e cos nu) for four eccentricities, and the paths of a ball thrown at three angles.
+
+![gallery-conics](gallery-conics.png)
+
+```python
+@figure("gallery-conics", size=(FULL, 2.0), panels=2, ratios=(1, 1.3))
+def conics(a, b):
+    a.circle((0, 0), 0.07, color="accent", fill="accent!40")
+    for e, dash in ((0.0, "solid"), (0.5, "solid"), (1.0, "dashed"), (1.6, "dotted")):
+        pts = ph.conic(1.0, e, rmax=2.6)
+        col = "accent" if e == 0.5 else "ink"
+        a.path(pts, color=col, width=1.0, dash=dash)
+        a.label(pts[len(pts) // 3], f"e = {e:g}", color=col)
+    a.caption = "conics"
+    ph.ground(b, -0.4, 10.8)
+    for deg in (30, 45, 60):
+        path = ph.projectile(10.0, deg)
+        b.path(path, color="accent" if deg == 45 else "ink", width=1.0)
+        b.label(path[len(path) // 2], f"{deg}^\\circ", pos="above")
+    b.caption = "projectiles"
+```
+
 ## school.py
 
 Gallery: the school kit. Every drawing comes from numbers, so a change of a number changes the picture.
