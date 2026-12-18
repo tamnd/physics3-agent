@@ -105,10 +105,9 @@ def pandoc_part(md: str) -> tuple[str, str]:
     Markdown, the command, the filter, the theme of the code and the version of pandoc."""
     from .reader import pandoc_version
     lua = asset("filters", "phb.lua")
-    theme = codestyle.theme()
-    cmd = [*PANDOC_LATEX, "--lua-filter", lua, "--syntax-highlighting=" + theme]
+    cmd = [*PANDOC_LATEX, "--lua-filter", lua, "--syntax-highlighting=" + codestyle.theme()]
     h = hashlib.sha256(pandoc_version().encode() + b"\0" + "\0".join(PANDOC_LATEX).encode() + b"\0")
-    for f in (lua, theme):
+    for f in (lua, codestyle.theme()):
         h.update(open(f, "rb").read() + b"\0")
     h.update(md.encode())
     key = h.hexdigest()

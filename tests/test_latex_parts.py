@@ -84,7 +84,7 @@ def test_the_latex_of_the_parts_is_the_latex_of_the_volume(monkeypatch):
     runs: list[str] = []
 
     def count(cmd, **k):
-        if "pandoc" in cmd:
+        if "pandoc" in cmd and "input" in k:          # not pandoc --version
             runs.append(k.get("input", "").split("\n", 1)[0])
         return RUN(cmd, **k)
 
