@@ -199,7 +199,7 @@ def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", 
     others = []
     for x in langs:
         tb = Book(root, x.tag)
-        codes = {v.code for v in tb.volumes if v.chapters and (want is None or v.code in want)
+        codes = {v.code for v in tb.volumes if (v.chapters or v.planned) and (want is None or v.code in want)
                  and v.translation.get("total", 0) > v.translation.get("missing", 0)}
         if codes:
             others.append((x, tb, codes))

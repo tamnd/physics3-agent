@@ -8,6 +8,14 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 - The test volume Z0 has each physics block kind: a law with its evidence, a model, a derivation, an estimate, an experiment with its source, a home lab with a safety block, an activity with an adult, a simulation with its Go program and test in `sims/Z0/fall/`, and two misconceptions, in English and Vietnamese. A test runs `go test` on the programs of `sims/`.
 
+### Changed
+
+- The web reader gives a page and a card to a volume with a plan of chapters in `volume.yaml` before its first chapter: its cover, what it teaches and its state. It has no Start button and no contents, and its front matter waits for the first chapter.
+
+### Fixed
+
+- A picture in a page of the reader has no `style` attribute and no `<style>` element, which the Content-Security-Policy of the site blocks and `check_site.py` refuses: each declaration of a matplotlib picture becomes a presentation attribute, and a `<style>` with only a rule for `*` goes to the `<svg>` element.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added
