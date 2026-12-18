@@ -10,8 +10,9 @@ data (with ast, so it runs no code of the handbook) and does what the Python pro
 
 The output is the output of the prototype, line for line, so that the two can be compared on the same files. A
 generated block of a plan file is the text between `<!-- gen:CMD -->` and `<!-- /gen -->`. The Math 3.0 codes are
-checked against the roadmap.yaml of math3-handbook that $MATH3_ROADMAP names (default
-~/github/tamnd/math3-handbook/roadmap.yaml); without that file the check says so and goes on.
+checked against the roadmap.yaml of math3-handbook that $PHB_ROADMAP names (default
+~/github/tamnd/math3-handbook/roadmap.yaml); without that file the check says so and goes on. The prototype reads
+$MATH3_ROADMAP, so that line of its output names MATH3_ROADMAP where phb names PHB_ROADMAP.
 
 Two cases differ from the prototype on purpose: on a cycle or an unknown prerequisite, the reading order stops
 where the prototype runs for ever, and a generator that fails makes its file stale where regen.py stops with a
@@ -195,7 +196,7 @@ class Plan:
         out(Counter(v["level"] for v in vols))
         out(Counter(v["code"][0] for v in vols))
         if math3_levels() is None:
-            out("math3 codes not checked: no roadmap.yaml of math3-handbook (set MATH3_ROADMAP)")
+            out("math3 codes not checked: no roadmap.yaml of math3-handbook (set PHB_ROADMAP)")
         return 1 if errs else 0
 
     def _yaml(self, out, errs, clo):
@@ -415,8 +416,8 @@ class Plan:
 
 
 def math3_levels() -> dict[str, str] | None:
-    """The levels of the Math 3.0 volumes from the roadmap.yaml of math3-handbook that $MATH3_ROADMAP names."""
-    p = os.environ.get("MATH3_ROADMAP", os.path.expanduser("~/github/tamnd/math3-handbook/roadmap.yaml"))
+    """The levels of the Math 3.0 volumes from the roadmap.yaml of math3-handbook that $PHB_ROADMAP names."""
+    p = os.environ.get("PHB_ROADMAP", os.path.expanduser("~/github/tamnd/math3-handbook/roadmap.yaml"))
     if not os.path.exists(p):
         return None
     out = {}
