@@ -12,11 +12,12 @@ answer. The second pass writes the Markdown and reports the faults.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
 
-from . import concepts, content, index, notation, solutions
+from . import concepts, constants, content, index, notation, solutions
 from .content import Chapter, File, Volume
 from .diag import Diags
 from .md import Converter, State
@@ -123,7 +124,20 @@ class Book:
         if not conv.collect:
             out += [a for a in (self._solutions(v, conv), self._notation(v, conv), self._index(conv)) if a]
         md = "\n\n".join(x.strip("\n") + "\n" for x in out if x.strip())
-        return md if conv.collect else self.notation.expand(md)   # the macros of the registry, for LaTeX and MathML
+        if conv.collect:
+            return md
+        return self.units(self.notation.expand(md), v)   # the macros of the registry, \const and \qty as LaTeX
+
+    @functools.cached_property
+    def const_table(self) -> dict[str, constants.Constant]:
+        """The constants of constants.yaml, by the key of \\const{}."""
+        got = constants.load(self.root)
+        return got[0] if got else {}
+
+    def units(self, md: str, v: Volume) -> str:
+        """Each \\const{} and \\qty{}{} of the Markdown of `v` as LaTeX, with the digits of its level and the decimal
+        mark of its language (constants.py)."""
+        return constants.expand(md, self.const_table, v.level, v.lang)
 
     def _chapter(self, v: Volume, ch: Chapter, conv: Converter) -> str:
         n = str(ch.num)

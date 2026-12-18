@@ -14,7 +14,8 @@ The codes:
 
 - U001: an entry of quantities.yaml that is not right: a field is missing, the dimension or the unit does not parse,
   the unit has another dimension, the home is not a volume or a chapter folder, or the entry is there twice;
-- U002 to U005: the faults of dims.py, at the line of the formula.
+- U002 to U004: the faults of dims.py, at the line of the formula. constants.py gives U005 for each `\\qty` of the
+  text.
 """
 
 from __future__ import annotations
@@ -290,8 +291,9 @@ def check_volume(book, v: Volume, diags: Diags, qs: Quantities | None = None) ->
             scope.faults = []
             dims.read(tex, scope)
             for code, msg in scope.faults:
+                if code == "U005":
+                    continue        # constants.py gives it, for each \\qty of the text
                 hint = {"U002": "add the symbol to quantities.yaml, with its dimension and its home",
                         "U003": "each side of a relation and each term of a sum has one dimension",
-                        "U004": "the argument of a function, and an exponent, are pure numbers",
-                        "U005": "write \\qty{value}{unit} with a number and an SI unit, as \\qty{9.81}{m/s^2}"}[code]
+                        "U004": "the argument of a function, and an exponent, are pure numbers"}[code]
                 diags.fault(f.rel, fm.line, 1, code, msg, hint)

@@ -666,7 +666,7 @@ def volume_md(book, v: Volume) -> tuple[str, list[Part]]:
     """The Markdown that pandoc turns into the pages of a volume, with a marker for each page, and the parts."""
     md, _, conv = book.markdown(v)
     md, parts = mark(md, plan(v))
-    return md + "\n\n" + blocks_md(conv, book.notation.expand), parts
+    return md + "\n\n" + blocks_md(conv, lambda s: book.units(book.notation.expand(s), v)), parts
 
 
 def convert_all(book, volumes: list[Volume]) -> dict[str, tuple[str, list[Part]]]:
