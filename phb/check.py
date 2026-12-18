@@ -23,7 +23,8 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
    the checks of the physics blocks of blocks.py (K001 to K005): the evidence of a law, the source of an experiment,
    the program of a simulation, the link of a misconception, and the date and the sources of a state; and
    the units check of quantities.py (U001 for quantities.yaml, U002 to U004 for the formulas), and the checks of
-   constants.py (U005 for \\qty, U006 for constants.yaml, U007 for \\const, U008 for a constant typed by hand).
+   constants.py (U005 for \\qty, U006 for constants.yaml, U007 for \\const, U008 for a constant typed by hand),
+   and the check of the examples and estimates of examples.py (N001 to N003).
 5. A dry run of the web reader of reader.py on the same volumes, in English and in each language of the site, as
    the deploy runs it (P001: a figure that the reader cannot use, or an error of the reader). It needs pandoc, and it
    runs again only for a volume that changed after its last dry run that passed.
@@ -57,7 +58,7 @@ import re
 import sys
 from dataclasses import dataclass
 
-from . import blocks, budget, constants, languages, lean, notation, prose, quantities, style
+from . import blocks, budget, constants, examples, languages, lean, notation, prose, quantities, style
 from .book import Book
 from .content import _line_of
 from .diag import FAULT, WARNING, Diag, Diags
@@ -448,6 +449,7 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
         blocks.check_volume(book, v, conv, book.diags)
         quantities.check_volume(book, v, book.diags, qs)
         constants.check_volume(book, v, book.diags, consts)
+        examples.check_volume(book, v, book.diags, qs)
     # the tables of symbols of every volume, also with `codes`: a new form in notation/registry.yaml can take the
     # symbols of a table in another volume (C007, C008), and the check of all the tables takes less than a second
     for v in book.volumes:

@@ -1,0 +1,274 @@
+"""The check of the computed examples and the estimates (docs/content-format.md of the handbook, section 5, and
+docs/plan/44-numbers-and-data.md).
+
+An `example` or an `estimate` block gives its inputs and its formula in its mathematics, and phb computes the result:
+
+    ::: example ex:drop (A stone falls from a bridge)
+    A stone falls from rest through $h = \\qty{20}{m}$, with $g = \\qty{9.81}{m/s^2}$. It hits the water at
+    $$v = \\sqrt{2 g h} = \\qty{19.8}{m/s}.$$
+    :::
+
+- An input is a relation whose left side is one symbol and whose right side is a `\\qty{value}{unit}`, a
+  `\\const{key}` or a number: $h = \\qty{20}{m}$, or $\\Delta t = \\qty{2.5}{s}$ for a change. The value holds to
+  the end of the block, or to the next input of the same symbol. A result before the first input of a symbol uses
+  that input, so the text can give the formula first and its inputs after it.
+- A result is a relation with a formula and a printed value, `\\qty{value}{unit}` or a number, as its last sides:
+  $v = \\sqrt{2 g h} = \\qty{19.8}{m/s}$. phb computes the first formula of the relation that it can compute, from
+  the inputs of the block, the results before it and the constants of constants.yaml (a symbol of constants.yaml that
+  is not a symbol of quantities.yaml, as $G$). When the left side is one symbol, it keeps the computed value, in full
+  precision, for the next results.
+- In an example, each printed value after `=`, `\\approx` or `\\simeq` is the computed one at the printed precision:
+  they differ by at most half of the last printed digit. An integer that ends in zeros, as 300, has its zeros as
+  places (300 is 3 hundreds); write 3.00e2 to give three digits. A value after `\\sim` is within a factor of 3.
+- In an estimate, each printed value is within a factor of 3 of the computed one.
+
+The units of the values are the business of the units check (U003): a value whose unit has another dimension than
+the formula is not compared. A handbook without quantities.yaml, and a volume with `units: natural`, have neither
+check.
+
+The codes:
+
+- N001: a printed result that phb cannot compute: a symbol of the formula has no value in the block, or the reader
+  does not know the form of the formula. A relation with the value 0, as $F_N - mg = 0$, is a condition, and a
+  relation whose left side is not one symbol and that has no `\\qty`, as $\\tan\\theta = 2.941$, is an equation
+  for an unknown: phb checks them when it can compute them, and else leaves them;
+- N002: a printed result of an example that is not the computed one at the printed precision;
+- N003: a printed result of an estimate that is not within a factor of 3 of the computed one.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from . import dims, quantities
+from .concepts import closure
+from .content import Volume
+from .diag import Diags
+
+KINDS = ("example", "estimate")
+FACTOR = 3.0
+_EXACT = {"=", "≈", "≃"}            # the relations that print the result at its precision
+_ROUGH = {"~"}                      # of the order of: within a factor of 3
+_QTY = re.compile(r"^\\qty\s*\{([^{}]*)\}\s*\{(.*)\}$", re.S)
+_HINTS = {"N001": "give each input in the block as $x = \\qty{value}{unit}$, or write the formula in a form that phb "
+                  "reads",
+          "N002": "compute the result again from the inputs of the block, and round it only at the end",
+          "N003": "an estimate is within a factor of 3 of the value that its inputs give"}
+
+
+@dataclass
+class Printed:
+    """A printed value: the number as written, its unit, and the value in SI units."""
+    text: str
+    number: dims.Number
+    unit: dims.Unit
+
+    @property
+    def si(self) -> float:
+        return self.number.value * self.unit.factor + self.unit.offset
+
+    def tolerance(self) -> float:
+        """Half of the last printed digit, in the printed unit; the zeros at the end of an integer are places."""
+        n = self.number
+        ulp = n.ulp
+        if "." not in n.digits:
+            d = n.digits.lstrip("0")
+            if d:
+                ulp *= 10.0 ** (len(d) - len(d.rstrip("0")))
+        if n.unc:
+            return max(ulp / 2, int(n.unc) * n.ulp)
+        return ulp / 2
+
+
+def printed(tex: str) -> Printed | None:
+    """The printed value of a side: `\\qty{19.8}{m/s}` or a number as 6.0\\times 10^{23}. None for anything else."""
+    tex = tex.strip()
+    m = _QTY.match(tex)
+    value, unit = (m.group(1), m.group(2)) if m else (tex, "")
+    try:
+        return Printed(tex, dims.parse_number(value), dims.parse_unit(unit))
+    except ValueError:
+        return None
+
+
+class Values(quantities.Scope):
+    """The symbols of a block with their values: the inputs and the results so far, then the constants."""
+
+    def __init__(self, qs: quantities.Quantities, place: str, volumes: set[str]):
+        super().__init__(qs, place, volumes)
+        self.values = True
+        self.known: dict[str, dims.Q] = {}
+        self.results: set[str] = set()     # the symbols whose value is a computed result
+        self.missing: list[str] = []
+        self.later: dict[str, dims.Q] = {}  # the inputs that the block gives after their first use
+
+    def symbol(self, key: str, base: str, text: str) -> dims.Q | None:
+        if key in self.known:
+            return self.known[key]
+        q = super().symbol(key, base, text)
+        if (q is None or q.val is None) and key in self.later:
+            return self.later[key]
+        if (q is None or q.val is None) and key not in self.missing:
+            self.missing.append(key)
+        return q
+
+    def change(self, key: str, base: str) -> float | None:
+        """The value of a change as \\Delta t, when the block gives it: $\\Delta t = \\qty{2.5}{s}$."""
+        if base in self.missing:
+            self.missing.remove(base)       # the change needs a value, not the symbol: the reader read t first
+        for got in (self.known, self.later):
+            if key in got:
+                return got[key].val
+        if key not in self.missing:
+            self.missing.append(key)
+        return None
+
+
+_CHANGE = re.compile(r"^\s*\\(Delta|delta)(?![a-zA-Z])\s*(.+)$", re.S)
+
+
+def _key(tex: str) -> str | None:
+    """The key of a left side that is one symbol, or a change of one symbol as \\Delta t (key `\\Delta t`)."""
+    m = _CHANGE.match(tex)
+    try:
+        if m:
+            return f"\\{m.group(1)} {dims.symbol_key(m.group(2))[0]}"
+        return dims.symbol_key(tex)[0]
+    except ValueError:
+        return None
+
+
+def _later(fs: list[quantities.Formula], scope: Values, expand) -> dict[str, dims.Q]:
+    """The inputs of a block, as $g = \\qty{9.81}{m/s^2}$, by key: the first value that the block gives to each
+    symbol. A symbol that is also the left side of a result of the block is not an input."""
+    inputs: dict[str, dims.Q] = {}
+    results: set[str] = set()
+    for fm in fs:
+        for s in dims.statements(expand(f"$${fm.tex}$$")[2:-2]) or []:
+            scope.faults, scope.missing = [], []
+            for r in dims.read(s, scope) or []:
+                key = _key(r.side_tex[0]) if r.side_tex else None
+                if key is None or len(r.sides) < 2:
+                    continue
+                given = printed(r.side_tex[1]) is not None or r.side_tex[1].lstrip().startswith("\\const")
+                if len(r.sides) == 2 and given and r.rels[0] in _EXACT | _ROUGH:
+                    inputs.setdefault(key, r.sides[1])
+                else:
+                    results.add(key)
+    scope.faults, scope.missing = [], []
+    return {k: q for k, q in inputs.items() if k not in results and q.val is not None}
+
+
+def _show(x: float, p: Printed) -> str:
+    sig = max(p.number.sig + 2, 3)
+    u = f" {p.unit.tex}" if p.unit.tex else ""
+    return f"{x:.{sig}g}{u}"
+
+
+def check_block(fs: list[quantities.Formula], estimate: bool, scope: Values, expand) -> list[tuple[int, str, str]]:
+    """The faults (line, code, message) of the formulas of one block, in the order of the text."""
+    out: list[tuple[int, str, str]] = []
+    scope.later = _later(fs, scope, expand)
+    for fm in fs:
+        tex = expand(f"$${fm.tex}$$")[2:-2]
+        parts = dims.statements(tex)
+        for s in parts or []:
+            scope.faults = []
+            scope.missing = []
+            res = dims.read(s, scope)
+            if not res:
+                if r"\qty" in s and re.search(r"=|\\approx|\\simeq|\\sim(?![a-z])", s):
+                    out.append((fm.line, "N001", f"phb cannot read the result `{' '.join(s.split())}`"))
+                continue
+            for r in res:
+                out.extend((fm.line, c, m) for c, m in _result(r, estimate, scope))
+    return out
+
+
+def _equation(key: str | None, p: Printed, sides: list[str]) -> bool:
+    """A relation that phb cannot compute and that is not a result to check: a condition as $F_N - mg = 0$, or an
+    equation for an unknown with bare numbers, as $\\tan\\theta = 2.941$."""
+    if p.number.value == 0:
+        return True
+    return key is None and not any(t.lstrip().startswith("\\qty") for t in sides)
+
+
+def _result(r: dims.Result, estimate: bool, scope: Values) -> list[tuple[str, str]]:
+    if len(r.sides) < 2:
+        return []
+    key = _key(r.side_tex[0])
+    first = 1 if key is not None else 0
+    shown = [printed(t) for t in r.side_tex]
+    ref: dims.Q | None = None
+    if key is not None and key in scope.results and all(p is not None for p in shown[1:]):
+        ref = scope.known[key]          # v \approx \qty{20}{m/s} after the result v = ...: the result again
+    missing = [k for k in scope.missing if k != key]
+    faults: list[tuple[str, str]] = []
+    for i in range(first, len(r.sides)):
+        q = r.sides[i]
+        if shown[i] is None:
+            if ref is None and q.val is not None:
+                ref = q
+            continue
+        if ref is None:
+            if i > first and not _equation(key, shown[i], r.side_tex):
+                miss = ", ".join(missing)
+                why = f"{miss} {'has' if len(missing) == 1 else 'have'} no value in the block" if miss else \
+                    "phb cannot compute its formula"
+                faults.append(("N001", f"the result {shown[i].text} cannot be computed: {why}"))
+                break
+            continue                    # an input: x = \qty{2}{m}
+        p = shown[i]
+        if ref.dims is not None and p.unit.dim not in ref.dims:
+            continue                    # the units check gives U003
+        rel = r.rels[i - 1]
+        x = (ref.val - p.unit.offset) / p.unit.factor
+        if estimate or rel in _ROUGH:
+            ok = ref.val != 0 and 1 / FACTOR <= p.si / ref.val <= FACTOR
+            if not ok:
+                faults.append(("N003" if estimate else "N002", f"the printed result {p.text} is not within a factor "
+                               f"of 3 of the computed {_show(x, p)}"))
+        elif rel in _EXACT:
+            tol = p.tolerance()
+            if not abs(x - p.number.value) <= tol * (1 + 1e-9) + 1e-300:
+                faults.append(("N002", f"the printed result {p.text} is not the computed {_show(x, p)} at the "
+                               f"printed precision (±{tol:.2g})"))
+    if key is not None and not (key in scope.results and ref is scope.known.get(key)):
+        scope.results.discard(key)
+        if ref is not None:
+            scope.known[key] = dims.Q(ref.dims, ref.val)
+            scope.results.add(key)
+        elif shown[-1] is not None and r.rels[-1] in _EXACT | _ROUGH:
+            scope.known[key] = r.sides[-1]          # an input: its value as written
+        else:
+            scope.known.pop(key, None)              # a formula with no value: the old value no longer holds
+    return faults
+
+
+def blocks(fs: list[quantities.Formula]) -> list[tuple[str, list[quantities.Formula]]]:
+    """The formulas of each example and estimate block, by block (the innermost one when they nest)."""
+    by: dict[int, tuple[str, list[quantities.Formula]]] = {}
+    for fm in fs:
+        for kind, line in zip(reversed(fm.kinds), reversed(fm.opens), strict=False):
+            if kind in KINDS:
+                by.setdefault(line, (kind, []))[1].append(fm)
+                break
+    return [by[k] for k in sorted(by)]
+
+
+def check_volume(book, v: Volume, diags: Diags, qs: quantities.Quantities | None = None) -> None:
+    """N001 to N003 at the line of each result of the example and estimate blocks of `v`."""
+    if qs is None or quantities.natural(book.root, v):
+        return
+    vols = closure(book.volumes, v.code)
+    expand = book.notation.expand
+    for f in v.files:
+        if not f.rel.endswith(".md"):
+            continue
+        place = quantities.place_of(v, f.rel)
+        for kind, fs in blocks(quantities.formulas(f.body, f.line0)):
+            scope = Values(qs, place, vols)
+            for line, code, msg in check_block(fs, kind == "estimate", scope, expand):
+                diags.fault(f.rel, line, 1, code, msg, _HINTS[code])
+

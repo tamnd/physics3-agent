@@ -30,6 +30,7 @@ FAMILIES = (
     ("R", "Labels and references"),
     ("C", "Concepts and notation"),
     ("U", "Units, quantities and constants"),
+    ("N", "Computed examples"),
     ("L", "Lean"),
     ("E", "Exercises"),
     ("F", "Figures"),
@@ -97,6 +98,11 @@ RULES = (
     Rule("U007", FAULT, "Each `\\const{key}` names a constant of `constants.yaml`, with no option or a number of "
          "digits or `full`"),
     Rule("U008", FAULT, "A number typed by hand is not the value of a constant of `constants.yaml`"),
+
+    Rule("N001", FAULT, "Each printed result of an example or an estimate can be computed from the inputs of its "
+         "block"),
+    Rule("N002", FAULT, "Each printed result of an example is the computed one at the printed precision"),
+    Rule("N003", FAULT, "Each printed result of an estimate is within a factor of 3 of the computed one"),
 
     Rule("L001", "fault, warning", "Each formal statement has a tie in `book.json` or a reason `lean=\"none: ...\"`: "
          "a warning when there is neither, a fault for an empty reason or for a tie and a reason"),

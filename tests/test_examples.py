@@ -1,0 +1,193 @@
+"""Tests of the check of the computed examples and the estimates (examples.py): a correct example, a wrong example,
+a result that cannot be computed, and an estimate within and outside a factor of 3.
+
+    uv run pytest tests/test_examples.py
+"""
+
+from __future__ import annotations
+
+import pytest
+from conftest import make
+from test_quantities import CONSTANTS, QUANTITIES, SETS, page, qs
+
+from phb import dims, examples, quantities
+from phb.book import Book
+from phb.check import check
+
+DROP = """::: example ex:drop (A stone falls from a bridge)
+A stone falls from rest through $h = \\qty{20}{m}$, with $g = \\qty{9.81}{m/s^2}$. It hits the water at
+$$
+v = \\sqrt{2 g h} = \\qty{%s}{m/s},
+$$
+that is $v = \\qty{%s}{km/h}$, after $t = v / g = \\qty{%s}{s}$. So $v \\approx \\qty{%s}{m/s}$.
+:::
+"""
+
+
+def run(md: str) -> list[tuple[int, str]]:
+    """(line, code) of the faults of the example and estimate blocks of `md`."""
+    out = []
+    for kind, fs in examples.blocks(quantities.formulas(md, 1)):
+        scope = examples.Values(qs(), "Y1/02-other", {"Y1"})
+        out += [(line, code) for line, code, _ in examples.check_block(fs, kind == "estimate", scope, lambda s: s)]
+    return out
+
+
+def msgs(md: str) -> list[str]:
+    out = []
+    for kind, fs in examples.blocks(quantities.formulas(md, 1)):
+        scope = examples.Values(qs(), "Y1/02-other", {"Y1"})
+        out += [m for _, _, m in examples.check_block(fs, kind == "estimate", scope, lambda s: s)]
+    return out
+
+
+# ------------------------------------------------------------------ examples
+
+def test_a_correct_example():
+    # v = 19.809... m/s = 71.31 km/h, t = v/g = 2.0193 s with v in full precision
+    assert run(DROP % ("19.8", "71.3", "2.02", "20")) == []
+    assert run(DROP % ("19.81", "71.31", "2.019", "19.8")) == []
+
+
+@pytest.mark.parametrize("values, line", [
+    (("19.7", "71.3", "2.02", "20"), 3),          # the result
+    (("19.80", "71.3", "2.02", "20"), 3),         # the right number to too many digits
+    (("19.8", "71.4", "2.02", "20"), 6),          # in another unit
+    (("19.8", "71.3", "2.01", "20"), 6),          # a result from a result
+    (("19.8", "71.3", "2.02", "19"), 6),          # the result again
+])
+def test_a_wrong_example(values, line):
+    assert run(DROP % values) == [(line, "N002")]
+
+
+def test_the_message_gives_the_computed_value():
+    (m,) = msgs(DROP % ("19.7", "71.3", "2.02", "20"))
+    assert "\\qty{19.7}{m/s}" in m and "19.809" in m and "±0.05" in m
+
+
+def test_constants_and_inputs():
+    md = ("::: example ex:orbit (The speed of the Earth)\nThe Sun has $M = \\qty{1.989e30}{kg}$ and the Earth is at "
+          "$r = \\qty{1.496e11}{m}$, so\n$$ v = \\sqrt{\\frac{G M}{r}} = \\qty{2.98e4}{m/s}. $$\n"
+          "With $c = \\const{c}$, light takes $t = r / c = \\qty{499}{s}$, or $t = \\qty{8.32}{min}$.\n:::\n")
+    assert run(md) == []
+    assert run(md.replace("2.98e4", "2.97e4").replace("{499}", "{498}")) == [(3, "N002"), (4, "N002")]
+    # a constant as an input after its use
+    md = "::: example ex:flash (A flash)\nLight crosses $x = \\qty{3.0e8}{m}$ in $t = x / v = \\qty{1.0}{s}$%s.\n:::\n"
+    assert run(md % ", with $v = \\const{c}$") == []
+    assert run(md % "") == [(2, "N001")]
+
+
+def test_a_new_input_holds_from_where_it_is():
+    md = DROP % ("19.8", "71.3", "2.02", "20") + (
+        "\n::: example ex:higher (A higher bridge)\nFrom $h = \\qty{20}{m}$ a stone hits at "
+        "$v = \\sqrt{2 g h} = \\qty{19.8}{m/s}$.\n:::\n")
+    # the second block does not see the g of the first
+    assert run(md) == [(10, "N001")]
+    md = md.replace("From $h", "With $g = \\qty{9.81}{m/s^2}$, from $h").replace(
+        "\\qty{20}{m}$ a stone", "\\qty{40}{m}$ a stone").replace(
+        "\\qty{19.8}{m/s}$.\n", "\\qty{28.0}{m/s}$.\n")
+    assert run(md) == []
+
+
+def test_an_input_after_the_result():
+    md = ("::: example ex:late (A stone)\nIt hits the water at $v = \\sqrt{2 g h} = \\qty{19.8}{m/s}$, with "
+          "$h = \\qty{20}{m}$ and $g = \\qty{9.81}{m/s^2}$.\n:::\n")
+    assert run(md) == []
+    assert run(md.replace("{19.8}", "{19.6}")) == [(2, "N002")]
+    # a value before the input is the old one: h is 20 m for the first result and 40 m for the second
+    md = ("::: example ex:two (Two bridges)\nWith $g = \\qty{9.81}{m/s^2}$ and $h = \\qty{20}{m}$, "
+          "$v = \\sqrt{2 g h} = \\qty{19.8}{m/s}$.\nFrom $h = \\qty{40}{m}$, $v = \\sqrt{2 g h} = "
+          "\\qty{%s}{m/s}$.\n:::\n")
+    assert run(md % "28.0") == []
+    assert run(md % "19.8") == [(3, "N002")]
+
+
+def test_a_change_as_an_input():
+    md = ("::: example ex:speed (A mean speed)\nIn $\\Delta t = \\qty{2.5}{s}$ the car goes "
+          "$\\Delta x = \\qty{50}{m}$, so $v = \\Delta x / \\Delta t = \\qty{%s}{m/s}$.\n:::\n")
+    assert run(md % "20.0") == []
+    assert run(md % "21.0") == [(2, "N002")]
+    md = md.replace("$\\Delta t = \\qty{2.5}{s}$", "a while") % "20.0"
+    assert run(md) == [(2, "N001")]
+    assert "\\Delta t has no value in the block" in msgs(md)[0]
+
+
+def test_a_result_that_cannot_be_computed():
+    md = "::: example ex:push (A push)\nThe force is $F = m a = \\qty{6}{N}$.\n:::\n"
+    assert run(md) == [(2, "N001")]
+    (m,) = msgs(md)
+    assert "m, a have no value in the block" in m
+    assert run(md.replace("The force", "With $m = \\qty{2}{kg}$ and $a = \\qty{3}{m/s^2}$, the force")) == []
+
+
+def test_a_condition_and_an_equation_for_an_unknown_are_left():
+    md = ("::: example ex:still (A box at rest)\nThe box is at rest, so $F_N - m g = 0$, and the roots are "
+          "$\\tan\\theta = 2.941$ and $\\tan\\theta = %s$.\n:::\n")
+    assert run(md % "0.8816") == []
+    # with a \qty the relation is a result to check
+    assert run(md % "\\qty{0.8816}{}") == [(2, "N001")]
+    # a condition that phb can compute is checked
+    md = "::: example ex:net (Two forces)\nWith $F = \\qty{3}{N}$, $F - F = %s$.\n:::\n"
+    assert run(md % "0") == []
+
+
+def test_a_number_with_groups_of_digits():
+    md = ("::: example ex:mars (Mars)\nWith $a = \\qty{1.523\\,69}{m}$, $r = a^{3/2} / \\qty{1}{m^{3/2}} = %s$ "
+          "and $1.523\\,69^{3/2} = %s$.\n:::\n")
+    assert run(md % ("1.880\\,81", "1.880\\,81")) == []
+    assert run(md % ("1.880\\,91", "1.880\\,81")) == [(2, "N002")]
+    assert [t.text for t in dims.tokens("384\\,400 + 6.674\\,30 + 12\\,345.5 + 2\\,x + 1.5\\,23")] == [
+        "384400", "+", "6.67430", "+", "12345.5", "+", "2", "x", "+", "1.5", "23"]
+
+
+def test_a_value_in_a_unit_of_another_dimension_is_left_to_the_units_check():
+    assert run(DROP.replace("{m/s},", "{m},") % ("19.8", "71.3", "2.02", "20")) == []
+
+
+def test_numbers_and_their_precision():
+    p = examples.printed("\\qty{300}{m}")
+    assert p is not None and p.tolerance() == 50
+    assert examples.printed("3.00e2").tolerance() == pytest.approx(0.5)
+    assert examples.printed("\\qty{9.81(2)}{m/s^2}").tolerance() == pytest.approx(0.02)
+    assert examples.printed("6.0\\times 10^{23}").number.value == 6.0e23
+    assert examples.printed("\\sqrt{2}") is None
+    # a pure number: the number of moles in 18 g of water
+    md = ("::: example ex:moles (Moles)\nWith $m = \\qty{18}{g}$ and $M = \\qty{0.018}{kg}$, $N = m / M = 1.0$, "
+          "not $N = m / M = 1.2$.\n:::\n")
+    assert run(md) == [(2, "N002")]
+
+
+# ------------------------------------------------------------------ estimates
+
+ESTIMATE = """::: estimate est:run (The energy of a runner)
+A runner has $m = \\qty{70}{kg}$ and runs at $v = \\qty{3}{m/s}$, so
+$$ E = \\tfrac12 m v^2 \\sim \\qty{%s}{J}. $$
+:::
+"""
+
+
+@pytest.mark.parametrize("value, ok", [("300", True), ("1e2", False), ("110", True), ("900", True), ("1000", False)])
+def test_an_estimate_within_a_factor_of_3(value, ok):
+    # E = 315 J: 105 J to 945 J pass
+    assert run(ESTIMATE % value) == ([] if ok else [(3, "N003")])
+
+
+def test_sim_in_an_example_is_a_factor_of_3():
+    md = (ESTIMATE % "1000").replace("estimate est:", "example ex:")
+    assert run(md) == [(3, "N002")]
+    assert run((ESTIMATE % "500").replace("estimate est:", "example ex:")) == []
+
+
+# ------------------------------------------------------------------ the check of a handbook
+
+def test_the_check_of_a_handbook(tmp_path):
+    wrong = DROP % ("19.7", "71.3", "2.02", "20")
+    allowed = wrong.replace("ex:drop", "ex:drop-3").replace(
+        "water at\n$$", "water at\n<!-- phb:allow N002 a value rounded by the source -->\n$$")
+    body = DROP % ("19.8", "71.3", "2.02", "20") + "\n" + wrong.replace("ex:drop", "ex:drop-2") + "\n" + allowed
+    root = make(str(tmp_path), {"quantities.yaml": QUANTITIES, "constants.yaml": CONSTANTS, SETS: page(body)})
+    got = [(d.code, d.path, d.line) for d in check(Book(root)) if d.code[0] in "NU"]
+    assert got == [("N002", SETS, 15)]
+    # no quantities.yaml: no check
+    root = make(str(tmp_path / "b"), {"constants.yaml": CONSTANTS, SETS: page(body)})
+    assert not [d for d in check(Book(root)) if d.code[0] == "N"]
