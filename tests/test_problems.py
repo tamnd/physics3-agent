@@ -11,7 +11,7 @@ import textwrap
 import pytest
 from test_blocks import SIM, md_of
 
-from phb import figs
+from phb import figs, md
 from phb.book import Book
 from phb.check import check
 from phb.content import source_hash
@@ -62,19 +62,34 @@ def test_a_problem_with_its_answer_solution_and_hint_is_clean(handbook):
     assert [d for d in check(Book(root)) if d.level in ("fault", "warning")] == []
 
 
-@pytest.mark.parametrize("drop,want", [
-    ("answer exr:one", [(5, "has no answer")]),
-    ("solution exr:one", [(5, "has no solution")]),
-    ("hint exr:three", [(9, "has no hint")]),
-])
-def test_e005_the_answer_the_solution_and_the_hint(handbook, drop, want):
-    blocks = {"answer exr:one": "One.", "solution exr:one": "Say one.", "answer exr:three": "Three.",
-              "hint exr:three": "Use your fingers."}
-    sol = "\n\n".join(f"::: {k}\n{v}\n:::" for k, v in blocks.items() if k != drop)
+BLOCKS = {"answer exr:one": "One.", "solution exr:one": "Say one.", "answer exr:three": "Three.",
+          "hint exr:three": "Use your fingers."}
+
+
+def e005(handbook, drop: str) -> list:
+    sol = "\n\n".join(f"::: {k}\n{v}\n:::" for k, v in BLOCKS.items() if k != drop)
     root = handbook({EXR: problems(ONE), SOL: solutions(sol)})
-    got = [d for d in check(Book(root)) if d.code == "E005"]
-    assert [(d.path, d.line, d.level) for d in got] == [(EXR, line, "fault") for line, _ in want]
-    assert all(w in d.msg for d, (_, w) in zip(got, want, strict=True))
+    return [d for d in check(Book(root)) if d.code == "E005"]
+
+
+@pytest.mark.parametrize("drop,line,word", [
+    ("solution exr:one", 5, "has no solution"),
+    ("hint exr:three", 9, "has no hint"),
+])
+def test_e005_the_solution_and_the_hint(handbook, drop, line, word):
+    got = e005(handbook, drop)
+    assert [(d.path, d.line, d.level) for d in got] == [(EXR, line, "fault")] and word in got[0].msg
+
+
+@pytest.mark.parametrize("fault", [False, True])
+def test_e005_the_answer_is_a_warning_until_v0_2_0(handbook, monkeypatch, fault):
+    """A problem with no answer is a warning while the writers add the answers; the commit of phb v0.2.0 sets
+    md.ANSWER_IS_FAULT and makes it a fault."""
+    monkeypatch.setenv("PHB_NO_CHECK_CACHE", "1")
+    monkeypatch.setattr(md, "ANSWER_IS_FAULT", fault)
+    got = e005(handbook, "answer exr:one")
+    assert [(d.path, d.line, d.level) for d in got] == [(EXR, 5, "fault" if fault else "warning")]
+    assert got[0].msg == "the problem exr:one (level 1) has no answer in solutions.md"
 
 
 def test_e005_a_level_3_problem_with_a_solution_and_no_hint(handbook):

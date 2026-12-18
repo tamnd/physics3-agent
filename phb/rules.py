@@ -103,7 +103,7 @@ RULES = (
     Rule("E004", PLANNED, "Each Lean exercise has its statement in the library `Exercises` and its solution in "
          "`Solutions` of physics3-lean"),
     Rule("E005", FAULT, "Each problem has an answer in `solutions.md`; a problem of level 1 or 2 has a solution, "
-         "and a problem of level 3 has a hint"),
+         "and a problem of level 3 has a hint (a problem with no answer is a warning until phb v0.2.0)"),
     Rule("E006", FAULT, "The `sim=` of a problem names a simulation in `sims/<code>/<name>/`"),
 
     Rule("F001", FAULT, "Each `fig=` names a figure program that exists"),

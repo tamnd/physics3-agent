@@ -93,6 +93,8 @@ OUT_OF_TEXT = ("answer", "solution", "hint")                 # blocks of solutio
 # the kinds of a problem (::: exercise ... {level=1 kind=data}), docs/content-format.md of the handbook, section 5
 PROBLEM_KINDS = ("estimation", "derivation", "computation", "data", "context")
 LEVELS = (1, 2, 3)
+# E005 for a problem with no answer: a warning while the writers add the answers, a fault from phb v0.2.0 on
+ANSWER_IS_FAULT = False
 CAPTURED = OUT_OF_TEXT + ("algorithm",)                       # blocks whose body the converter reads as a whole
 
 LABEL = r"[a-z]+:[a-z0-9]+(?:-[a-z0-9]+)*"
@@ -1179,15 +1181,18 @@ class Converter:
 
     def _solved(self, ex: Exercise, i: int):
         """E005: a problem has an answer in solutions.md; a problem of level 1 or 2 has a solution, and a problem of
-        level 3 has a hint."""
+        level 3 has a hint. A problem with no answer is a fault only with ANSWER_IS_FAULT (phb v0.2.0 on)."""
         if not ex.label or not ex.level:
             return
         got = self.state.solved.get(ex.label, set())
-        need = ["answer", "solution" if ex.level < 3 else "hint"]
-        missing = [w for w in need if w not in got]
-        if missing:
-            self.fault(i, "E005", f"the problem {ex.label} (level {ex.level}) has no {' and no '.join(missing)} in "
-                       "solutions.md", "each problem has an answer; levels 1 and 2 have a solution, level 3 a hint")
+        other = "solution" if ex.level < 3 else "hint"
+        if other not in got:
+            self.fault(i, "E005", f"the problem {ex.label} (level {ex.level}) has no {other} in solutions.md",
+                       "each problem has an answer; levels 1 and 2 have a solution, level 3 a hint")
+        if "answer" not in got:
+            say = self.fault if ANSWER_IS_FAULT else self.warn
+            say(i, "E005", f"the problem {ex.label} (level {ex.level}) has no answer in solutions.md",
+                f"add ::: answer {ex.label} with the result to solutions.md, before its solution or hint")
 
     def _open_figure(self, o: _Open, name: str | None, k: Kind, i: int):
         num = self._numbered(o, k, i)
