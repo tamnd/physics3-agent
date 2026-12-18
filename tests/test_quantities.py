@@ -379,6 +379,19 @@ def test_the_notation_of_the_shelf_comes_first(tmp_path):
     assert faults("B = k", place="Y1/03-more", root=root) == ["U003"]
 
 
+def test_an_entry_of_the_chapter_comes_before_a_meaning_of_the_shelf(tmp_path):
+    """k is a spring constant in the notation of the whole shelf, and quantities.yaml gives it as a wave number in
+    Y1/01-small-numbers: the entry of the chapter wins there, as k of M1/12-orbits does over the spring constant."""
+    spring = NOTATION + "  - {latex: k, meaning: spring constant, volume: Y1/01-small-numbers, local: false}\n"
+    root = make(str(tmp_path), {"quantities.yaml": QUANTITIES, "constants.yaml": CONSTANTS,
+                                "notation/Y.yaml": spring})
+    assert faults("k x = \\theta", place="Y1/01-small-numbers/01-sets", root=root) == []
+    assert faults("k x = \\theta", place="Y1/03-more", root=root) == ["U003"]
+    assert faults("\\omega = \\sqrt{k/m}", place="Y1/03-more", root=root) == []
+    # the meaning local to Y1/02-other comes first
+    assert faults("k x = \\theta", place="Y1/02-other", root=root) == []
+
+
 # ------------------------------------------------------------------ warnings until v0.2.0
 @pytest.mark.parametrize("fault", [False, True])
 def test_the_units_are_warnings_until_v0_2_0(tmp_path, monkeypatch, fault):

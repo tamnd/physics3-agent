@@ -232,17 +232,25 @@ class Scope(dims.Ctx):
     def _in(self, home: str) -> bool:
         return self.place == home or self.place.startswith(home + "/")
 
+    def _local(self, key: str) -> list[str]:
+        ns = self.qs.notes.get(self.shelf, {}).get(key, [])
+        return [n.meaning for n in ns if n.local and n.scope and self._in(n.scope)]
+
     def meanings(self, key: str) -> list[str]:
         """The meanings of `key` in the notation of the shelf at the place: those local to the chapter, else those of
         the shelf."""
         ns = self.qs.notes.get(self.shelf, {}).get(key, [])
-        here = [n.meaning for n in ns if n.local and n.scope and self._in(n.scope)]
-        return here or [n.meaning for n in ns if not n.local]
+        return self._local(key) or [n.meaning for n in ns if not n.local]
 
     def _entries(self, key: str, meanings: list[str] | None = None) -> dims.Q | None:
+        """The entries of `key` at the place. A meaning local to the chapter in the notation comes first, then an
+        entry of quantities.yaml whose home is the chapter, then a meaning of the whole shelf."""
         es = self.qs.by_key.get(key)
         if not es:
             return None
+        chapter = [e for e in es if "/" in e.home and self._in(e.home)]
+        if meanings and chapter and not self._local(key):
+            meanings = None
         if meanings:
             es = [e for e in es if any(notation.same_meaning(m, e.name) for m in meanings)] or es
         here = [e for e in es if self._in(e.home)]
