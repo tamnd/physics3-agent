@@ -116,6 +116,49 @@ def test_expand_in_prose_math_and_code(consts):
     assert constants.expand(r"\qty{2}{} apples", consts, "high") == "$2$ apples"
 
 
+LOCAL_G = """
+g:
+  symbol: g
+  name: acceleration of free fall, a typical value at the surface of the Earth
+  value: "9.81"
+  uncertainty: exact
+  unit: m/s^2
+  source: CODATA
+  version: "2022"
+  digits: 3
+  note: g_n rounded to 3 digits
+"""
+
+
+@pytest.mark.parametrize("level", ["elementary", "middle", "high", "undergraduate", "research"])
+def test_the_local_g_has_3_digits_at_each_level(tmp_path, level):
+    (tmp_path / "constants.yaml").write_text(CONSTANTS + LOCAL_G, encoding="utf-8")
+    got, problems = constants.load(str(tmp_path))
+    assert problems == [] and got["g"].digits == 3 and got["g"].note == "g_n rounded to 3 digits"
+    unit = r"\ \mathrm{m}/\mathrm{s}^{2}"
+    assert constants.const_tex(got["g"], level) == "9.81" + unit
+    assert constants.const_tex(got["g"], level, "vi") == "9{,}81" + unit
+    assert constants.const_tex(got["g"], level, "en", "2") == "9.8" + unit
+    assert constants.const_tex(got["g"], level, "en", "full") == "9.81" + unit
+    assert constants.const_tex(got["g_n"], level, "en", "full") == r"9.806\,65" + unit
+
+
+def test_a_value_of_g_typed_by_hand(tmp_path):
+    body = ("Take $g = 9.81$ m/s^2, $g = \\qty{9.81}{m/s^2}$ or $|\\mathbf{g}| \\approx 9.81$ here.\n\n"
+            "But $a = 9.81$ is typed by hand.\n\nSo is $g_\\mathrm{n} = 9.81$.\n\nAnd $g = 9.807$ too.\n")
+
+    def got(root):
+        return [(d.line, d.msg.split(" (")[0]) for d in check(Book(root)) if d.code == "U008"]
+
+    root = make(str(tmp_path), {"constants.yaml": CONSTANTS + LOCAL_G, SETS: page(body)})
+    assert got(root) == [(21, "9.81 is the value of the constant g"), (23, "9.81 is the value of the constant g"),
+                         (25, "9.807 is the value of the constant g_n")]
+    # without the constant g, 9.81 is g_n, and still passes right after the symbol g
+    root = make(str(tmp_path / "b"), {"constants.yaml": CONSTANTS, SETS: page(body)})
+    assert got(root) == [(21, "9.81 is the value of the constant g_n"), (23, "9.81 is the value of the constant g_n"),
+                         (25, "9.807 is the value of the constant g_n")]
+
+
 def test_typed_numbers():
     got = [(shown, sig) for _, shown, _, sig, _, _ in constants.typed(
         r"It is 299\,792\,458 or 299 792 458, 6.674e-11, $6.674 \times 10^{-11}$ and 3.0e8, in 2019.")]
@@ -142,10 +185,11 @@ def test_a_constant_typed_by_hand_fails(tmp_path):
             "The year 2019, the numbers 1.5, 3.14, 7 and 100000, and the label {#eq:sum} pass.\n\n"
             "This one is right: \\const{c}, $\\const[4]{G}$ and \\const[full]{G}.\n")
     root = make(str(tmp_path), {"constants.yaml": CONSTANTS, SETS: page(body)})
-    assert faults(root) == [("U008", 19), ("U008", 19), ("U008", 21), ("U008", 21)]
+    # g = 9.81 is a local value of g
+    assert faults(root) == [("U008", 19), ("U008", 19), ("U008", 21)]
     d = [x for x in check(Book(root)) if x.code == "U008"]
     assert "the constant c (speed of light in vacuum)" in d[0].msg and "\\const{c}" in d[0].hint
-    assert "g_n" in d[3].msg
+    assert "the constant G" in d[2].msg
     md = Book(root).markdown(Book(root).volume("Y1"))[0]
     assert r"$3.0\times 10^{8}" + MS + "$" in md and r"6.674\times 10^{-11}" in md
     # an allowance names the reason
@@ -171,9 +215,11 @@ def test_the_faults_of_constants_yaml(tmp_path):
     bad["hbar"]["unit"] = "furlong"
     bad["g_n"]["uncertainty"] = "small"
     bad["two words"] = bad["alpha"]
+    bad["alpha"]["digits"] = 0
     root = make(str(tmp_path), {"constants.yaml": yaml.safe_dump(bad, sort_keys=False)})
     got = [x for x in check(Book(root)) if x.code == "U006"]
-    assert len(got) == 5 and all(x.path == "constants.yaml" for x in got)
+    assert len(got) == 6 and all(x.path == "constants.yaml" for x in got)
+    assert "the digits of the constant alpha must be a number from 1 to 17" in got[4].msg
     assert "no source" in got[0].msg and "`six` is not a number" in got[1].msg
 
 
