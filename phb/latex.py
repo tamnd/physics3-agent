@@ -25,9 +25,8 @@ from .fonts import Fallback
 from .paths import asset
 from .util import book_accent, tex
 
-
-PANDOC_LATEX = ["-f", "markdown-auto_identifiers-raw_tex", "-t", "latex", "--columns=50", "--top-level-division=chapter",
-                "--wrap=preserve"]
+PANDOC_LATEX = ["-f", "markdown-auto_identifiers-raw_tex", "-t", "latex", "--columns=50",
+                "--top-level-division=chapter", "--wrap=preserve"]
 
 
 def pandoc_latex(md: str, log: list[str] | None = None) -> str:
