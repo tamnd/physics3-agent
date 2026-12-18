@@ -67,7 +67,7 @@ def test_a_translated_book_falls_back_to_english():
     assert not home.fallback
     sums = v.chapters[0].sections[1]
     assert sums.fallback and sums.rel.startswith("content/")
-    assert v.translation["draft"] == 6 and v.translation["missing"] == 13 and v.translation["total"] == 19
+    assert v.translation["draft"] == 8 and v.translation["missing"] == 13 and v.translation["total"] == 21
     assert out_name(v, "1.0.0") == "Z0-even-and-odd-1.0.0-vi"
     assert out_name(Book(ROOT).volume("Z0"), "1.0.0") == "Z0-even-and-odd-1.0.0"
     md = book.markdown(v)[0]
@@ -80,7 +80,7 @@ def test_the_copyright_page_of_a_draft_translation():
     book = Book(ROOT, "vi")
     lines = latex.copyright_text(book, book.volume("Z0"), "1.0.0", "2026-12-15")
     assert "Bản dịch này là bản nháp. Người duyệt chưa đọc lại bản dịch." in lines
-    assert any("13 trong 19 tệp" in ln for ln in lines)
+    assert any("13 trong 21 tệp" in ln for ln in lines)
     english = Book(ROOT)
     assert not any("dịch" in ln or "translat" in ln for ln in latex.copyright_text(
         english, english.volume("Z0"), "1.0.0", "2026-12-15"))
@@ -157,7 +157,7 @@ def test_i001_a_description_in_a_chapter_yaml(copy):
 
 
 def test_an_english_description_is_not_on_a_translated_page(copy):
-    edit(copy, "content/Z0-even-and-odd/volume.yaml", "budget: 24\n", "budget: 24\ndescription: About parity.\n")
+    edit(copy, "content/Z0-even-and-odd/volume.yaml", "budget: 30\n", "budget: 30\ndescription: About parity.\n")
     assert Book(copy).volume("Z0").description == "About parity."
     assert Book(copy, "vi").volume("Z0").description == ""
 

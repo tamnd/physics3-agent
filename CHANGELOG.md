@@ -4,6 +4,10 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- The test volume Z0 has each physics block kind: a law with its evidence, a model, a derivation, an estimate, an experiment with its source, a home lab with a safety block, an activity with an adult, a simulation with its Go program and test in `sims/Z0/fall/`, and two misconceptions, in English and Vietnamese. A test runs `go test` on the programs of `sims/`.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added

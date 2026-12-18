@@ -14,7 +14,6 @@ import subprocess
 
 import pytest
 
-from phb import blocks
 from phb.__main__ import main
 from phb.book import Book
 from phb.check import check
@@ -35,7 +34,7 @@ def text() -> str:
 def test_z0_uses_each_form():
     t = text()
     for kind in KINDS:
-        if kind in blocks.PHYSICS:      # the physics blocks come to Z0 with tamnd/physics3-agent#10
+        if kind == "state":     # a state is only for research volumes (K005); test_blocks.py tests it
             continue
         assert re.search(rf"^::: {kind}\b", t, re.M), kind
     for who in NOTES:
@@ -64,12 +63,27 @@ def test_z0_uses_each_form():
         "a block quote": r"^> ",
         "an algorithm with a comment": r"^\d+\. \| .+ ▷ ",
         "a macro with an argument": r"\\sq\{",
+        "a law with its evidence": r"^::: law law:\S+ \(.+\) \{evidence=xp:\S+,lab:",
+        "a home lab with a safety block": r"^::: lab .*kind=home[^\n]*\n(?:(?!^:::$).*\n)*::: safety$",
+        "an activity with an adult": r"^::: lab .*kind=activity[^}]*adult=true",
+        "a simulation": r"^::: simulation sim:\S+ \(.+\) \{sim=[a-z0-9-]+\}",
     }
     missing = [name for name, rx in forms.items() if not re.search(rx, t, re.M)]
     assert not missing, missing
     assert glob.glob(os.path.join(VOL, "00-front", "*.md")) and glob.glob(os.path.join(VOL, "99-back", "*.md"))
     assert os.path.exists(os.path.join(ROOT, "lean", "book.json"))
     assert len(glob.glob(os.path.join(ROOT, "figs", "Z0", "*.py"))) == 2
+    assert os.path.exists(os.path.join(ROOT, "sims", "Z0", "fall", "main.go"))
+
+
+@pytest.mark.skipif(not shutil.which("go"), reason="go is not installed")
+def test_z0_simulations_pass_their_tests(tmp_path):
+    """The programs of the simulations of Z0 build, and their tests pass (the format asks it, K008 will check it)."""
+    env = dict(os.environ, GOCACHE=str(tmp_path / "gocache"), GOTOOLCHAIN="local")
+    out = subprocess.run(["go", "test", "./..."], cwd=os.path.join(ROOT, "sims"), capture_output=True, text=True,
+                         env=env)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "ok  \tgithub.com/tamnd/physics3-handbook/sims/Z0/fall" in out.stdout
 
 
 def test_z0_checks_clean():
