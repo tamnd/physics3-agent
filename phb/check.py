@@ -24,7 +24,9 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
    the program of a simulation, the link of a misconception, and the date and the sources of a state; and
    the units check of quantities.py (U001 for quantities.yaml, U002 to U004 for the formulas), and the checks of
    constants.py (U005 for \\qty, U006 for constants.yaml, U007 for \\const, U008 for a constant typed by hand),
-   and the check of the examples and estimates of examples.py (N001 to N003).
+   the check of the examples and estimates of examples.py (N001 to N003), and the safety check of the labs of
+   safety.py (H001 to H003): a safety block in each home lab, an adult where the lab needs one, and nothing from the
+   never list.
 5. A dry run of the web reader of reader.py on the same volumes, in English and in each language of the site, as
    the deploy runs it (P001: a figure that the reader cannot use, or an error of the reader). It needs pandoc, and it
    runs again only for a volume that changed after its last dry run that passed.
@@ -58,7 +60,7 @@ import re
 import sys
 from dataclasses import dataclass
 
-from . import blocks, budget, constants, examples, languages, lean, notation, prose, quantities, style
+from . import blocks, budget, constants, examples, languages, lean, notation, prose, quantities, safety, style
 from .book import Book
 from .content import _line_of
 from .diag import FAULT, WARNING, Diag, Diags
@@ -450,6 +452,7 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
         quantities.check_volume(book, v, book.diags, qs)
         constants.check_volume(book, v, book.diags, consts)
         examples.check_volume(book, v, book.diags, qs)
+        safety.check_volume(book, v, conv, book.diags)
     # the tables of symbols of every volume, also with `codes`: a new form in notation/registry.yaml can take the
     # symbols of a table in another volume (C007, C008), and the check of all the tables takes less than a second
     for v in book.volumes:
@@ -672,7 +675,7 @@ def _line_of_key(root: str, rel: str, key: str) -> int:
 def check_lang(book: Book, codes: list[str] | None = None, web_pages: bool = True) -> Diags:
     """The checks of a translation (`phb check --lang vi`): the checks of translation.py on the translated files, the
     faults that the converter finds in them (as R002 for a reference to no label), the terms (I002), the physics
-    blocks (K001 to K006), and the strings
+    blocks (K001 to K006), the safety of the labs (H001 to H003), and the strings
     of the languages (I003). The diagnostics of the English files are the business of `phb check`."""
     from . import translation
 
@@ -685,6 +688,7 @@ def check_lang(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
         _, _, conv = book.markdown(v)
         translation.terms(book, v, conv, book.diags)
         blocks.check_volume(book, v, conv, book.diags)     # K001 to K005 on the translated files
+        safety.check_volume(book, v, conv, book.diags)     # H001 to H003, with the words of the language
         if v.translation.get("total", 0) > v.translation.get("missing", 0):
             figure_labels_stored(book, v, book.diags)
     languages.check_strings(book.root, book.diags)

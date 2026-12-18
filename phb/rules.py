@@ -40,6 +40,7 @@ FAMILIES = (
     ("P", "The web reader"),
     ("X", "Code listings"),
     ("K", "Physics blocks"),
+    ("H", "Safety"),
 )
 
 RULES = (
@@ -177,6 +178,11 @@ RULES = (
     Rule("K007", PLANNED, "A model lists its assumptions, and a section tests it"),
     Rule("K008", PLANNED, "The test of each simulation passes"),
     Rule("K009", PLANNED, "An experiment names its data source when the reader uses the data"),
+    Rule("H001", FAULT, "A home lab has a `::: safety` block, and a safety block has text"),
+    Rule("H002", FAULT, "In an elementary or a middle volume, an activity or a home lab with heat, a sharp tool, small "
+         "parts, or water and electricity has `adult=true` (With an adult)"),
+    Rule("H003", FAULT, "An activity or a home lab uses nothing from the never list of section 41.6 of "
+         "`docs/plan/41-experiments.md` (mains, high voltage, strong acids, pressure vessels and others)"),
 )
 
 DOC = "docs/quality.md"
