@@ -72,9 +72,15 @@ def test_the_parts_join_to_the_volume():
 
 
 @pytest.mark.parametrize("extra", ["\n[home]: https://physics3.tamnd.com\n", "\nA note.[^n]\n\n[^n]: The note.\n",
-                                   "\n(@) An example.\n", "\nSee [Forces].\n"])
+                                   "\n(@) An example.\n", "\nSee [Forces].\n", "\nSee [forces][].\n",
+                                   "\nSee [the next chapter][Forces].\n"])
 def test_what_pandoc_reads_across_the_volume_keeps_it_whole(extra):
     assert latex.chapter_parts(VOLUME + extra) == [VOLUME + extra]
+
+
+@pytest.mark.parametrize("extra", ["\nSee [Forces](#ch:forces).\n", "\nSee [Forces]{.smallcaps}.\n"])
+def test_a_link_with_its_target_does_not_keep_the_volume_whole(extra):
+    assert len(latex.chapter_parts(VOLUME + extra)) == 3
 
 
 @pytest.mark.skipif(not shutil.which("pandoc"), reason="needs pandoc")

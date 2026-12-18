@@ -70,11 +70,18 @@ _WHOLE = re.compile(r"^ {0,3}\[[^\]\n]+\]:|\(@[\w-]*\)", re.M)
 _HEADING_TEXT = re.compile(r"^#{1,6} +(.*?)(?: +\{[^{}]*\})? *$", re.M)
 
 
+def _names_heading(text: str, md: str) -> bool:
+    """True if a link in `md` names the heading `text` by its text: `[text]`, `[text][]` or `[words][text]`. A link
+    with a target, `[text](#id)`, and a span, `[text]{.c}`, do not."""
+    t = re.escape(text)
+    return re.search(rf"\[{t}\](?![(\[{{])|\[{t}\]\[\]|\]\[{t}\]", md, re.I) is not None
+
+
 def chapter_parts(md: str) -> list[str]:
     """The Markdown of a volume cut before each heading of level 1 (a chapter, a file of the front or back matter or
     an appendix) that is outside fenced code and outside a fenced div. The parts join to `md`. A volume with a
     construct that pandoc reads across the document stays one part (_WHOLE)."""
-    if _WHOLE.search(md) or any(f"[{t}]" in md for t in _HEADING_TEXT.findall(md) if t):
+    if _WHOLE.search(md) or any(_names_heading(t, md) for t in set(_HEADING_TEXT.findall(md)) if t):
         return [md]
     lines = md.splitlines(keepends=True)
     cuts, fence, depth, blank = [], "", 0, True
