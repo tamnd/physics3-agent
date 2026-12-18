@@ -266,7 +266,7 @@ def moving(handbook, monkeypatch, tmp_path_factory, fig: str, sim: str, registry
 def test_k006_a_moving_figure_of_the_registry(handbook, monkeypatch, tmp_path_factory):
     d, md = moving(handbook, monkeypatch, tmp_path_factory, "orbit", "falling-stone", ["orbit", "falling-stone"])
     assert d == []
-    assert 'name="y1-dots" width="0.5" interactive="orbit"}' in md
+    assert 'name="y1-dots" width="0.5" alt="Three dots in a row." interactive="orbit"}' in md
     assert 'title="Simulation 1.11 (A falling stone)" interactive="falling-stone"}' in md
     d, _ = moving(handbook, monkeypatch, tmp_path_factory, "orbit", "spring", ["orbit", "falling-stone"])
     assert d == [("K006", FALL, 35, "the moving figure spring is not in the registry site/figures/ of phb")]
