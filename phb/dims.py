@@ -343,27 +343,51 @@ class Tok:
     gap: bool = False      # a spacing command before it: \, \; \ ~
 
 
+def _group(prev: str, digits: str) -> bool:
+    """`digits` after a thin space `\\,` is the next group of the number `prev`: 384\\,400, 6.674\\,30, 12\\,345.5."""
+    if "." in prev:
+        return bool(re.fullmatch(r"\d{1,3}", digits)) and len(prev.split(".")[1]) % 3 == 0
+    return bool(re.fullmatch(r"\d{3}(?:\.\d+)?", digits))
+
+
 def tokens(tex: str) -> list[Tok]:
     out: list[Tok] = []
     space = gap = False
+    thin = 0        # the spacing commands since the last token, while they are one \,
+    grouped = False
     for m in _TOKEN.finditer(tex):
         if m.group(3) is not None:
             space = True
+            thin = 2
             continue
         if m.group(1) is not None:
+            prev = out[-1] if out else None
+            if thin == 1 and prev is not None and prev.kind == "num" and \
+                    (grouped or "." in prev.text or len(prev.text) <= 3) and _group(prev.text, m.group(1)):
+                out[-1] = Tok("num", prev.text + m.group(1), prev.pos, prev.space, prev.gap)
+                grouped = True
+                space = gap = False
+                thin = 0
+                continue
             out.append(Tok("num", m.group(1), m.start(), space, gap))
+            grouped = False
         elif m.group(2) is not None:
             if m.group(2) in (r"\,", r"\;", r"\:", r"\!", r"\ ", r"\>"):
                 space = True
                 gap = gap or m.group(2) != r"\!"
+                thin = 1 if m.group(2) == r"\," and thin == 0 else 2
                 continue
             out.append(Tok("cmd", m.group(2), m.start(), space, gap))
         elif m.group(4) == "~":
             space = gap = True
+            thin = 2
             continue
         else:
             out.append(Tok("ch", m.group(4), m.start(), space, gap))
+        if out and out[-1].kind != "num":
+            grouped = False
         space = gap = False
+        thin = 0
     return out
 
 
@@ -493,6 +517,10 @@ class Ctx:
         return None
 
     def const(self, key: str) -> Q | None:
+        return None
+
+    def change(self, key: str, base: str) -> float | None:
+        """The value of a change as \\Delta t (key `\\Delta t`, base `t`), when the caller knows it."""
         return None
 
     def fault(self, code: str, msg: str) -> None:
@@ -958,7 +986,7 @@ class _Reader:
         if name in GREEK:
             self.k += 1
             if name in ("Delta", "delta") and self._operand_follows():
-                return self.factor_operand()
+                return self.factor_operand(name)
             if name == "pi" and not self.at("_"):
                 return Q.of(ONE, math.pi)
             return self.lookup("\\" + _SAME.get(name, name), "", t)
@@ -1182,10 +1210,17 @@ class _Reader:
         return t.kind == "cmd" and (t.text[1:] in GREEK or t.text in (r"\mathbf", r"\vec", r"\boldsymbol",
                                                                       r"\mathrm", r"\bar", r"\hat"))
 
-    def factor_operand(self) -> Q:
-        """\\Delta x and \\delta x: a change of x, with the dimension of x."""
+    def factor_operand(self, name: str = "Delta") -> Q:
+        """\\Delta x and \\delta x: a change of x, with the dimension of x, and its value when the caller knows it."""
+        start = self.k
         q = self.primary()
-        return Q(q.dims, None)
+        val = None
+        if self.ctx.values:
+            r = self.sub(self.t[start:self.k])
+            got = r.symbol_only()
+            if got is not None and r.k == len(r.t):
+                val = self.ctx.change(f"\\{name} {got[0]}", got[0])
+        return Q(q.dims, val)
 
     def _frac_part(self, toks: list[Tok]) -> Q:
         """A part of a fraction; one that starts with d or \\partial is a derivative: dx/dt."""

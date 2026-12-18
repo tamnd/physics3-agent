@@ -192,12 +192,14 @@ class Formula:
     display: bool
     labelled: bool
     kinds: tuple[str, ...]      # the kinds of the blocks around it, outside in
+    opens: tuple[int, ...] = ()  # the lines of the fences that open these blocks
 
 
 def formulas(body: str, line0: int) -> list[Formula]:
     """The displays of a Markdown body, and the inline formulas of its blocks, outside code."""
     out: list[Formula] = []
     stack: list[str] = []
+    opens: list[int] = []
     fence = ""
     disp: list[str] | None = None
     start = 0
@@ -211,7 +213,8 @@ def formulas(body: str, line0: int) -> list[Formula]:
             if "$$" in ln:
                 head, _, tail = ln.partition("$$")
                 disp.append(head)
-                out.append(Formula(start, "\n".join(disp), True, bool(_LABEL.search(tail)), tuple(stack)))
+                out.append(Formula(start, "\n".join(disp), True, bool(_LABEL.search(tail)), tuple(stack),
+                                   tuple(opens)))
                 disp = None
             else:
                 disp.append(ln)
@@ -224,21 +227,23 @@ def formulas(body: str, line0: int) -> list[Formula]:
         if _CLOSE.match(s):
             if stack:
                 stack.pop()
+                opens.pop()
             continue
         m = _OPEN.match(s)
         if m:
             stack.append(m.group(2).split()[0].lstrip("{.").rstrip("}"))
+            opens.append(n)
             continue
         if s.startswith("$$"):
             rest = s[2:]
             if "$$" in rest:
                 tex, _, tail = rest.partition("$$")
-                out.append(Formula(n, tex, True, bool(_LABEL.search(tail)), tuple(stack)))
+                out.append(Formula(n, tex, True, bool(_LABEL.search(tail)), tuple(stack), tuple(opens)))
             else:
                 disp, start = [rest], n
             continue
         for mm in _INLINE.finditer(_CODE.sub(lambda x: " " * len(x.group(0)), ln)):
-            out.append(Formula(n, mm.group(1), False, False, tuple(stack)))
+            out.append(Formula(n, mm.group(1), False, False, tuple(stack), tuple(opens)))
     return out
 
 
