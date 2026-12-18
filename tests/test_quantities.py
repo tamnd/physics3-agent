@@ -173,6 +173,7 @@ def test_symbol_keys():
     "\\ln\\frac{x}{x_0} = -\\frac{t}{\\tau}",
     "T^2 \\propto r^3",
     "\\frac{d}{dt}\\left(\\tfrac12 m v^2\\right) = F v",
+    "\\Delta\\left(\\tfrac12 m v^2\\right) = F x",
     "\\begin{aligned} x &= v t \\\\ &= \\qty{3}{m} \\end{aligned}",
     "x = v t, \\quad t > 0",
     "\\frac{\\partial p}{\\partial x} = -\\rho g",
