@@ -48,6 +48,8 @@ from .refs import CITE
 
 META = ("source", "source_hash", "translator", "reviewed_by")
 _SPEC_TEXT = ("title",)          # the attributes of a block that are reader text
+_BLOCK_TEXT = ("title", "alt")   # the attributes of a block opening that a translation changes: the alt text of a
+#                                  figure is in the language of the page
 _YAML_TEXT = ("title", "description")    # the keys of a volume.yaml that are reader text; a translation may have a
 #                                          description when English has none
 _TEXT = re.compile(r"\\(?:text|textrm|textit|textbf|textsf|texttt|mbox|intertext)\s*\{(?:[^{}]|\{[^{}]*\})*\}")
@@ -111,7 +113,8 @@ class Item:
 
 
 def _block(spec: str) -> str:
-    """A block opening without its translated parts: the name in parentheses, the title and the lean reason."""
+    """A block opening without its translated parts: the name in parentheses, the title, the alt text and the lean
+    reason."""
     from .md import _SPEC, attrs
 
     m = _SPEC.match(spec)
@@ -121,7 +124,7 @@ def _block(spec: str) -> str:
     a = attrs(braces or plain or "")
     if braces and not a:              # {.class #id} forms: keep them as they are
         a = {"": braces.strip()}
-    for k in _SPEC_TEXT:
+    for k in _BLOCK_TEXT:
         a.pop(k, None)
     if "lean" in a and a["lean"].startswith("none"):
         a["lean"] = "none"

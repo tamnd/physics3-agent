@@ -14,6 +14,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 - The printed name of an exercise is "Problem" (in Vietnamese "Bài tập"), and the level of a problem is 1 to 3, not 1 to 4.
 - The problems of Z0 have their kinds and answers, and its figures have alt text.
+- I001 does not compare `alt=` on a block: the alt text of a figure is reader text, as the title is, and a translation may change it or leave it out.
 
 ## [0.1.0] - 2026-12-18
 
