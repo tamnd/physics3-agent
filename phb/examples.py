@@ -41,7 +41,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from . import dims, quantities
+from . import constants, dims, quantities
 from .concepts import closure
 from .content import Volume
 from .diag import Diags
@@ -270,5 +270,5 @@ def check_volume(book, v: Volume, diags: Diags, qs: quantities.Quantities | None
         for kind, fs in blocks(quantities.formulas(f.body, f.line0)):
             scope = Values(qs, place, vols)
             for line, code, msg in check_block(fs, kind == "estimate", scope, expand):
-                diags.fault(f.rel, line, 1, code, msg, _HINTS[code])
+                constants.say(diags)(f.rel, line, 1, code, msg, _HINTS[code])
 

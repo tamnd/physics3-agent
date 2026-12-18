@@ -17,6 +17,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ### Changed
 
+- U001 to U008 and N001 to N003 are warnings while the writers convert the text to `\qty{}{}` and `\const{}`, so that the main branch of the handbook stays clean. The commit of phb v0.2.0 sets `UNITS_ARE_FAULTS` in `phb/constants.py`, and they are faults again.
 - The printed name of an exercise is "Problem" (in Vietnamese "Bài tập"), and the level of a problem is 1 to 3, not 1 to 4.
 - The problems of Z0 have their kinds and answers, and its figures have alt text.
 - I001 does not compare `alt=` on a block: the alt text of a figure is reader text, as the title is, and a translation may change it or leave it out.
