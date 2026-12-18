@@ -14,6 +14,8 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 - The check of the computed examples and the estimates (#7, `phb/examples.py`). In an `example` or an `estimate` block, an input is a relation as $h = \qty{20}{m}$, $\Delta t = \qty{2.5}{s}$ or $g = \const{g_n}$, and a result is a relation with a formula and a printed value, as $v = \sqrt{2 g h} = \qty{19.8}{m/s}$. phb computes each result from the inputs of the block, the results before it and the constants of `constants.yaml`. A result before an input of the block uses that input. In an example, a value after `=`, `\approx` or `\simeq` is the computed one at the printed precision (N002), and a value after `\sim` is within a factor of 3; in an estimate, each value is within a factor of 3 (N003). A result that phb cannot compute is N001, but a relation with the value 0 (a condition) and a relation with no `\qty` whose left side is not one symbol (an equation for an unknown) are left. The units check reads a number with groups of digits, as `384\,400` and `1.523\,69`, as one number.
 - H001 to H003, the safety check of the labs (`phb/safety.py`): a safety block in each home lab, `adult=true` in an elementary or a middle volume for heat, a sharp tool, small parts, or water and electricity, and nothing of the never list of section 41.6 of the plan. The words are in English and Vietnamese (`phb/i18n/*/safety.yaml`), and `phb check --lang vi` checks a Vietnamese lab with the Vietnamese words.
 - `phb roadmap check`: the checks of the roadmap of the plan (`docs/plan/roadmap/` of the handbook), with the output of the prototype `tools/catalogue.py check`, `tools/catalogue.py coverage` and `tools/regen.py --check`. `phb roadmap regen` writes the generated tables, and `phb roadmap print CMD` prints one of them. phb reads the catalogue as data and runs no code of the handbook. `PHB_ROADMAP` names the `roadmap.yaml` of Math 3.0 for the check of the `math3:` codes (the prototype reads `MATH3_ROADMAP`).
+- `phb.figlib.physics`, the physics kit for figures: forces (with a colour for each kind of force), components and sums of vectors, free-body diagrams, blocks, balls, carts, stick people, the sign of a centre of mass, surfaces, springs, pulleys, ropes over pulleys, inclines, the field lines and the equipotentials of point charges, circuit parts (resistor, capacitor, inductor, battery, switch, meter, lamp, current), plot frames with units, frames for a plot in a box of a drawing (`Frame`), energy bars, error bars, a weighted straight-line fit, CSV tables, orbits by Kepler's equation, conics of any eccentricity and the paths of projectiles. The helpers cover what the chapters of M1 drew with their own code. Import it with `from phb.figlib import physics as ph`. Ten new examples are in the gallery, and `tests/test_figlib_physics.py` tests the kit.
+- In Vietnamese figures (`phb figs --lang vi`) a decimal point in a label becomes a decimal comma: `0.5` becomes `0{,}5` in math and `0,5` in text. The coordinates of the drawing do not change.
 
 ### Changed
 
@@ -31,24 +33,22 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 - A picture in a page of the reader has no `style` attribute and no `<style>` element, which the Content-Security-Policy of the site blocks and `check_site.py` refuses: each declaration of a matplotlib picture becomes a presentation attribute, and a `<style>` with only a rule for `*` goes to the `<svg>` element.
 
+### Fixed
+
+- `phb figs` finds a figure whose `@figure(...)` goes on to more lines, as with a long `alt` text. Before, such a program failed with "no @figure".
+
 ## [0.1.0] - 2026-12-18
 
 ### Added
 
 - The physics blocks of the content format: `law`, `model`, `derivation`, `estimate`, `experiment`, `lab`, `safety`, `simulation`, `misconception` and `state` (phb/blocks.py). Laws, models, derivations, estimates, experiments, labs and simulations take a number from the counter of the statements; a law, a model and a derivation take a Lean tie as a statement does. Each block has its LaTeX environment, its EPUB style and its words in English and Vietnamese. S004 checks the attributes of a lab (`kind`, `kit`, `data`, `adult`), the program of a simulation (`sim`) and that a safety block is inside a lab.
 - K001 to K006: the evidence of a law, the source of an experiment, the program, the test and the README of a simulation in `sims/<code>/<name>/`, the section or the lab of a misconception, the volume, the date and the sources of a state, and the moving figure that `interactive=<name>` on a figure or a simulation names in the registry `site/figures/`.
-- `phb.figlib.physics`, the physics kit for figures: forces (with a colour for each kind of force), components and sums of vectors, free-body diagrams, blocks, balls, carts, stick people, the sign of a centre of mass, surfaces, springs, pulleys, ropes over pulleys, inclines, the field lines and the equipotentials of point charges, circuit parts (resistor, capacitor, inductor, battery, switch, meter, lamp, current), plot frames with units, frames for a plot in a box of a drawing (`Frame`), energy bars, error bars, a weighted straight-line fit, CSV tables, orbits by Kepler's equation, conics of any eccentricity and the paths of projectiles. The helpers cover what the chapters of M1 drew with their own code. Import it with `from phb.figlib import physics as ph`. Ten new examples are in the gallery, and `tests/test_figlib_physics.py` tests the kit.
-- In Vietnamese figures (`phb figs --lang vi`) a decimal point in a label becomes a decimal comma: `0.5` becomes `0{,}5` in math and `0,5` in text. The coordinates of the drawing do not change.
 
 ### Changed
 
 - L006: while `lean/book.json` does not exist, a `::: lean` box with no tie is a warning, not a fault, so that the writers can put the boxes in before physics3-lean exports the file. It is a fault again once the file exists.
 - The accent of the figures is the rust red A1381B of the site in every volume (`accent`, also named `rust`), in place of the teal hue of the shelf. `style.ACCENT_DARK` F2A07F is the accent of the site in dark mode, for a dark variant of a figure; phb draws none yet. The shelf hue of a volume is in `style.shelf_accent()`, and the PDF headings still use it. The cache of a figure does not follow the library: draw the figures again with `phb figs --volume <code> --force`.
 - A label is at least 9 pt (`style.LABEL_MIN`), and a number on a tick at least 8 pt (`style.TICK_MIN`, `label(..., tick=True)`): a program that asks for a smaller size gets these. The words of a grey label are in `mutedtext` 4B5563, a darker grey than the grey lines. A `\frac` in a label is set at the size of the label, as `\dfrac` (not on a tick).
-
-### Fixed
-
-- `phb figs` finds a figure whose `@figure(...)` goes on to more lines, as with a long `alt` text. Before, such a program failed with "no @figure".
 
 ## [0.0.2] - 2026-12-17
 
