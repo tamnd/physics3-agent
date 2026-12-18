@@ -83,7 +83,9 @@ class Program:
 
 
 PROGRAM = re.compile(r"^(?:@(?:\w+\.)?figure\(|def (?:tikz|draw)\()", re.M)
-DECORATOR = re.compile(r"""^@(?:\w+\.)?figure\(\s*["']([A-Za-z0-9][\w-]*)["'][^\n]*\n(?:@[^\n]*\n)*def\s+(\w+)""", re.M)
+# The arguments of @figure may go on to indented lines (a long alt text), and other decorators may follow.
+DECORATOR = re.compile(r"""^@(?:\w+\.)?figure\(\s*["']([A-Za-z0-9][\w-]*)["'][^\n]*\n(?:[ \t][^\n]*\n|@[^\n]*\n)*"""
+                       r"""def\s+(\w+)""", re.M)
 
 
 def scan(path: str, code: str) -> list[Program]:
@@ -652,10 +654,10 @@ def _png_replace(data: bytes, old: str, new: str) -> bytes | None:
 
 # ---------------------------------------------------------------------------------------------- the run
 def _produce(p: Program, loaded: dict, base: str, alts: dict[str, str], words: dict[str, str] | None = None,
-             found: list[str] | None = None) -> str | None:
+             found: list[str] | None = None, comma: bool = False) -> str | None:
     """Draw the figure of a program into base.pdf and base.svg (or base.png), or give back its TikZ picture for
     compile_tikz. With `words` (a translation map), each label of the map is in its translation, and `found` gets the
-    labels that need one."""
+    labels that need one. With comma=True the numbers of the TikZ labels get a decimal comma."""
     from .figlib import i18n
 
     capture = words is not None or found is not None
@@ -668,7 +670,8 @@ def _produce(p: Program, loaded: dict, base: str, alts: dict[str, str], words: d
     def tikz(t: str) -> str:
         if capture:
             found.extend(x for x in i18n.labels(t, words) if x not in found)
-        return i18n.translate(t, words) if words else t
+        t = i18n.translate(t, words) if words else t
+        return i18n.decimal_comma(t) if comma else t
 
     def labels():
         return i18n.matplotlib_labels(words, found) if capture else contextlib.nullcontext()
@@ -887,7 +890,7 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
             continue
         os.makedirs(os.path.dirname(base), exist_ok=True)
         try:
-            t = _produce(p, loaded, base, {}, i18n.load(side))
+            t = _produce(p, loaded, base, {}, i18n.load(side), comma=folder in i18n.DECIMAL_COMMA)
         except Exception as e:
             print(f"figure {p.code}/{p.name} ({folder}): {type(e).__name__}: {e}", file=sys.stderr)
             failed.append(f"{p.code}/{p.name}")

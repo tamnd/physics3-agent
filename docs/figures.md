@@ -72,9 +72,41 @@ Other modules:
 - `space`: `Camera(azimuth, elevation, target)`, depth order, `box_edges` and `best_view(normals)`.
 - `school`: `kid`, counters and `dots`, `die`, `ten_frame`, `tally`, `base_ten`, `number_track` and `jumps`, `hundred_square`, `bar` and `compare_bars`, `balance`, `machine` and `machine_box`, `array`, `fraction_strip`, `fraction_circle`, `coordinate_grid`, and the icons `car`, `road`, `apple` and `coin`. Each one takes numbers and draws from them.
 - `linalg`: `parallelogram`, `lattice`, `combination`, `unit_square` (the image of the unit square and its area), `planes_meet` (three planes in depth order, cut to a box, each in its own light tint and with its own outline through `edges`, the meeting set in the accent), `row_reduction` and `complex_plane`.
+- `physics`: the physics kit, described below.
 - `mpl`: `setup`, `new`, `save` and `accent` for matplotlib, with the fonts of the book and output that is the same at each run.
 
 The old forms of a program still work: a module with a function `tikz()` that gives back the body of a TikZ picture, or with `draw(base)` that writes `base.pdf` and `base.svg` (or `base.png`) itself. `picture(canvas, w, h)` gives the TikZ of a canvas for a `tikz()` function.
+
+## The physics kit
+
+`from phb.figlib import physics as ph`
+
+Each helper draws on a canvas in the units of the drawing and computes what it draws from its numbers: the tangent points of a rope on a pulley, the field lines by integration of the field, the fit by weighted least squares, the orbit from `a` and `e`. The main object is in the accent; the set-up is in ink and grey. Labels are math, as `"m g"`; a label with words goes through the file of labels of the figure, so no helper draws a word by itself. The gallery shows each group with its program.
+
+| Group | Helpers |
+| --- | --- |
+| Vectors | `force` (a thick arrow in the accent, gives the tip; `kind="weight"` and the other keys of `FORCES` give each kind of force its own series colour, as M1 does), `components` (the two components along a tilted axis, with dashed helper lines), `tip_to_tail` (gives the sum), `dimension` (a length with a label), `coord_axes` (small x and y axes at any angle) |
+| Bodies | `block`, `ball`, `particle`, `cart` (a body on two wheels, at any angle, gives a `Body`), `person` (a stick person, gives the hand), `cm_mark` (the sign of a centre of mass), `free_body(c, [(v, label), ...], body="point"\|"block"\|"ball", net=...)` (gives the net force; draws it dashed when `net` is a label) |
+| Set-ups | `surface`, `ground`, `ceiling`, `wall`, `spring` (gives its length), `pulley`, `rope`, `rope_over` (a rope over a pulley on its tangent points, gives the length of the rope), `incline` (gives a `Slope`), `block_on` (a block that sits on a slope) |
+| Fields | `field_at`, `potential_at`, `charge` (+ in the accent, - in ink), `field_lines` (lines from the positive charges, with arrows, integrated with RK4), `contour`, `equipotentials` (dashed grey) |
+| Circuits | `wire`, `junction`, `resistor` (zigzag, or a box with `iec=True`), `capacitor`, `inductor`, `battery` (the long plate is +), `switch`, `meter` (V, A, or any letter), `lamp`, `current` (an arrow on a wire) |
+| Plots | `quantity("t", "s")` gives `t\;(\mathrm{s})`, `plot_frame` (axes with ticks, units and a light grid), `Frame(c, xr, yr, box)` (a plot in a box of a drawing, beside a set-up or another plot, with `axes`, `curve`, `point`, `errorbars` and `fit_line` in the units of the data), `energy_bars` (bars of energy or momentum with a dashed total), `errorbars`, `linear_fit` (weighted least squares, gives a `Fit` with slope, intercept, their errors and chi^2), `fit_line`, `read_table` (a CSV file with a header, for the output of a simulation) |
+| Orbits and paths | `ellipse`, `kepler` and `true_anomaly` (Kepler's equation by Newton's method), `orbit` (gives an `Orbit` with `point(nu)`, `at_time(frac)`, the foci and the apsides), `semi_axes`, `swept_area` (gives the area), `conic(p, e)` (the points of any orbit, open ones up to `rmax`), `projectile(v0, angle, h0)` (the path with no air down to the ground) |
+
+A short example, a block on a slope with its weight and the normal force:
+
+```python
+from phb.figlib import HALF, figure
+from phb.figlib import physics as ph
+
+
+@figure("m1-block-slope", size=(HALF, 1.6))
+def block_slope(c):
+    s = ph.incline(c, base=3.6, angle=25)
+    b = ph.block_on(c, s, 2.2)
+    ph.force(c, b.center, (0, -1.4), "m g")
+    ph.force(c, b.center, 1.4 * s.n, "N")
+```
 
 ## Pictures beside the programs
 
@@ -106,7 +138,7 @@ A figure program keeps its English labels. The labels of a language are in a fil
 "(b) two lines": "(b) hai dòng"
 ```
 
-Write the label as `phb check --lang vi` prints it in I006, with its math as it is. A label with no entry or with an empty entry stays English. `phb figs --volume S11 --lang vi` draws each figure that has a file of labels again with the translations, into `.cache/figs/<code>/<name>.vi.pdf` and `.vi.svg`, writes `figs/<code>/<name>.vi.svg` beside the English picture with the same record, and removes the pictures whose file of labels is gone. Commit the picture with the file of labels; I006 warns when it is missing or older than its program. The stamp of a picture covers its file of labels, so a change of a translation draws it again. The Vietnamese PDF, EPUB and web reader use the picture of the language when there is one, and else the English picture. The code is in `phb/figlib/i18n.py`.
+Write the label as `phb check --lang vi` prints it in I006, with its math as it is. A label with no entry or with an empty entry stays English. `phb figs --volume S11 --lang vi` draws each figure that has a file of labels again with the translations, into `.cache/figs/<code>/<name>.vi.pdf` and `.vi.svg`, writes `figs/<code>/<name>.vi.svg` beside the English picture with the same record, and removes the pictures whose file of labels is gone. In Vietnamese the decimal point of a number in a label becomes a decimal comma (`0.5` becomes `0{,}5` in math and `0,5` in text); the coordinates of the drawing do not change. A figure with numbers but no words needs a file of labels too, so that it gets the commas; a file with only a comment line is enough. Commit the picture with the file of labels; I006 warns when it is missing or older than its program. The stamp of a picture covers its file of labels, so a change of a translation draws it again. The Vietnamese PDF, EPUB and web reader use the picture of the language when there is one, and else the English picture. The code is in `phb/figlib/i18n.py`.
 
 ## From a figure to its program, and back
 
@@ -126,4 +158,4 @@ The first line of the docstring of each program (or of each decorated function) 
 
 - `uv sync --extra plots` installs matplotlib for `backend="mpl"`. The TikZ figures need only numpy, Tectonic and poppler (`pdfseparate`, `pdftocairo`).
 - `uv run python scripts/gallery.py` draws every example of `docs/figures/examples/` into small PNGs in `docs/figures/` and writes [figures/gallery.md](figures/gallery.md).
-- `uv run pytest tests/test_figlib.py` tests the geometry, the depth order, the colour check, the canvas, the kits, the records and F003.
+- `uv run pytest tests/test_figlib.py tests/test_figlib_physics.py` tests the geometry, the depth order, the colour check, the canvas, the kits (the physics kit too), the records and F003.
