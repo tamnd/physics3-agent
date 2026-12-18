@@ -85,13 +85,13 @@ Each helper draws on a canvas in the units of the drawing and computes what it d
 
 | Group | Helpers |
 | --- | --- |
-| Vectors | `force` (a thick arrow in the accent, gives the tip), `components` (the two components along a tilted axis, with dashed helper lines), `tip_to_tail` (gives the sum), `dimension` (a length with a label), `coord_axes` (small x and y axes at any angle) |
-| Bodies | `block`, `ball`, `particle`, `free_body(c, [(v, label), ...], body="point"\|"block"\|"ball", net=...)` (gives the net force; draws it dashed when `net` is a label) |
+| Vectors | `force` (a thick arrow in the accent, gives the tip; `kind="weight"` and the other keys of `FORCES` give each kind of force its own series colour, as M1 does), `components` (the two components along a tilted axis, with dashed helper lines), `tip_to_tail` (gives the sum), `dimension` (a length with a label), `coord_axes` (small x and y axes at any angle) |
+| Bodies | `block`, `ball`, `particle`, `cart` (a body on two wheels, at any angle, gives a `Body`), `person` (a stick person, gives the hand), `cm_mark` (the sign of a centre of mass), `free_body(c, [(v, label), ...], body="point"\|"block"\|"ball", net=...)` (gives the net force; draws it dashed when `net` is a label) |
 | Set-ups | `surface`, `ground`, `ceiling`, `wall`, `spring` (gives its length), `pulley`, `rope`, `rope_over` (a rope over a pulley on its tangent points, gives the length of the rope), `incline` (gives a `Slope`), `block_on` (a block that sits on a slope) |
 | Fields | `field_at`, `potential_at`, `charge` (+ in the accent, - in ink), `field_lines` (lines from the positive charges, with arrows, integrated with RK4), `contour`, `equipotentials` (dashed grey) |
 | Circuits | `wire`, `junction`, `resistor` (zigzag, or a box with `iec=True`), `capacitor`, `inductor`, `battery` (the long plate is +), `switch`, `meter` (V, A, or any letter), `lamp`, `current` (an arrow on a wire) |
-| Plots | `quantity("t", "s")` gives `t\;(\mathrm{s})`, `plot_frame` (axes with ticks, units and a light grid), `errorbars`, `linear_fit` (weighted least squares, gives a `Fit` with slope, intercept, their errors and chi^2), `fit_line`, `read_table` (a CSV file with a header, for the output of a simulation) |
-| Orbits | `ellipse`, `kepler` and `true_anomaly` (Kepler's equation by Newton's method), `orbit` (gives an `Orbit` with `point(nu)`, `at_time(frac)`, the foci and the apsides), `semi_axes`, `swept_area` (gives the area) |
+| Plots | `quantity("t", "s")` gives `t\;(\mathrm{s})`, `plot_frame` (axes with ticks, units and a light grid), `Frame(c, xr, yr, box)` (a plot in a box of a drawing, beside a set-up or another plot, with `axes`, `curve`, `point`, `errorbars` and `fit_line` in the units of the data), `energy_bars` (bars of energy or momentum with a dashed total), `errorbars`, `linear_fit` (weighted least squares, gives a `Fit` with slope, intercept, their errors and chi^2), `fit_line`, `read_table` (a CSV file with a header, for the output of a simulation) |
+| Orbits and paths | `ellipse`, `kepler` and `true_anomaly` (Kepler's equation by Newton's method), `orbit` (gives an `Orbit` with `point(nu)`, `at_time(frac)`, the foci and the apsides), `semi_axes`, `swept_area` (gives the area), `conic(p, e)` (the points of any orbit, open ones up to `rmax`), `projectile(v0, angle, h0)` (the path with no air down to the ground) |
 
 A short example, a block on a slope with its weight and the normal force:
 

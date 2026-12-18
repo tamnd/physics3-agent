@@ -52,9 +52,21 @@ def _deg(v) -> float:
 
 
 # ---------------------------------------------------------------------------------------------- vectors
+# The colour of each kind of force. A volume that keeps these colours lets a reader follow a force from one diagram
+# to the next (M1 does): force(c, p, v, "m g", kind="weight"). They are series colours, so a figure that uses them
+# draws nothing in the accent (the library allows one or the other).
+FORCES = {"weight": "series1", "friction": "series2", "normal": "series3", "tension": "series4", "spring": "series4",
+          "drag": "series5", "push": "ink"}
+
+
 def force(c: Canvas, p, v, label: str | None = None, color: str = "accent", width: float = FORCE, at: float = 1.0,
-          pos="auto", dash: str = "solid"):
-    """The force (or any vector) v drawn from the point p, with its label near the tip. Gives back the tip."""
+          pos="auto", dash: str = "solid", kind: str | None = None):
+    """The force (or any vector) v drawn from the point p, with its label near the tip. kind (a key of FORCES, as
+    "weight" or "normal") gives the colour of that kind of force in place of color. Gives back the tip."""
+    if kind is not None:
+        if kind not in FORCES:
+            raise ValueError(f"a kind of force is one of {', '.join(FORCES)}, not {kind}")
+        color = FORCES[kind]
     p, v = A(p), A(v)
     c.arrow(p, p + v, color=color, width=width, label=label, at=at, pos=pos, dash=dash)
     return p + v
@@ -180,6 +192,48 @@ def ball(c: Canvas, center=(0, 0), r: float = 0.25, label: str | None = None, co
 def particle(c: Canvas, p=(0, 0), label: str | None = None, pos="auto", color: str = "ink", r: float = 2.4):
     """A point mass: a dot (r in points) with its label."""
     c.point(p, label, pos=pos, color=color, r=r)
+
+
+def cart(c: Canvas, p=(0, 0), w: float = 1.0, h: float = 0.35, r: float | None = None, angle: float = 0.0,
+         label: str | None = None, color: str = "accent", k: float = 0.8) -> Body:
+    """A cart (the trolley of a track, a toy car) seen from the side: a body of width w and height h on two wheels
+    of radius r (0.1 w if not given). The wheels stand on the line through p at `angle` degrees, and p is under the
+    middle of the cart. Gives back the Body, so that forces can start at its sides and corners."""
+    r = 0.1 * w if r is None else r
+    t = math.radians(angle)
+    u, n = np.array([math.cos(t), math.sin(t)]), np.array([-math.sin(t), math.cos(t)])
+    b = block(c, A(p) + (1.5 * r + h / 2) * n, w, h, angle=angle, label=label, fill=color, k=k)
+    for s in (-0.3, 0.3):
+        c.circle(A(p) + s * w * u + r * n, r, color="ink", width=PART, fill="white")
+    return b
+
+
+def cm_mark(c: Canvas, p, r: float = 0.1, label: str | None = None, pos="above right"):
+    """The sign of a centre of mass: a circle in four quarters, with two opposite quarters in ink."""
+    p = A(p)
+    c.circle(p, r, color="ink", width=style.CTRL, fill="white")
+    for a0 in (0, 180):
+        t = np.radians(a0 + np.linspace(0, 90, 9))
+        c.path([p, *(p + r * np.stack([np.cos(t), np.sin(t)], axis=1))], color=None, closed=True, fill="ink")
+    if label:
+        c.label(p, label, pos=pos, gap=3)
+
+
+def person(c: Canvas, p=(0, 0), h: float = 1.8, arm: float = -60.0, lean: float = 0.0, color: str = "ink"):
+    """A stick person of height h with the feet at p: a head, a body, two legs and two arms. arm is the angle in
+    degrees of the front arm (0 points forward, to the right; -60 hangs down), and lean moves the head forward.
+    Gives back the hand of the front arm, where a push or a pull starts."""
+    x, y = A(p)
+    hr = 0.11 * h
+    hip, neck = np.array([x, y + 0.48 * h]), np.array([x + lean, y + 0.78 * h])
+    c.circle(neck + (0, hr + 0.02 * h), hr, color=color, width=style.VECTOR, fill="white")
+    for q in (neck, (x - 0.13 * h, y), (x + 0.13 * h, y)):
+        c.path([hip, q], color=color, width=style.CURVE)
+    sh = neck - (0, 0.05 * h)
+    hand = sh + 0.32 * h * np.array([math.cos(math.radians(arm)), math.sin(math.radians(arm))])
+    c.path([sh, hand], color=color, width=style.CURVE)
+    c.path([sh, sh + (-0.12 * h, -0.26 * h)], color=color, width=style.CURVE)
+    return hand
 
 
 def free_body(c: Canvas, forces, at=(0, 0), body: str = "point", size=(1.0, 0.7), angle: float = 0.0,
@@ -414,7 +468,7 @@ def charge(c: Canvas, p, q: float, r: float = 0.16, label: str | None = None):
     col = "accent" if q > 0 else "ink"
     c.circle(p, r, color=None, fill=tint(col, 0.8), layer=FILL)
     c.circle(p, r, color=col, width=PART)
-    c.label(p, "+" if q > 0 else "-", pos="center", color=col, gap=0, size="footnotesize")
+    c.label(p, "+" if q > 0 else "-", pos="center", color=col, gap=0, size="footnotesize", tick=True)
     if label:
         c.label(A(p) + (r * 0.8, r * 0.8), label, pos="above right", color=col)
 
@@ -659,7 +713,8 @@ def battery(c: Canvas, p, q, label: str | None = None, cells: int = 1, size: flo
         c.path([neg - plate * 0.5 * n, neg + plate * 0.5 * n], color=color, width=2.2)
         c.path([posp - plate * n, posp + plate * n], color=color, width=PART)
     if signs:
-        c.label(b - plate * 1.15 * side * n + 0.08 * u, "+", pos="center", color=color, size="footnotesize", gap=0)
+        c.label(b - plate * 1.15 * side * n + 0.08 * u, "+", pos="center", color=color, size="footnotesize", gap=0,
+                tick=True)
 
 
 def switch(c: Canvas, p, q, label: str | None = None, closed: bool = False, size: float = 0.6, color: str = "ink",
@@ -715,31 +770,126 @@ def plot_frame(c: Canvas, x0: float, x1: float, y0: float, y1: float, x: str = "
     """The frame of a plot of data: an x axis along the bottom (y = y0) and a y axis along the left (x = x0), with
     arrows, ticks with their numbers, and the names of the quantities with their units at the ends of the axes.
     xticks and yticks are lists, or None for nice steps. grid=True draws a light grid at the ticks. Use it in a
-    figure with aspect="auto", so that each axis has its own scale."""
-    xt = ticks(x0, x1) if xticks is None else list(xticks)
-    yt = ticks(y0, y1) if yticks is None else list(yticks)
-    ox, oy = over * (x1 - x0), over * (y1 - y0)
-    if grid:
-        for t in xt:
-            c.path([(t, y0), (t, y1)], color="light", width=style.GRID, layer=BACK)
-        for t in yt:
-            c.path([(x0, t), (x1, t)], color="light", width=style.GRID, layer=BACK)
-    c.path([(x0, y0), (x1 + ox, y0)], color="ink", width=style.AXIS, arrow="->", layer=BACK)
-    c.path([(x0, y0), (x0, y1 + oy)], color="ink", width=style.AXIS, arrow="->", layer=BACK)
-    for i, t in enumerate(xt):
-        c.tick((t, y0), (0, 1))
-        lab = xticklabels[i] if xticklabels else fmt(t)
-        if lab != "":
-            c.label((t, y0), lab, pos="below", size="footnotesize", gap=2.6)
-    for i, t in enumerate(yt):
-        c.tick((x0, t), (1, 0))
-        lab = yticklabels[i] if yticklabels else fmt(t)
-        if lab != "":
-            c.label((x0, t), lab, pos="left", size="footnotesize", gap=2.6)
-    if x:
-        c.label((x1 + ox, y0), quantity(x, xunit), pos="right", gap=3)
-    if y:
-        c.label((x0, y1 + oy), quantity(y, yunit), pos="right", gap=4)
+    figure with aspect="auto", so that each axis has its own scale; use a Frame for a plot in a part of a drawing."""
+    Frame(c, (x0, x1), (y0, y1)).axes(x, y, xunit, yunit, xticks, yticks, xticklabels, yticklabels, grid=grid,
+                                      over=(over * (x1 - x0), over * (y1 - y0)))
+
+
+class Frame:
+    """A plot in a box of the drawing: the data range xr by yr fills the box (bx0, by0, bx1, by1), so that one figure
+    can hold a set-up and a plot, or several plots with their own scales, in the units of the drawing. With no box
+    the data are the units of the drawing. Call the frame to map data to the drawing: f(2.0, 9.8).
+
+        f = ph.Frame(c, (0, 4), (0, 20), box=(5, 0, 9, 3))
+        f.axes("t", "v", "s", "m/s", xticks=range(5), yticks=(0, 10, 20))
+        f.curve(lambda t: 9.81 * t, 0, 2, label="v = g t")
+        f.errorbars(ts, vs, yerr=0.5)
+    """
+
+    def __init__(self, c: Canvas, xr, yr, box=None):
+        self.c, self.xr, self.yr = c, tuple(xr), tuple(yr)
+        self.box = (xr[0], yr[0], xr[1], yr[1]) if box is None else tuple(box)
+        self.kx = (self.box[2] - self.box[0]) / (xr[1] - xr[0])
+        self.ky = (self.box[3] - self.box[1]) / (yr[1] - yr[0])
+
+    def __call__(self, x, y) -> np.ndarray:
+        return np.array([self.box[0] + (x - self.xr[0]) * self.kx, self.box[1] + (y - self.yr[0]) * self.ky])
+
+    def pts(self, xs, ys) -> np.ndarray:
+        """The points (x, y) of the data in the drawing, as an array n x 2."""
+        return np.stack([self.box[0] + (np.asarray(xs, float) - self.xr[0]) * self.kx,
+                         self.box[1] + (np.asarray(ys, float) - self.yr[0]) * self.ky], axis=1)
+
+    def fn(self, f, x0=None, x1=None, n: int = 200) -> np.ndarray:
+        """The graph of y = f(x) from x0 to x1 (default the range of the frame) in the drawing."""
+        xs = np.linspace(self.xr[0] if x0 is None else x0, self.xr[1] if x1 is None else x1, n + 1)
+        return self.pts(xs, [f(x) for x in xs])
+
+    def axes(self, x: str = "x", y: str = "y", xunit: str = "", yunit: str = "", xticks=None, yticks=None,
+             xticklabels=None, yticklabels=None, grid: bool = True, over=0.25, xat=None, yat=None):
+        """The two axes with arrows, ticks and their numbers, and the names of the quantities with their units.
+        The x axis is at y = xat (default the bottom of the range) and the y axis at x = yat (default the left).
+        xticks and yticks are lists of data values, or None for nice steps; a label "" leaves a tick bare. over is
+        how far (units of the drawing, or a pair for x and y) the arrows go past the box."""
+        c = self.c
+        (x0, x1), (y0, y1) = self.xr, self.yr
+        xat = y0 if xat is None else xat
+        yat = x0 if yat is None else yat
+        ox, oy = over if isinstance(over, tuple | list) else (over, over)
+        xt = ticks(x0, x1) if xticks is None else list(xticks)
+        yt = ticks(y0, y1) if yticks is None else list(yticks)
+        if grid:
+            for t in xt:
+                c.path([self(t, y0), self(t, y1)], color="light", width=style.GRID, layer=BACK)
+            for t in yt:
+                c.path([self(x0, t), self(x1, t)], color="light", width=style.GRID, layer=BACK)
+        c.path([self(x0, xat), self(x1, xat) + (ox, 0)], color="ink", width=style.AXIS, arrow="->", layer=BACK)
+        c.path([self(yat, y0), self(yat, y1) + (0, oy)], color="ink", width=style.AXIS, arrow="->", layer=BACK)
+        for i, t in enumerate(xt):
+            c.tick(self(t, xat), (0, 1))
+            lab = xticklabels[i] if xticklabels else fmt(t)
+            if lab != "":
+                c.label(self(t, xat), lab, pos="below", size="footnotesize", gap=2.6, tick=True)
+        for i, t in enumerate(yt):
+            c.tick(self(yat, t), (1, 0))
+            lab = yticklabels[i] if yticklabels else fmt(t)
+            if lab != "":
+                c.label(self(yat, t), lab, pos="left", size="footnotesize", gap=2.6, tick=True)
+        if x:
+            c.label(self(x1, xat) + (ox, 0), quantity(x, xunit), pos="right", gap=3)
+        if y:
+            c.label(self(yat, y1) + (0, oy), quantity(y, yunit), pos="right", gap=4)
+
+    def curve(self, f, x0=None, x1=None, color: str = "accent", width: float = style.CURVE, dash: str = "solid",
+              label: str | None = None, at: float = 0.85, pos="auto", n: int = 200) -> np.ndarray:
+        """The graph of y = f(x), or of the data when f is a pair (xs, ys), with its label at the fraction `at` of
+        the points. Gives back the points in the drawing."""
+        pts = self.pts(*f) if isinstance(f, tuple | list) else self.fn(f, x0, x1, n)
+        self.c.path(pts, color=color, width=width, dash=dash)
+        if label:
+            self.c.label(pts[min(len(pts) - 1, int(at * (len(pts) - 1)))], label, pos=pos, color=color)
+        return pts
+
+    def point(self, x, y, label: str | None = None, **kw):
+        """A dot at the data point (x, y); the keywords go to Canvas.point."""
+        self.c.point(self(x, y), label, **kw)
+
+    def errorbars(self, xs, ys, yerr=None, xerr=None, **kw):
+        """Data with error bars (see errorbars), in the data units of the frame."""
+        p = self.pts(xs, ys)
+        errorbars(self.c, p[:, 0], p[:, 1], None if yerr is None else np.asarray(yerr, float) * abs(self.ky),
+                  None if xerr is None else np.asarray(xerr, float) * abs(self.kx), **kw)
+
+    def fit_line(self, fit, x0: float, x1: float, **kw):
+        """The line of a fit (see fit_line) from x0 to x1, in the data units of the frame."""
+        p, q = self(x0, fit(x0)), self(x1, fit(x1))
+        slope = (q[1] - p[1]) / (q[0] - p[0])
+        fit_line(self.c, Fit(slope, p[1] - slope * p[0], 0.0, 0.0, 0.0, 0), p[0], q[0], **kw)
+
+
+def energy_bars(c: Canvas, p, values, labels=None, colors=None, scale: float = 1.0, w: float = 0.3, gap: float = 0.1,
+                total: float | None = None, total_label: str | None = None) -> float:
+    """A bar chart of energies (or of momenta) with its base line at p: one bar of height scale * value for each
+    value, a negative value going down, with its name below (labels, math or words through the sidecar). colors are
+    palette names (default the accent for each bar; series colours in a figure with no accent). total draws a dashed
+    line at that value across the bars, the total that stays the same. Gives back the x of the right end."""
+    x, y0 = A(p)
+    x_start = x
+    for i, v in enumerate(values):
+        col = colors[i] if colors else "accent"
+        if abs(v) > 1e-12:
+            c.path([(x, y0), (x + w, y0), (x + w, y0 + scale * v), (x, y0 + scale * v)], color=col, width=style.CTRL,
+                   closed=True, fill=tint(col, 0.65))
+        if labels and labels[i]:
+            c.label((x + w / 2, y0 + min(0.0, scale * v)), labels[i], pos="below", gap=2)
+        x += w + gap
+    c.path([(x_start - gap, y0), (x, y0)], color="ink", width=style.AXIS)
+    if total is not None:
+        c.path([(x_start - gap, y0 + scale * total), (x, y0 + scale * total)], color="muted", width=style.CONSTR,
+               dash="dashed")
+        if total_label:
+            c.label((x, y0 + scale * total), total_label, pos="right", color="muted")
+    return x
 
 
 def errorbars(c: Canvas, xs, ys, yerr=None, xerr=None, color: str = "ink", r: float = 1.8, cap: float = 3.0,
@@ -945,3 +1095,33 @@ def swept_area(c: Canvas, o: Orbit, nu0: float, nu1: float, color: str = "accent
     c.region(pts, color=color, k=k, edge=color, width=style.CTRL)
     x, y = pts[:, 0], pts[:, 1]
     return float(abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / 2)
+
+
+def conic(p: float, e: float, focus=(0, 0), angle: float = 0.0, nu=None, rmax: float | None = None,
+          n: int = 361) -> np.ndarray:
+    """The points of the orbit r = p / (1 + e cos nu) about the focus, for any e: a circle (e = 0), an ellipse, a
+    parabola (e = 1) or a hyperbola (e > 1), with the periapsis along `angle` degrees. nu is the range of the true
+    anomaly in degrees; by default all of an ellipse, and the part of an open orbit with r <= rmax (10 p)."""
+    rmax = 10 * p if rmax is None else rmax
+    if nu is None:
+        cmin = (p / rmax - 1) / e if e > 0 else -2.0
+        lim = 180.0 if cmin <= -1 else math.degrees(math.acos(cmin))
+        nu = (-lim, lim)
+    t = np.radians(np.linspace(nu[0], nu[1], n))
+    r = p / (1 + e * np.cos(t))
+    if np.any(r <= 0):
+        raise ValueError("the range of nu goes past the asymptote of the open orbit")
+    t = t + math.radians(angle)
+    return A(focus) + np.stack([r * np.cos(t), r * np.sin(t)], axis=1)
+
+
+def projectile(v0: float, angle: float, h0: float = 0.0, g: float = 9.81, x0: float = 0.0,
+               n: int = 161) -> np.ndarray:
+    """The path of a projectile with no air, from (x0, h0) at the speed v0 and `angle` degrees above the horizontal,
+    to where it comes down to the height 0: x = x0 + v0 cos(angle) t, y = h0 + v0 sin(angle) t - g t^2 / 2. In metres
+    with v0 in m/s, or in any units that agree with g."""
+    vx, vy = v0 * math.cos(math.radians(angle)), v0 * math.sin(math.radians(angle))
+    if vy * vy + 2 * g * h0 < 0:
+        raise ValueError("the projectile starts below the ground")
+    t = np.linspace(0, (vy + math.sqrt(vy * vy + 2 * g * h0)) / g, n)
+    return np.stack([x0 + vx * t, h0 + vy * t - g * t * t / 2], axis=1)

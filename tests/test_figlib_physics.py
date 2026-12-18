@@ -199,6 +199,72 @@ def test_errorbars_frame_and_table(tmp_path):
     assert ph.quantity("E") == "E"
 
 
+def test_frame_maps_data_into_its_box():
+    c = Canvas()
+    f = ph.Frame(c, (0, 4), (0, 20), box=(5, 0, 9, 3))
+    assert np.allclose(f(0, 0), (5, 0)) and np.allclose(f(4, 20), (9, 3)) and np.allclose(f(2, 10), (7, 1.5))
+    assert np.allclose(f.pts([0, 4], [20, 0]), [(5, 3), (9, 0)])
+    f.axes("t", "v", "s", "m/s", xticks=range(5), yticks=(0, 10, 20))
+    texts = label_texts(c)
+    assert r"$v\;(\mathrm{m/s})$" in texts and "$4$" in texts and "$20$" in texts
+    ticks = [it for it in c.items if it["kind"] == "label" and it["text"] in ("$1$", "$10$")]
+    assert all(it["size"] == "footnotesize" for it in ticks)
+    pts = f.curve(lambda t: 9.81 * t, 0, 2, label="v = g t")
+    assert np.allclose(pts[-1], f(2, 19.62))
+    f.errorbars([1, 3], [10, 15], yerr=2.0)
+    assert any(len(p) == 2 and np.allclose(p, [f(1, 8), f(1, 12)]) for p in paths(c))  # scaled into the box
+    fit = ph.linear_fit([0, 1, 2, 3], [1, 3, 5, 7])
+    f.fit_line(fit, 0, 3)
+    assert any(len(p) == 2 and np.allclose(p, [f(0, 1), f(3, 7)]) for p in paths(c))
+
+
+def test_force_colours_by_kind():
+    c = Canvas()
+    ph.force(c, (0, 0), (0, -1), "m g", kind="weight")
+    ph.force(c, (0, 0), (0, 1), "N", kind="normal")
+    colours = [it["color"] for it in c.items if it["kind"] == "path"]
+    assert colours == ["series1", "series3"]
+    with pytest.raises(ValueError):
+        ph.force(c, (0, 0), (1, 0), kind="magic")
+
+
+def test_cart_person_mark_and_bars():
+    c = Canvas()
+    b = ph.cart(c, (2, 0), w=1.0, h=0.4, label="m")
+    assert np.allclose(b.center, (2, 0.15 + 0.2))                 # the wheels (r = 0.1) under the body
+    wheels = [it for it in c.items if it["kind"] == "path" and it["fill"] == "white"]
+    assert len(wheels) == 2 and all(math.isclose(min(p[1] for p in it["pts"]), 0, abs_tol=1e-3) for it in wheels)
+    b = ph.cart(Canvas(), (0, 0), angle=90)
+    assert np.allclose(b.center, (-(0.15 + 0.175), 0))
+    hand = ph.person(c, (0, 0), h=2.0, arm=0)
+    assert np.allclose(hand, (0.64, 1.46))
+    ph.cm_mark(c, (1, 1), label="CM")
+    assert "CM" in " ".join(label_texts(c))
+    right = ph.energy_bars(c, (0, 0), [3, 0, -1], labels=["K", "U", "W"], total=2, total_label="E")
+    assert math.isclose(right, 3 * 0.4)
+    bars = [it["pts"] for it in c.items
+            if it["kind"] == "path" and it["closed"] and it["color"] == "accent" and it["fill"]]
+    assert len(bars) == 2                                            # no bar for the zero
+    assert math.isclose(max(p[1] for p in bars[0]), 3) and math.isclose(min(p[1] for p in bars[1]), -1)
+
+
+def test_conic_and_projectile():
+    for e in (0.0, 0.5, 1.0, 1.8):
+        pts = ph.conic(2.0, e, focus=(1, 0), angle=30)
+        r = np.linalg.norm(pts - (1, 0), axis=1)
+        nu = np.arctan2(pts[:, 1], pts[:, 0] - 1) - math.radians(30)
+        assert np.allclose(r * (1 + e * np.cos(nu)), 2.0)        # r = p / (1 + e cos nu)
+        assert r.max() <= 20 + 1e-9
+    assert np.allclose(ph.conic(1.0, 0.0)[0], ph.conic(1.0, 0.0)[-1])
+    with pytest.raises(ValueError):
+        ph.conic(1.0, 2.0, nu=(-170, 170))
+    path = ph.projectile(20.0, 45.0, g=10.0)
+    assert np.allclose(path[0], (0, 0)) and math.isclose(path[-1][0], 40.0) and abs(path[-1][1]) < 1e-9
+    assert math.isclose(path[:, 1].max(), 10.0, rel_tol=1e-3)       # v0^2 sin^2 / 2 g
+    path = ph.projectile(10.0, 0.0, h0=5.0, g=10.0)
+    assert math.isclose(path[-1][0], 10.0)                          # t = 1 s from 5 m
+
+
 # ---------------------------------------------------------------------------------------------- orbits
 def test_kepler_and_the_ellipse():
     for e in (0.0, 0.3, 0.9, 0.99):
@@ -231,10 +297,9 @@ def test_equal_areas_in_equal_times():
 # ---------------------------------------------------------------------------------------------- the gallery and labels
 def test_the_gallery_of_the_kit_draws():
     _, registered = figs._load(EXAMPLES, "M1")
-    assert len(registered) >= 8
+    assert len(registered) >= 10
     for f in registered.values():
-        t = make(f)
-        assert t.startswith(r"\begin{tikzpicture}") and "series" not in t
+        assert make(f).startswith(r"\begin{tikzpicture}")
 
 
 @pytest.mark.skipif(not (shutil.which("tectonic") and shutil.which("pdftocairo")), reason="needs Tectonic")
