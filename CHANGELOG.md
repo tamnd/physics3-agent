@@ -4,13 +4,16 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- The test volume Z0 has each physics block kind: a law with its evidence, a model, a derivation, an estimate, an experiment with its source, a home lab with a safety block, an activity with an adult, a simulation with its Go program and test in `sims/Z0/fall/`, and two misconceptions, in English and Vietnamese. A test runs `go test` on the programs of `sims/`.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added
 
 - The physics blocks of the content format: `law`, `model`, `derivation`, `estimate`, `experiment`, `lab`, `safety`, `simulation`, `misconception` and `state` (phb/blocks.py). Laws, models, derivations, estimates, experiments, labs and simulations take a number from the counter of the statements; a law, a model and a derivation take a Lean tie as a statement does. Each block has its LaTeX environment, its EPUB style and its words in English and Vietnamese. S004 checks the attributes of a lab (`kind`, `kit`, `data`, `adult`), the program of a simulation (`sim`) and that a safety block is inside a lab.
 - K001 to K006: the evidence of a law, the source of an experiment, the program, the test and the README of a simulation in `sims/<code>/<name>/`, the section or the lab of a misconception, the volume, the date and the sources of a state, and the moving figure that `interactive=<name>` on a figure or a simulation names in the registry `site/figures/`.
-- The test volume Z0 has each physics block kind: a law with its evidence, a model, a derivation, an estimate, an experiment with its source, a home lab with a safety block, an activity with an adult, a simulation with its Go program and test in `sims/Z0/fall/`, and two misconceptions, in English and Vietnamese. A test runs `go test` on the programs of `sims/`.
 
 ### Changed
 
