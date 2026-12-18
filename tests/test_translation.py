@@ -130,6 +130,15 @@ def test_i001_a_changed_attribute(copy):
     assert ("I001", HOME) in faults(copy)
 
 
+def test_the_alt_text_of_a_figure_is_translated(copy):
+    rel = f"{VI}/01-parity/index.md"
+    edit(copy, rel, 'alt="Bảy chấm:', 'alt="Có bảy chấm:')
+    assert ("I001", rel) not in faults(copy)
+    alt = "Có bảy chấm: ba cặp trong ba khung, và một chấm đứng riêng bên phải, với chữ còn thừa."
+    edit(copy, rel, f' alt="{alt}"', "")
+    assert ("I001", rel) not in faults(copy)
+
+
 def test_i001_a_lost_reference(copy):
     edit(copy, HOME, "theo @thm:even-or-odd[(b)]", "theo định lý trên")
     assert ("I001", HOME) in faults(copy)

@@ -85,4 +85,4 @@ def test_build_writes_balanced_latex(handbook):
     assert "\\phbsection{1.1}{Sets}{sec-sets}" in body
     assert "\\begin{phbcheck}{Check yourself}" in body and "\\begin{phbnote}{For parents}" in body
     assert "\\phbseeref{sol-exr-to-three}{Solution}" in body
-    assert "\\tag{1.1}" in body and "\\phbsthead{Exercise 1.2 ★★★★ (Compute).}" in body
+    assert "\\tag{1.1}" in body and "\\phbsthead{Problem 1.2 ★★★ (Compute).}" in body

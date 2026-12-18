@@ -90,6 +90,11 @@ NOTES = ("parents", "teachers", "history")
 # the prefixes that a ::: lean box can name
 TIED = ("def", "thm", "prop", "lem", "cor", "alg", "exr", "law", "mod", "der")
 OUT_OF_TEXT = ("answer", "solution", "hint")                 # blocks of solutions.md, printed elsewhere
+# the kinds of a problem (::: exercise ... {level=1 kind=data}), docs/content-format.md of the handbook, section 5
+PROBLEM_KINDS = ("estimation", "derivation", "computation", "data", "context")
+LEVELS = (1, 2, 3)
+# E005 for a problem with no answer: a warning while the writers add the answers, a fault from phb v0.2.0 on
+ANSWER_IS_FAULT = False
 CAPTURED = OUT_OF_TEXT + ("algorithm",)                       # blocks whose body the converter reads as a whole
 
 LABEL = r"[a-z]+:[a-z0-9]+(?:-[a-z0-9]+)*"
@@ -170,6 +175,8 @@ class Exercise:
     path: str
     line: int
     text: str = ""     # the body, for the checks
+    kind: str = ""     # estimation, derivation, computation, data or context
+    sim: str = ""      # the simulation that the problem uses, sims/<code>/<sim>/
 
 
 @dataclass
@@ -355,6 +362,7 @@ class Converter:
         self.formal: list[Formal] = []   # the formal statements, for the Lean checks
         self.boxes: list[tuple[str, str, int]] = []               # ::: lean boxes: label, path, line
         self.blocks: list[blocks.Block] = []                      # the physics blocks, in the order of the text
+        self._programs: dict[str, str] | None = None              # figure name: its program, for the sidecars
         self.links: list[tuple[str, str, str, int]] = []          # Link sections: label, volume, path, line
         self.index: list = []           # index.Place
         self.prose: list = []           # index.Prose
@@ -1018,11 +1026,13 @@ class Converter:
             return
         kind, key, name, a = s.group(1), s.group(2) or "", s.group(3), attrs(s.group(4) or s.group(5) or "")
         k = KINDS[kind]
-        if key and k.prefix and key.split(":")[0] != k.prefix:
+        if key and k.prefix and key.split(":")[0] != k.prefix and not (kind == "answer" and key.startswith("exr:")):
             what = "name" if k.refers else "have"
-            self.fault(i, "R001", f"a {kind} must {what} a label {k.prefix}:..., not {key}")
+            also = " or exr:..." if kind == "answer" else ""
+            self.fault(i, "R001", f"a {kind} must {what} a label {k.prefix}:...{also}, not {key}")
         if k.refers and not key:
-            self.fault(i, "S004", f"::: {kind} needs the label of its {'check' if kind == 'answer' else 'block'}")
+            of = "check or problem" if kind == "answer" else "block"
+            self.fault(i, "S004", f"::: {kind} needs the label of its {of}")
         inside = self._stack[-1].kind if self._stack else ""
         if kind == "safety" and inside != "lab":
             self.fault(i, "S004", "a safety block belongs inside a lab", "put it in the ::: lab block it is for")
@@ -1134,9 +1144,23 @@ class Converter:
     def _open_exercise(self, o: _Open, name: str | None, k: Kind, i: int):
         num = self._numbered(o, k, i)
         lvl = o.attrs.get("level", "")
-        level = int(lvl) if lvl.isdigit() and 1 <= int(lvl) <= 4 else 0
+        level = int(lvl) if lvl.isdigit() and int(lvl) in LEVELS else 0
         if not level:
-            self.fault(i, "S004", "an exercise needs a level from 1 to 4, as {level=2}")
+            self.fault(i, "S004", "a problem needs a level from 1 to 3, as {level=2}")
+        kind = o.attrs.get("kind", "")
+        if kind not in PROBLEM_KINDS:
+            self.fault(i, "S004", f"a problem needs a kind, one of {', '.join(PROBLEM_KINDS)}, as {{kind=data}}"
+                       + (f", not {kind}" if kind else ""))
+        for w in ("lean", "compute"):
+            if w in o.attrs and o.attrs[w] not in blocks.YES + blocks.NO:
+                self.fault(i, "S004", f"{w}={o.attrs[w]} on a problem must be true or false")
+        sim = o.attrs.get("sim", "")
+        if "sim" in o.attrs and not blocks.SLUG.match(sim):
+            self.fault(i, "S004", f"sim={sim} on a problem must name a simulation, as {{sim=orbit}}")
+        elif sim and not self.collect and not os.path.isdir(blocks.sim_dir(self.root, self.volume.code, sim)):
+            what = f"the problem {o.label}" if o.label else "a problem"
+            self.fault(i, "E006", f"{what} uses sim={sim}, but sims/{self.volume.code}/{sim}/ does not exist",
+                       "write the simulation first, or name one that exists")
         src = o.attrs.get("source", "")
         if src and src not in self.refs:
             self.fault(i, "R005", f"the source {src} of the exercise is not in refs/")
@@ -1145,14 +1169,30 @@ class Converter:
             self.cited_all.add(src)
         yes = ("true", "yes")
         ex = Exercise(o.label, num, level, src, o.attrs.get("lean") in yes, o.attrs.get("compute") in yes,
-                      self._path, self._line0 + i)
+                      self._path, self._line0 + i, kind=kind, sim=sim)
         if not self.collect:
             self.exercises.append(ex)
+            self._solved(ex, i)
         stars = self.s("exercise.stars", level=level) if level else ""
         marks = "".join(f" ({self.s(f'exercise.{w}')})" for w, on in (("lean", ex.lean), ("compute", ex.compute)) if on)
         head = self._head_text(self.s("kind.exercise"), num, name, i, (f" {stars}" if stars else "") + marks)
         self._emit(f"{o.close} {{#{o.anchor} .exercise latex-env=\"{k.env}\"}}")
         o.head = f"[{head}]{{latex-cmd=\"phbsthead\"}}"
+
+    def _solved(self, ex: Exercise, i: int):
+        """E005: a problem has an answer in solutions.md; a problem of level 1 or 2 has a solution, and a problem of
+        level 3 has a hint. A problem with no answer is a fault only with ANSWER_IS_FAULT (phb v0.2.0 on)."""
+        if not ex.label or not ex.level:
+            return
+        got = self.state.solved.get(ex.label, set())
+        other = "solution" if ex.level < 3 else "hint"
+        if other not in got:
+            self.fault(i, "E005", f"the problem {ex.label} (level {ex.level}) has no {other} in solutions.md",
+                       "each problem has an answer; levels 1 and 2 have a solution, level 3 a hint")
+        if "answer" not in got:
+            say = self.fault if ANSWER_IS_FAULT else self.warn
+            say(i, "E005", f"the problem {ex.label} (level {ex.level}) has no answer in solutions.md",
+                f"add ::: answer {ex.label} with the result to solutions.md, before its solution or hint")
 
     def _open_figure(self, o: _Open, name: str | None, k: Kind, i: int):
         num = self._numbered(o, k, i)
@@ -1179,8 +1219,46 @@ class Converter:
             self.fault(i, "S004", f"the width {width} of a figure must be a number from 0.1 to 1")
             w = 0.8
         word = self.s("kind.figure")
+        alt = self._alt(o, prog, i) if prog else ""
+        alt_attr = ' alt="' + alt.replace("\\", "\\\\").replace('"', '\\"') + '"' if alt else ""
         self._emit(f"{o.close} {{#{o.anchor} .phbfig num=\"{num}\" word=\"{word}\" pdf=\"{pdf}\" svg=\"{svg}\" "
-                   f"name=\"{prog}\" width=\"{w:g}\"{self._interactive(o, i)}}}")
+                   f"name=\"{prog}\" width=\"{w:g}\"{alt_attr}{self._interactive(o, i)}}}")
+
+    def _alt(self, o: _Open, prog: str, i: int) -> str:
+        """The alt text of a figure: alt= on the block, else the alt of its program (@figure(..., alt=ALT)), as the
+        record of the picture figs/<code>/<name>.svg has it. In a translated file the alt of the program comes from
+        the sidecar of the program, i18n/<folder>/figs/<code>/<file>.yaml, as the other words of the figure do.
+        F006 (a warning until M1 is released, then a fault): a figure with no alt text."""
+        own = norm_space(o.attrs.get("alt", ""))
+        if own:
+            return own
+        from . import figs
+        code = self.volume.code
+        rec = next((r for r in (figs.read_record(os.path.join(self.root, "figs", code, prog + e))
+                                for e in (".svg", ".png")) if r), None) or {}
+        alt = norm_space(str(rec.get("alt") or ""))
+        what = f"the figure {o.label}" if o.label else f"the figure {prog}"
+        if not alt:
+            if not self.collect:
+                self.warn(i, "F006", f"{what} has no alt text: no alt= on the block and no alt in its program",
+                          "add alt=\"...\" to the block, or alt=ALT to @figure(...) in its program and draw it again")
+            return ""
+        if self.text_lang == "en" or not self.fig_variant:
+            return alt
+        from .figlib import i18n
+        if self._programs is None:
+            self._programs = {p.name: p.path for p in figs.programs(self.root, code)}
+        path = self._programs.get(prog)
+        side = i18n.sidecar(self.root, self.fig_variant[1:], path) if path else ""
+        words = i18n.load(side) if side else {}
+        if words.get(i18n.norm(alt)):
+            return words[i18n.norm(alt)]
+        if not self.collect:
+            rel = os.path.relpath(side, self.root).replace(os.sep, "/") if side else f"the sidecar of {prog}"
+            self.warn(i, "F006", f"{what} has no alt text in {self.text_lang}: {rel} does not translate the alt of "
+                      "its program", "add the alt text of the program and its translation to the sidecar, or alt= "
+                      "to the block")
+        return alt
 
     def _interactive(self, o: _Open, i: int) -> str:
         """The attribute interactive="name" of a figure or a simulation that the site shows as a moving figure, after
@@ -1257,7 +1335,7 @@ class Converter:
     def _out_of_text(self, o: _Open, i: int):
         if self.role != "solutions" and not self.collect:
             self.fault(i, "S004", f"a {o.kind} block belongs in solutions.md")
-        if o.kind == "answer":
+        if o.kind == "answer" and not o.label.startswith("exr:"):
             if self.collect:
                 self.state.answered.add(o.label)
         elif self.collect:
@@ -1281,8 +1359,8 @@ class Converter:
         if o.kind == "proof":
             self._qed()
         if o.kind == "exercise" and o.label:
-            self._links([("solution", f"sol-{label_id(o.label)}"), ("hint", f"hint-{label_id(o.label)}")],
-                        self.state.solved.get(o.label, set()))
+            self._links([("answer", f"ans-{label_id(o.label)}"), ("solution", f"sol-{label_id(o.label)}"),
+                         ("hint", f"hint-{label_id(o.label)}")], self.state.solved.get(o.label, set()))
             if not self.collect and self.exercises:
                 self.exercises[-1].text = "\n".join(self._out[o.out_at:])
         if o.kind == "check" and o.label and o.label in self.state.answered:
@@ -1315,7 +1393,7 @@ class Converter:
         """Convert a solution, a hint or an answer for the appendix or the end of the chapter."""
         if self.collect:
             return
-        if o.kind == "answer":
+        if o.kind == "answer" and not o.label.startswith("exr:"):
             lab = self.labels.get(o.label)
             if lab is None:
                 self.fault(o.start, "R002", f"the answer names {o.label}, which is no check")
@@ -1336,7 +1414,7 @@ class Converter:
         body = self.text("\n".join(o.body))
         self._out, self._stack, self._display, self.role, self._line0, self._taken = keep
         block = Block(o.kind, number, target, anchor, stars, self.chap, body)
-        (self.answers if o.kind == "answer" else self.solutions).append(block)
+        (self.answers if o.kind == "answer" and not o.label.startswith("exr:") else self.solutions).append(block)
 
     def _qed(self):
         """Put the end mark of a proof at the end of its last paragraph, or on a line of its own after a display,
@@ -1361,6 +1439,10 @@ def glue(head: str, text: str) -> str:
     if body and not re.match(r"^\s*(\$\$|[-*+] |\d+\. |```|~~~|:::|\||#|\[\]\{#|>)", body):
         return f"{head} {body}"
     return f"{head}\n\n{body}"
+
+
+def norm_space(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def _figure_exists(root: str, code: str, name: str) -> bool:

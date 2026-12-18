@@ -7,6 +7,14 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 ### Added
 
 - The test volume Z0 has each physics block kind: a law with its evidence, a model, a derivation, an estimate, an experiment with its source, a home lab with a safety block, an activity with an adult, a simulation with its Go program and test in `sims/Z0/fall/`, and two misconceptions, in English and Vietnamese. A test runs `go test` on the programs of `sims/`.
+- The checks of the problems (`::: exercise`): the level is 1, 2 or 3, the kind is one of `estimation`, `derivation`, `computation`, `data` and `context` (S004), `lean=` and `compute=` are true or false, and `sim=` names a simulation in `sims/<code>/<name>/` (E006). Each problem has an answer in `solutions.md`, a problem of level 1 or 2 has a solution and a problem of level 3 has a hint (E005, a fault). A problem with no answer is a warning until the commit of phb v0.2.0, which sets `ANSWER_IS_FAULT` in `phb/md.py`. The answer of a problem goes to the appendix of solutions with its hint and its solution, and the problem links to it.
+- F006: each figure has alt text, from `alt=` on the block or else from the alt of its program. In a translation the sidecar of the program translates the alt of the program. The EPUB and the web page use the alt text. F006 is a warning in v0.2.0 and becomes a fault when M1 is released (v0.5.0).
+
+### Changed
+
+- The printed name of an exercise is "Problem" (in Vietnamese "Bài tập"), and the level of a problem is 1 to 3, not 1 to 4.
+- The problems of Z0 have their kinds and answers, and its figures have alt text.
+- I001 does not compare `alt=` on a block: the alt text of a figure is reader text, as the title is, and a translation may change it or leave it out.
 
 ## [0.1.0] - 2026-12-18
 

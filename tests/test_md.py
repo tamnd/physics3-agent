@@ -55,8 +55,8 @@ def test_blocks_get_numbers_and_heads(handbook):
 
 def test_exercise_levels_print_as_stars(handbook):
     md = md_of(handbook())
-    assert "[Exercise 1.1 ★.]" in md
-    assert "[Exercise 1.2 ★★★★ (Compute).]" in md
+    assert "[Problem 1.1 ★.]" in md
+    assert "[Problem 1.2 ★★★ (Compute).]" in md
 
 
 def test_boxes_have_their_titles(handbook):
@@ -109,9 +109,13 @@ def test_a_citation_in_the_front_matter_has_a_list_of_its_own(handbook):
 
 def test_solutions_hints_and_answers_link_both_ways(handbook):
     md = md_of(handbook())
-    assert "[[Solution](#sol-exr-to-three){.pageref} · [Hint](#hint-exr-to-three){.pageref}]" in md
+    assert ("[[Answer](#ans-exr-to-three){.pageref} · [Solution](#sol-exr-to-three){.pageref} · "
+            "[Hint](#hint-exr-to-three){.pageref}]") in md
     assert "[[Answer](#ans-chk-count){.pageref}]" in md
-    assert "[]{#sol-exr-to-three}[[Solution to Exercise 1.1](#exr-to-three){.pageref} ★.]" in md
+    assert "[]{#sol-exr-to-three}[[Solution to Problem 1.1](#exr-to-three){.pageref} ★.]" in md
+    assert "[]{#ans-exr-to-three}[[Answer to Problem 1.1](#exr-to-three){.pageref} ★.]" in md
+    # the answer of a problem comes first in the appendix, then its hint and its solution
+    assert md.index("{#ans-exr-to-three}") < md.index("{#hint-exr-to-three}") < md.index("{#sol-exr-to-three}")
     assert "[]{#ans-chk-count}[[Section 1.1](#chk-count){.pageref}.]" in md
     assert md.index("## Answers {#answers-1") < md.index("## Works cited") < md.index("# Solutions {#solutions}")
 
@@ -197,7 +201,7 @@ def test_an_open_reference_prints_names_of_people_as_names(handbook):
 
 
 @pytest.mark.parametrize("text,word", [
-    ("as Exercise @exr:to-three says", "Exercise"),
+    ("as Problem @exr:to-three says", "Problem"),
     ("as in Section @sec:sets", "Section"),
     ("by theorem @thm:three", "theorem"),
     ("by Theorems @thm:three and @thm:four", "Theorems"),
@@ -228,8 +232,12 @@ def test_a_citation_needs_its_work(handbook):
 
 
 @pytest.mark.parametrize("body,word", [
-    ("::: exercise exr:x {level=5}\nA.\n:::", "level from 1 to 4"),
-    ("::: exercise exr:x\nA.\n:::", "level from 1 to 4"),
+    ("::: exercise exr:x {level=4 kind=data}\nA.\n:::", "level from 1 to 3"),
+    ("::: exercise exr:x {kind=data}\nA.\n:::", "level from 1 to 3"),
+    ("::: exercise exr:x {level=1}\nA.\n:::", "needs a kind"),
+    ("::: exercise exr:x {level=1 kind=essay}\nA.\n:::", "not essay"),
+    ("::: exercise exr:x {level=1 kind=data lean=maybe}\nA.\n:::", "lean=maybe"),
+    ("::: exercise exr:x {level=1 kind=data sim=Orbit}\nA.\n:::", "sim=Orbit"),
     ("::: note {for=everyone}\nA.\n:::", "for=parents"),
     ("::: lemmas lem:x\nA.\n:::", "is not a block"),
     ("A <span>word</span>.", "raw HTML"),
@@ -250,7 +258,7 @@ def test_an_exercise_has_one_solution(handbook):
     sol = "content/Y1-counting/01-small-numbers/solutions.md"
     two = "::: solution exr:to-three\nA.\n:::\n\n::: solution exr:to-three\nB.\n:::"
     root = handbook({sol: page("Solutions", two)})
-    got = [(d.code, d.line) for d in check(Book(root))]
+    got = [(d.code, d.line) for d in check(Book(root)) if d.code != "E005"]   # E005: no answers here
     assert got == [("E002", 9)]
 
 
@@ -268,7 +276,7 @@ def test_a_line_of_solutions_md_outside_its_blocks(handbook):
 def test_a_solution_names_an_exercise(handbook):
     sol = "content/Y1-counting/01-small-numbers/solutions.md"
     root = handbook({sol: page("Solutions", "::: solution exr:none\nA.\n:::")})
-    assert [d.code for d in check(Book(root))] == ["R002"]
+    assert [d.code for d in check(Book(root)) if d.code != "E005"] == ["R002"]
 
 
 def test_the_lean_box(handbook):

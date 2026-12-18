@@ -41,7 +41,8 @@ def test_z0_uses_each_form():
         assert f"::: note {{for={who}}}" in t, who
     forms = {
         "a statement with no Lean tie": r'\{lean="none: [^"]+"\}',
-        "an exercise of each level": r"level=1\b[\s\S]*level=2\b[\s\S]*level=3\b[\s\S]*level=4 source=",
+        "a problem of each level": r"level=1\b[\s\S]*level=2\b[\s\S]*level=3\b",
+        "a problem with a source": r"\{level=\d [^}]*source=",
         "an exercise marked lean and compute": r"lean=yes[\s\S]*compute=yes|compute=yes[\s\S]*lean=yes",
         "a numbered equation": r"\$\$ \{#eq:[a-z0-9-]+\}",
         "a subsection with a label": r"^### .+ \{#sec:[a-z0-9-]+\}$",

@@ -257,7 +257,7 @@ def moving(handbook, monkeypatch, tmp_path_factory, fig: str, sim: str, registry
         (reg / "site" / "figures" / name).mkdir(parents=True)
     monkeypatch.setattr(blocks, "asset", lambda *parts: str(reg.joinpath(*parts)))
     monkeypatch.setattr(blocks, "STUB", stub)
-    index = BASE[INDEX].replace("{fig=y1-dots width=0.5}", f"{{fig=y1-dots width=0.5 interactive={fig}}}")
+    index = BASE[INDEX].replace("{fig=y1-dots width=0.5", f"{{fig=y1-dots width=0.5 interactive={fig}")
     root = handbook({**PHYS, INDEX: index, FALL: FALL_TEXT.replace("{sim=fall}", f"{{sim=fall interactive={sim}}}")})
     d = [(x.code, x.path, x.line, x.msg) for x in check(Book(root)) if x.code in ("S004", "K006")]
     return d, md_of(root)
@@ -266,7 +266,7 @@ def moving(handbook, monkeypatch, tmp_path_factory, fig: str, sim: str, registry
 def test_k006_a_moving_figure_of_the_registry(handbook, monkeypatch, tmp_path_factory):
     d, md = moving(handbook, monkeypatch, tmp_path_factory, "orbit", "falling-stone", ["orbit", "falling-stone"])
     assert d == []
-    assert 'name="y1-dots" width="0.5" interactive="orbit"}' in md
+    assert 'name="y1-dots" width="0.5" alt="Three dots in a row." interactive="orbit"}' in md
     assert 'title="Simulation 1.11 (A falling stone)" interactive="falling-stone"}' in md
     d, _ = moving(handbook, monkeypatch, tmp_path_factory, "orbit", "spring", ["orbit", "falling-stone"])
     assert d == [("K006", FALL, 35, "the moving figure spring is not in the registry site/figures/ of phb")]

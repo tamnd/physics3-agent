@@ -2,7 +2,7 @@
 title: Parity
 ---
 
-::: figure fig:pairs {fig=z0-pairs width=0.5}
+::: figure fig:pairs {fig=z0-pairs width=0.5 alt="Seven dots: three pairs in boxes, and one dot alone at the right, with the words left over."}
 Seven dots in pairs. Three pairs form, and one dot is left over.
 :::
 
