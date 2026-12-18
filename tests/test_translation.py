@@ -157,7 +157,7 @@ def test_i001_a_description_in_a_chapter_yaml(copy):
 
 
 def test_an_english_description_is_not_on_a_translated_page(copy):
-    edit(copy, "content/Z0-even-and-odd/volume.yaml", "budget: 24\n", "budget: 24\ndescription: About parity.\n")
+    edit(copy, "content/Z0-even-and-odd/volume.yaml", "budget: 30\n", "budget: 30\ndescription: About parity.\n")
     assert Book(copy).volume("Z0").description == "About parity."
     assert Book(copy, "vi").volume("Z0").description == ""
 
