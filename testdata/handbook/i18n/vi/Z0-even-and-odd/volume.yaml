@@ -9,6 +9,6 @@ chapters:
   - 01-parity
   - 02-odd-sums
 source: content/Z0-even-and-odd/volume.yaml
-source_hash: 460223a9
+source_hash: 8c8533c2
 translator: the tests of phb
 reviewed_by: ""
