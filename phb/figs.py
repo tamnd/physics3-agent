@@ -132,7 +132,17 @@ def store_dir() -> str:
 
 
 FIG_EXTS = (".pdf", ".svg", ".png")
-JOBS = max(1, os.cpu_count() or 4)      # the drawings at once: tectonic and matplotlib use one core each
+
+
+def fig_jobs() -> int:
+    """The drawings at once (tectonic and matplotlib use one core each): $PHB_FIG_JOBS, else $PHB_JOBS, else the
+    cores. Many runs of `phb figs` or `phb build` on one computer each take this many processes, so each run can set
+    a small number. A value that is not a positive whole number counts as not set."""
+    for name in ("PHB_FIG_JOBS", "PHB_JOBS"):
+        v = os.environ.get(name, "").strip()
+        if v.isdigit() and int(v) > 0:
+            return int(v)
+    return max(1, os.cpu_count() or 4)
 
 
 _CLONE = None
@@ -362,10 +372,12 @@ def _load(path: str, code: str):
                 del sys.modules[k]
 
 
-def compile_tikz(code: str, items: list[tuple[str, str]], outdir: str, jobs: int = JOBS) -> list[str]:
-    """Compile the pictures [(name, tikz)] of one volume into outdir; give back the names that failed."""
+def compile_tikz(code: str, items: list[tuple[str, str]], outdir: str, jobs: int = 0) -> list[str]:
+    """Compile the pictures [(name, tikz)] of one volume into outdir; give back the names that failed. `jobs` is
+    the pdftocairo runs at once (0: fig_jobs())."""
     if not items:
         return []
+    jobs = jobs or fig_jobs()
     with tempfile.TemporaryDirectory() as tmp:
         open(os.path.join(tmp, "f.tex"), "w").write(document(code, [t for _, t in items]))
         r = subprocess.run(["tectonic", "-X", "compile", "f.tex"], cwd=tmp, capture_output=True, text=True)
@@ -699,12 +711,13 @@ def _produce(p: Program, loaded: dict, base: str, alts: dict[str, str], words: d
     raise ValueError("the program has no function tikz() or draw(base), and no @figure")
 
 
-def run(root: str, code: str = "all", only: str = "", jobs: int = JOBS, force: bool = False,
+def run(root: str, code: str = "all", only: str = "", jobs: int = 0, force: bool = False,
         lang: str = "") -> tuple[int, list[str]]:
     """Draw the figures that are not current in the cache, and write the pictures beside the programs. Give back the
     number drawn and the names that failed. With `lang`, draw the translated pictures instead (run_lang). The
     volumes of `code` ("all", or codes with commas) are drawn `jobs` at a time, each in its own process (run_volumes);
-    one volume, or jobs=1, draws in this process."""
+    one volume, or jobs=1, draws in this process. `jobs` 0 is fig_jobs()."""
+    jobs = jobs or fig_jobs()
     codes = volume_codes(root, code)
     if jobs > 1 and len(codes) > 1:
         return run_volumes(root, codes, only, jobs, force, lang)
@@ -723,7 +736,7 @@ def volume_codes(root: str, code: str = "all") -> list[str]:
     return have if code == "all" else [c for c in dict.fromkeys(x.strip() for x in code.split(",")) if c in have]
 
 
-def run_volumes(root: str, codes: list[str], only: str = "", jobs: int = JOBS, force: bool = False,
+def run_volumes(root: str, codes: list[str], only: str = "", jobs: int = 0, force: bool = False,
                 lang: str = "") -> tuple[int, list[str]]:
     """Draw the figures of the volumes in a pool of `jobs` processes, one volume to a process at a time, the volumes
     with the most programs first, so that a large volume does not start last. The counts of the workers add to
@@ -735,6 +748,7 @@ def run_volumes(root: str, codes: list[str], only: str = "", jobs: int = JOBS, f
     def size(c: str) -> int:
         return len(glob.glob(os.path.join(root, "figs", c, "*.py")))
 
+    jobs = jobs or fig_jobs()
     order = sorted(codes, key=lambda c: (-size(c), c))
     workers = max(1, min(jobs, len(order)))
     inner = max(1, jobs // workers)         # the pdftocairo of a volume, when fewer volumes than cores
@@ -769,7 +783,7 @@ def _volume_job(root: str, code: str, only: str, jobs: int, force: bool, lang: s
     return d, bad, dict(COUNTS)
 
 
-def run_volume(root: str, code: str, only: str = "", jobs: int = JOBS, force: bool = False,
+def run_volume(root: str, code: str, only: str = "", jobs: int = 0, force: bool = False,
                lang: str = "") -> tuple[int, list[str]]:
     """Draw the figures of one volume (or of `code` as programs() reads it) in this process."""
     if lang:
@@ -852,7 +866,7 @@ def lang_stamp(p: Program, side: str) -> str:
     return hashlib.sha256((stamp(p) + "\0").encode() + open(side, "rb").read()).hexdigest()
 
 
-def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int = JOBS,
+def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int = 0,
              force: bool = False) -> tuple[int, list[str]]:
     """Draw <name>.<folder>.pdf and .svg (or .png) in the cache for each figure whose program has a sidecar in
     i18n/<folder>/figs/ (see phb/figlib/i18n.py), and write the picture figs/<code>/<name>.<folder>.svg (or .png)

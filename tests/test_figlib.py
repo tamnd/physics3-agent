@@ -603,6 +603,39 @@ def test_the_volumes_are_drawn_in_a_pool_of_processes(tmp_path, monkeypatch):
     assert figs.run(a, "T6,T8", jobs=2) == (0, [])              # current
 
 
+def test_the_drawings_at_once_follow_phb_fig_jobs(tmp_path, monkeypatch):
+    """$PHB_FIG_JOBS, else $PHB_JOBS, else the cores: 20 agents on server3 (8 cores) each drew with 8 processes, and
+    the load went over 60. The value is read at each run, not at the import of phb.figs."""
+    monkeypatch.delenv("PHB_FIG_JOBS", raising=False)
+    monkeypatch.delenv("PHB_JOBS", raising=False)
+    assert figs.fig_jobs() == max(1, os.cpu_count() or 4)
+    monkeypatch.setenv("PHB_JOBS", "3")
+    assert figs.fig_jobs() == 3
+    monkeypatch.setenv("PHB_FIG_JOBS", "2")
+    assert figs.fig_jobs() == 2
+    for bad in ("0", "-1", "two", " "):
+        monkeypatch.setenv("PHB_FIG_JOBS", bad)
+        assert figs.fig_jobs() == 3                             # not set: $PHB_JOBS
+    import concurrent.futures
+
+    seen = []
+
+    class Pool(concurrent.futures.ThreadPoolExecutor):        # a pool of threads that records its size
+        def __init__(self, workers, mp_context=None):
+            seen.append(workers)
+            super().__init__(workers)
+
+    monkeypatch.setattr(concurrent.futures, "ProcessPoolExecutor", Pool)
+    monkeypatch.setattr(figs, "_volume_job", lambda root, c, only, jobs, force, lang: (seen.append(("inner", jobs))
+                                                                                         or (0, [], {})))
+    monkeypatch.setenv("PHB_FIG_JOBS", "2")
+    root = str(tmp_path)
+    write(root, {f"figs/{c}/{c.lower()}-line.py": 'def tikz():\n    return r"\\draw (0,0) -- (1,0);"\n'
+                 for c in ("T6", "T7", "T8")})
+    assert figs.run(root, "all") == (0, [])
+    assert seen[0] == 2 and sorted(seen[1:]) == [("inner", 1)] * 3
+
+
 def test_a_volume_whose_worker_cannot_run_is_drawn_in_this_process(tmp_path, monkeypatch):
     """No processes (OSError), or a worker that dies: the volumes left are drawn in this process, so a figure that
     fails still names itself and the run is not lost."""
