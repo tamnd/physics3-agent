@@ -29,6 +29,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ### Fixed
 
+- The EPUB passes epubcheck on MathML: a stretchy token that is not an operator, as the slash of `\big/`, is an `<mo>`, not an `<mi>` with `minsize` and `stretchy` (RSC-005), and `content.opf` declares the MathML of `nav.xhtml` when a heading of the contents has mathematics (OPF-014).
 - A picture in a page of the reader has no `style` attribute and no `<style>` element, which the Content-Security-Policy of the site blocks and `check_site.py` refuses: each declaration of a matplotlib picture becomes a presentation attribute, and a `<style>` with only a rule for `*` goes to the `<svg>` element.
 
 ## [0.1.0] - 2026-12-18

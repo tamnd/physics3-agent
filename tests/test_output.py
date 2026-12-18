@@ -80,3 +80,28 @@ def test_no_fixed_word_in_the_style():
         sty = f.read()
     for word in ("Contents", "Figure", "Volume", "Proof", "Exercise"):
         assert f"{{{word}}}" not in sty
+
+
+def test_fix_epub_makes_the_mathml_valid(tmp_path):
+    """epubcheck refuses minsize, maxsize and stretchy on <mi> (RSC-005) and MathML in nav.xhtml that content.opf
+    does not declare (OPF-014)."""
+    import zipfile
+    path = str(tmp_path / "b.epub")
+    slash = '<mi minsize="120%" maxsize="120%" stretchy="true">/</mi>'
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("mimetype", "application/epub+zip")
+        z.writestr("EPUB/content.opf", '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" '
+                                       'properties="nav" />')
+        z.writestr("EPUB/nav.xhtml", '<a href="x" epub:type="toc">Table</a><li><math><mi>v</mi></math></li>')
+        z.writestr("EPUB/text/ch001.xhtml", f'<math><mi>L</mi>{slash}<mo stretchy="false">(</mo></math>')
+    epub.fix_epub(path, {"toc": "Contents", "cover": "Cover"})
+    with zipfile.ZipFile(path) as z:
+        assert z.namelist()[0] == "mimetype"
+        ch = z.read("EPUB/text/ch001.xhtml").decode()
+        assert '<mo minsize="120%" maxsize="120%" stretchy="true">/</mo>' in ch and "<mi minsize" not in ch
+        assert '<mo stretchy="false">(</mo>' in ch
+        assert 'properties="nav mathml"' in z.read("EPUB/content.opf").decode()
+        assert ">Contents</a>" in z.read("EPUB/nav.xhtml").decode()
+    epub.fix_epub(path, {"toc": "Contents", "cover": "Cover"})                  # a second pass changes nothing
+    with zipfile.ZipFile(path) as z:
+        assert 'properties="nav mathml"' in z.read("EPUB/content.opf").decode()
