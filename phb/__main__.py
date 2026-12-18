@@ -311,8 +311,8 @@ def book_jobs() -> int:
 
 def cmd_build(args) -> int:
     """Build the books of the volumes. First the figures of all the volumes, a process for each volume and as many
-    processes as the cores. Then, one volume at a time, the Markdown and the input key: a volume whose key is in the
-    store (bookstore.py) takes its books from there. Then the other volumes, `--jobs` at a time: the LaTeX and EPUB
+    processes as figs.fig_jobs() gives ($PHB_FIG_JOBS, else $PHB_JOBS, else the cores). Then, one volume at a time,
+    the Markdown and the input key: a volume whose key is in the store (bookstore.py) takes its books from there. Then the other volumes, `--jobs` at a time: the LaTeX and EPUB
     sources, their output key, and tectonic and pandoc only when the store has no book under that key. A volume
     that fails does not stop the others; each volume writes its own build.log, and the summary at the end names the
     volumes that failed."""
@@ -347,7 +347,7 @@ def cmd_build(args) -> int:
     for v in pick(book, args.volume):
         if not v.chapters:
             print(f"{v.code} {v.title}: no chapters yet, not built", file=sys.stderr)
-    # the figures of all the volumes at once, a process for each volume, as many as the cores (figs.run_volumes)
+    # the figures of all the volumes at once, a process for each volume, figs.fig_jobs() at a time (figs.run_volumes)
     codes = ",".join(v.code for v in vols)
     failed = figs.run(book.root, codes)[1] if vols else []
     if book.lang is not None and vols:        # the pictures with translated labels, where a sidecar gives them

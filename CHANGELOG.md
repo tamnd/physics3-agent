@@ -21,6 +21,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ### Changed
 
+- `phb figs` and `phb build` draw `$PHB_FIG_JOBS` figures at once (processes for the volumes, and pdftocairo runs in a volume), else `$PHB_JOBS`, else as many as the cores. Before, the count was always the cores, so 20 agents on one server of 8 cores ran 160 drawings at once.
 - N001 and N002 leave a condition or an equation for an unknown, as $s^3 - 3s = 0$, also when phb can compute its left side: its symbols are the unknowns, not the values that the block gave them before (a false N002 in M1/06-work-and-energy/05-energy-diagrams).
 - U001 to U008 and N001 to N003 are warnings while the writers convert the text to `\qty{}{}` and `\const{}`, so that the main branch of the handbook stays clean. The commit of phb v0.2.0 sets `UNITS_ARE_FAULTS` in `phb/constants.py`, and they are faults again.
 - The printed name of an exercise is "Problem" (in Vietnamese "Bài tập"), and the level of a problem is 1 to 3, not 1 to 4.
