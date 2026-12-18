@@ -20,6 +20,17 @@ def tex(s: str) -> str:
     return "".join(out)
 
 
+# The accent of the books (the PDF and the EPUB) of every volume: the rust red of the site (--accent of
+# physics3.tamnd.com) and of the figures (phb.figlib.style.ACCENT). The shelf of a volume shows in the cloth of its
+# cover (phb.cover), not in the colour of its headings.
+BOOK_ACCENT = "A1381B"
+
+
+def book_accent(code: str = "") -> str:
+    """The accent colour of the headings, rules and boxes of a book, as RRGGBB: the rust red in every volume."""
+    return BOOK_ACCENT
+
+
 def shelf_hue(code: str) -> str:
     """One hue for each shelf (the letter of a volume code), spread round the wheel with the golden angle, at an even
     darkness."""
