@@ -16,19 +16,23 @@ from .book import Book
 from .content import Volume
 from .latex import copyright_text, nice
 from .paths import ASSETS, asset
-from .util import shelf_hue
+from .util import book_accent
 
 
 def volume_css(vol: Volume, outdir: str) -> str:
-    """web/book.css with the blue of the template replaced by the hue of the shelf."""
-    hue = shelf_hue(vol.code)
+    """web/book.css with the blue of the template replaced by the accent of the books (the rust red), and its
+    darker, lighter and tinted forms."""
+    hue = book_accent(vol.code)
     rgb = [int(hue[i:i + 2], 16) for i in (0, 2, 4)]
+
+    def mix(white: float) -> str:
+        return "".join(f"{int(c + (255 - c) * white):02X}" for c in rgb)
     dark = "".join(f"{int(c * 0.75):02X}" for c in rgb)
-    tint = "".join(f"{int(c + (255 - c) * 0.94):02X}" for c in rgb)
-    soft = "".join(f"{int(c + (255 - c) * 0.6):02X}" for c in rgb)
     css = open(asset("web", "book.css"), encoding="utf-8").read()
-    css = (css.replace("#2B59C3", f"#{hue}").replace("#20448f", f"#{dark}")
-              .replace("#F1F4FB", f"#{tint}").replace("#A9B9E3", f"#{soft}"))
+    for blue, ours in (("#2B59C3", hue), ("#20448f", dark), ("#F1F4FB", mix(0.94)), ("#A9B9E3", mix(0.6)),
+                       ("#BFCBEA", mix(0.7)), ("#F7F9FD", mix(0.97)), ("#6F8FD8", mix(0.3)), ("#A6B8EE", mix(0.6)),
+                       ("#F2F5FD", mix(0.96)), ("#1A3FAF", dark)):
+        css = css.replace(blue, f"#{ours}")
     css += "\n/* the colours of the code, from phb/codestyle.py */\n" + codestyle.token_css()
     path = os.path.join(outdir, "epub.css")
     open(path, "w", encoding="utf-8").write(css)

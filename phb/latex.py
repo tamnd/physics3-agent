@@ -2,7 +2,7 @@
 
 The Markdown of the volume goes through pandoc with filters/phb.lua to body.tex. Then the fixes for XeTeX: fallback
 fonts for the characters that the main fonts lack, braces round bare scripts, break points in long names, and an empty
-group at the start of each script. main.tex sets the words, the colour and the metadata of the volume and inputs
+group at the start of each script. main.tex sets the words, the rust accent and the metadata of the volume and inputs
 body.tex, and Tectonic makes the PDF.
 """
 
@@ -22,7 +22,7 @@ from .content import Volume
 from .cover import cover_png, level_name
 from .fonts import Fallback
 from .paths import asset
-from .util import shelf_hue, tex
+from .util import book_accent, tex
 
 
 def pandoc_latex(md: str, log: list[str] | None = None) -> str:
@@ -104,7 +104,7 @@ def main_tex(book: Book, vol: Volume, version: str, date: str) -> str:
             f"pdfkeywords={{{series}, {vol.code}, {tex(vol.level)}}},pdflang={{{s.lang}}}")
     return rf"""\documentclass[10pt,twoside,openany]{{book}}
 \RequirePackage{{xcolor}}
-\definecolor{{phbaccent}}{{HTML}}{{{shelf_hue(vol.code)}}}
+\definecolor{{phbaccent}}{{HTML}}{{{book_accent(vol.code)}}}
 \usepackage{{physics3}}
 {LANG_TEX.get(vol.lang, "")}\renewcommand\phbcontentsname{{{tex(s("book.contents"))}}}
 \renewcommand\phbfigurename{{{tex(s("kind.figure"))}}}

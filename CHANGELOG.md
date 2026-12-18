@@ -19,6 +19,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 - The printed name of an exercise is "Problem" (in Vietnamese "Bài tập"), and the level of a problem is 1 to 3, not 1 to 4.
 - The problems of Z0 have their kinds and answers, and its figures have alt text.
 - I001 does not compare `alt=` on a block: the alt text of a figure is reader text, as the title is, and a translation may change it or leave it out.
+- The PDF and the EPUB of every volume have the rust red A1381B of the site as their accent (headings, rules, the boxes of the statements and the links), in place of the hue of the shelf (`util.book_accent()`). The shelf still gives the cloth of the cover.
 
 ### Changed
 
