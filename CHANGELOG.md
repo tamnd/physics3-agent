@@ -4,6 +4,8 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-18
+
 ### Added
 
 - The physics blocks of the content format: `law`, `model`, `derivation`, `estimate`, `experiment`, `lab`, `safety`, `simulation`, `misconception` and `state` (phb/blocks.py). Laws, models, derivations, estimates, experiments, labs and simulations take a number from the counter of the statements; a law, a model and a derivation take a Lean tie as a statement does. Each block has its LaTeX environment, its EPUB style and its words in English and Vietnamese. S004 checks the attributes of a lab (`kind`, `kit`, `data`, `adult`), the program of a simulation (`sim`) and that a safety block is inside a lab.
