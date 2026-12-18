@@ -314,8 +314,9 @@ def cmd_build(args) -> int:
     processes as figs.fig_jobs() gives ($PHB_FIG_JOBS, else $PHB_JOBS, else the cores). Then, one volume at a time,
     the Markdown and the input key: a volume whose key is in the store (bookstore.py) takes its books from there.
     Then the other volumes, `--jobs` at a time: the LaTeX and EPUB sources, their output key, and tectonic and
-    pandoc only when the store has no book under that key. A volume that fails does not stop the others; each volume
-    writes its own build.log, and the summary at the end names the volumes that failed."""
+    pandoc only when the store has no book under that key. Tectonic and the pandoc of the EPUB of a volume run at
+    the same time. A volume that fails does not stop the others; each volume writes its own build.log, and the
+    summary at the end names the volumes that failed."""
     import threading
     import traceback
 
@@ -395,10 +396,15 @@ def cmd_build(args) -> int:
                 bookstore.link(ikey, okey)
                 info["cached"] = "sources"
             else:
+                steps = []
                 if "pdf" in fmts:
-                    info.update(latex.compile_pdf(book, v, d, seed=bookstore.seed_dir(d) if use_store else ""))
+                    steps.append(lambda: latex.compile_pdf(book, v, d, seed=bookstore.seed_dir(d) if use_store else ""))
                 if "epub" in fmts:
-                    info.update(epub.compile_epub(book, v, d))
+                    steps.append(lambda: epub.compile_epub(book, v, d))
+                # tectonic and pandoc for the EPUB at the same time: both read the sources that prepare() wrote
+                with ThreadPoolExecutor(len(steps) or 1) as both:
+                    for result in list(both.map(lambda step: step(), steps)):
+                        info.update(result)
                 deliver(info, d, name)
                 ok = info.get("ok") is not False and info.get("epub_ok") is not False \
                     and all(os.path.exists(os.path.join(d, f"main.{e}")) for e in exts)

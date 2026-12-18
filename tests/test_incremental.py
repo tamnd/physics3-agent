@@ -245,6 +245,62 @@ def test_the_books_build_at_the_same_time(handbook, builds, monkeypatch):
     assert list(json.load(open(os.path.join(out, "report.json")))) == ["Y1", "Y2"]
 
 
+def test_tectonic_and_the_epub_run_at_the_same_time(handbook, builds, monkeypatch):
+    """The pandoc of the EPUB does not wait for tectonic: on server3 the EPUB of M1 took 194 s after a PDF of 1000 s.
+    Each fake waits until the other one has started."""
+    import threading
+
+    from phb.__main__ import main
+    started = {"pdf": threading.Event(), "epub": threading.Event()}
+    pdf, epub_ = latex.compile_pdf, epub.compile_epub
+
+    def both(name, other, inner):
+        def run(*a, **k):
+            started[name].set()
+            assert started[other].wait(10), f"{name} ran alone"
+            return inner(*a, **k)
+        return run
+
+    monkeypatch.setattr(latex, "compile_pdf", both("pdf", "epub", pdf))
+    monkeypatch.setattr(epub, "compile_epub", both("epub", "pdf", epub_))
+    root = handbook()
+    out = os.path.join(root, "out")
+    assert main(["build", "--root", root, "--volume", "Y1", "--version", "0.1.0", "--out", out]) == 0
+    assert builds == ["Y1"] and all(e.is_set() for e in started.values())
+
+
+def test_the_cleanup_of_tectonic_leaves_the_epub_that_pandoc_writes(handbook, tmp_path, monkeypatch):
+    """Pandoc and fix_epub() write epub.part, not main.*, which run_tex removes at its end; main.epub comes whole."""
+    import subprocess as sp
+    import zipfile
+
+    from phb.book import Book
+    book = Book(handbook())
+    v = next(v for v in book.volumes if v.chapters)
+    d = str(tmp_path / "out")
+    os.makedirs(d)
+    for f in ("epub.md", "epub.css", "cover.png"):
+        open(os.path.join(d, f), "w").write("x")
+    open(os.path.join(d, "main.epub"), "w").write("the book of the last build")
+
+    def fake(cmd, **k):
+        out = cmd[cmd.index("-o") + 1]
+        assert not os.path.basename(out).startswith("main.") and not os.path.exists(os.path.join(d, "main.epub"))
+        with zipfile.ZipFile(out, "w") as z:
+            z.writestr("mimetype", "application/epub+zip")
+            z.writestr("EPUB/text/ch001.xhtml", "<p>x</p>")
+        for f in os.listdir(d):             # what run_tex removes when its passes end
+            if f.startswith("main.") and f not in ("main.tex", "main.pdf", "main.log", "main.epub"):
+                os.remove(os.path.join(d, f))
+        return sp.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(epub.subprocess, "run", fake)
+    info = epub.compile_epub(book, v, d)
+    assert info["epub_ok"] and info["epub"] == os.path.join(d, "main.epub")
+    assert zipfile.ZipFile(info["epub"]).read("EPUB/text/ch001.xhtml") == b"<p>x</p>"
+    assert not os.path.exists(os.path.join(d, "epub.part"))
+
+
 def test_tectonic_starts_from_the_aux_files_of_the_last_build(tmp_path, monkeypatch):
     """latex.run_tex with a seed: a second build of a volume whose aux files do not change takes one pass."""
     import subprocess as sp
