@@ -12,6 +12,8 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 ### Changed
 
 - L006: while `lean/book.json` does not exist, a `::: lean` box with no tie is a warning, not a fault, so that the writers can put the boxes in before physics3-lean exports the file. It is a fault again once the file exists.
+- The accent of the figures is the rust red A1381B of the site in every volume (`accent`, also named `rust`), in place of the teal hue of the shelf. `style.ACCENT_DARK` F2A07F is the accent of the site in dark mode, for a dark variant of a figure; phb draws none yet. The shelf hue of a volume is in `style.shelf_accent()`, and the PDF headings still use it. The cache of a figure does not follow the library: draw the figures again with `phb figs --volume <code> --force`.
+- A label is at least 9 pt (`style.LABEL_MIN`), and a number on a tick at least 8 pt (`style.TICK_MIN`, `label(..., tick=True)`): a program that asks for a smaller size gets these. The words of a grey label are in `mutedtext` 4B5563, a darker grey than the grey lines. A `\frac` in a label is set at the size of the label, as `\dfrac` (not on a tick).
 
 ## [0.0.2] - 2026-12-17
 

@@ -88,8 +88,38 @@ def test_colour_helpers():
     style.use_volume("A1")
     a = style.accent()
     style.use_volume("S1")
-    assert style.accent() != a
-    assert r"\definecolor{accent}" in style.preamble_colours("A1")
+    assert style.accent() == a == "A1381B"          # the rust red of the site, in every volume
+    assert style.shelf_accent("S1") != style.shelf_accent("A1")
+    assert style.hexof("rust") == "A1381B" and style.ACCENT_DARK == "F2A07F"
+    pre = style.preamble_colours("A1")
+    assert r"\definecolor{accent}{HTML}{A1381B}" in pre and r"\definecolor{mutedtext}{HTML}{4B5563}" in pre
+    assert style.contrast("accent") > 4.5
+    assert style.contrast("mutedtext") > style.contrast("muted") > 4.5
+
+
+def test_labels_have_a_least_size_and_grey_words_are_darker():
+    c = Canvas()
+    c.axes(0, 3, 0, 2, xlabel="x", ylabel="y", xticks=(1, 2), yticks=(1,))
+    c.label((1, 1), r"E_\mathrm{min}", size="footnotesize", color="muted")
+    c.label((2, 1), r"U", size="scriptsize")
+    c.label((2, 2), r"W", size="large")
+    t = figlib.picture(c, 2.5, 1.6)
+    assert r"font=\small,text=mutedtext] at" in t and r"{$E_\mathrm{min}$}" in t
+    assert t.count(r"font=\footnotesize") == 3          # the numbers on the three ticks keep 8 pt
+    assert "scriptsize" not in t and r"font=\large" in t
+    assert "text=muted]" not in t
+    assert r"\dfrac" not in t                  # no fraction, no change
+
+
+def test_a_fraction_in_a_label_is_as_large_as_the_label():
+    c = Canvas()
+    c.axes(0, 3, 0, 2, xticks=(1, 2), xticklabels=[r"\frac{1}{2}", "1"], yticks=())
+    c.label((1, 1), r"\frac{L^2}{2 m r^2}", size="footnotesize", color="muted")
+    t = figlib.picture(c, 2.5, 1.6)
+    assert t.count(r"execute at begin node={\let\frac\dfrac}") == 1     # the label, not the number on the tick
+    assert r"{$\frac{L^2}{2 m r^2}$}" in t                                # the text (and its sidecar key) stays
+    w, h = text_size(r"$\frac{L^2}{2 m r^2}$", "small", display=True)
+    assert h > 2 * text_size("$L$", "small")[1] - 0.2
 
 
 # ---------------------------------------------------------------------------------------------- space

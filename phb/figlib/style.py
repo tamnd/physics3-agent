@@ -1,8 +1,9 @@
 """The look of every figure: the palette, the series colours, the line weights, the sizes and the fonts.
 
 The palette follows the site and the PDF: ink for text, axes and points, muted grey for constructions, a light grey for
-grids, and one accent, the hue of the shelf (phb.util.shelf_hue), for the main object of a figure. Regions are light
-tints of a colour, never a new colour. A figure that shows several series of data uses the series colours in their
+grids, and one accent for the main object of a figure. The accent is the rust red A1381B of the site (--accent of
+physics3.css in light mode), the same in every volume; the dark mode of the site inverts the figures. Regions are
+light tints of a colour, never a new colour. A figure that shows several series of data uses the series colours in their
 fixed order instead of the accent; it does not mix the two.
 
 `check_series()` is the test of the series colours: each colour has a contrast of at least 3:1 on white (the WCAG
@@ -52,20 +53,43 @@ MAX_HEIGHT = 3.6      # a figure and its caption leave room for text on the page
 
 DPI = 300
 
-# The accent of the volume that is being drawn. phb.figs sets it with use_volume() before it runs the programs.
-_accent = {"hex": shelf_hue("A")}
+# The accent of every figure: the rust red of the site (--accent in light mode). The shelf hue of a volume
+# (phb.util.shelf_hue) colours the headings of its PDF, not its figures. ACCENT_DARK is the accent of the site in dark
+# mode, for a dark variant of a figure; phb draws no dark variant yet.
+ACCENT = "A1381B"
+ACCENT_DARK = "F2A07F"
+
+# The words of a grey label are a darker grey than grey lines, so that a small grey label stays easy to read.
+MUTED_TEXT = "4B5563"
+
+# The least size of a label (tikz.SIZES): 9 pt for a label, 8 pt for a number on a tick. A program that asks for a
+# smaller size gets this one.
+LABEL_MIN = "small"
+TICK_MIN = "footnotesize"
+
+# The volume that is being drawn. phb.figs sets it with use_volume() before it runs the programs.
+_volume = {"code": "A"}
 
 
 def use_volume(code: str):
-    _accent["hex"] = shelf_hue(code)
+    _volume["code"] = code
+
+
+def volume() -> str:
+    return _volume["code"]
+
+
+def shelf_accent(code: str | None = None) -> str:
+    """The hue of the shelf of a volume (the current one by default), for a figure that must match its PDF headings."""
+    return shelf_hue(code or _volume["code"])
 
 
 def accent() -> str:
-    return _accent["hex"]
+    return ACCENT
 
 
-NAMES = {"ink": INK, "muted": MUTED, "grey": MUTED, "light": LIGHT, "white": WHITE,
-         **{f"series{i + 1}": c for i, c in enumerate(SERIES)}}
+NAMES = {"ink": INK, "muted": MUTED, "grey": MUTED, "mutedtext": MUTED_TEXT, "light": LIGHT, "white": WHITE,
+         "rust": ACCENT, **{f"series{i + 1}": c for i, c in enumerate(SERIES)}}
 
 
 def hexof(name: str) -> str:
@@ -98,7 +122,8 @@ def shade(name: str, k: float) -> str:
 def preamble_colours(code: str) -> str:
     """The \\definecolor lines of the standalone document of a volume."""
     lines = [f"\\definecolor{{ink}}{{HTML}}{{{INK}}}", f"\\definecolor{{muted}}{{HTML}}{{{MUTED}}}",
-             f"\\definecolor{{light}}{{HTML}}{{{LIGHT}}}", f"\\definecolor{{accent}}{{HTML}}{{{shelf_hue(code)}}}"]
+             f"\\definecolor{{light}}{{HTML}}{{{LIGHT}}}", f"\\definecolor{{accent}}{{HTML}}{{{ACCENT}}}",
+             f"\\definecolor{{mutedtext}}{{HTML}}{{{MUTED_TEXT}}}"]
     lines += [f"\\definecolor{{series{i + 1}}}{{HTML}}{{{c}}}" for i, c in enumerate(SERIES)]
     return "\n".join(lines) + "\n"
 
