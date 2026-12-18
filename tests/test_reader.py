@@ -394,3 +394,48 @@ def test_a_picture_in_the_page_has_ids_of_its_own():
                             "n", None)
     assert own == ('<svg viewBox="0 0 1 1" class="fig-img" role="img" aria-labelledby="p--t" data-fig="n">'
                    '<title id="p--t">Own</title><desc>More</desc></svg>')
+
+
+def test_a_picture_in_the_page_has_no_style():
+    """The style attributes and the <style> element of a matplotlib picture become presentation attributes, so that
+    the Content-Security-Policy of the site keeps them and check_site.py passes the page."""
+    from phb import reader
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><defs><style type="text/css">'
+           '*{stroke-linejoin: round; stroke-linecap: butt}</style></defs>'
+           '<path d="M0 0" fill="#000" style="fill: #a1381b; stroke-width: 0.8; opacity: 0.5"/>'
+           '<text style="font-family: \'DejaVu Sans\'; white-space: pre; margin: 0">a</text>'
+           '<g id="x" style="">b</g></svg>')
+    out = reader.inline_svg(svg, "p--", "alt", "n", None)
+    assert "style" not in out
+    assert out.startswith('<svg stroke-linejoin="round" stroke-linecap="butt" xmlns=')
+    assert '<path d="M0 0" fill="#a1381b" stroke-width="0.8" opacity="0.5"/>' in out
+    assert '<text font-family="&#x27;DejaVu Sans&#x27;" xml:space="preserve">a</text>' in out
+    assert '<g id="p--x">b</g>' in out
+    kept = reader.presentation("<svg><style>.a{fill:red}</style></svg>")
+    assert kept == "<svg><style>.a{fill:red}</style></svg>"       # a real style sheet stays, and check_site reports it
+
+
+def test_a_volume_before_its_first_chapter(tmp_path):
+    """A volume with a plan of chapters and no written chapter gets its card and its page (cover, state), but no
+    Start button, no contents and no pages for its front matter: they wait for the first chapter."""
+    if not shutil.which("pandoc"):
+        pytest.skip("needs pandoc")
+    root = tmp_path / "handbook"
+    shutil.copytree(ROOT, root, ignore=shutil.ignore_patterns("build", ".cache"))
+    series = root / "content" / "series.yaml"
+    series.write_text(series.read_text().replace("volumes: [Z0]", "volumes: [Z0, Y0]"))
+    y0 = root / "content" / "Y0-later"
+    shutil.copytree(root / "content" / "Z0-even-and-odd" / "00-front", y0 / "00-front")
+    (y0 / "volume.yaml").write_text("code: Y0\nslug: later\ntitle: Later\nlevel: middle\nbudget: 10\n"
+                                    "prerequisites: []\nchapters:\n  - 01-first\n  - 02-second\n")
+    s = tmp_path / "site"
+    (s / "shell" / "layout").mkdir(parents=True)
+    (s / "shell" / "layout" / "page.html").write_text(LAYOUT)
+    assert main(["site", "pages", "--site", str(s), "--root", str(root), "--downloads", "no", "--lang", "en"]) in (0, 1)
+    read = s / "site" / "read"
+    data = json.loads((read / "volumes.json").read_text())
+    assert [v["code"] for v in data["volumes"]] == ["Z0", "Y0"]
+    assert sorted(str(p.relative_to(read / "y0")) for p in (read / "y0").rglob("index.html")) == ["index.html"]
+    p = page(read, "y0")
+    assert 'class="vol-head"' in p and 'class="btn"' not in p and "<h2>Contents</h2>" not in p
+    assert "/read/y0/" in page(read, ".")

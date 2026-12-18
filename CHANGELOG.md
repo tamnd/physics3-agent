@@ -19,6 +19,14 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 - The problems of Z0 have their kinds and answers, and its figures have alt text.
 - I001 does not compare `alt=` on a block: the alt text of a figure is reader text, as the title is, and a translation may change it or leave it out.
 
+### Changed
+
+- The web reader gives a page and a card to a volume with a plan of chapters in `volume.yaml` before its first chapter: its cover, what it teaches and its state. It has no Start button and no contents, and its front matter waits for the first chapter.
+
+### Fixed
+
+- A picture in a page of the reader has no `style` attribute and no `<style>` element, which the Content-Security-Policy of the site blocks and `check_site.py` refuses: each declaration of a matplotlib picture becomes a presentation attribute, and a `<style>` with only a rule for `*` goes to the `<svg>` element.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added

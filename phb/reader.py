@@ -1,4 +1,4 @@
-"""phb site pages: the web reader. Each volume with written chapters becomes a set of HTML pages for the site.
+"""phb site pages: the web reader. Each volume with a plan of chapters becomes a set of HTML pages for the site.
 
     phb site pages [--site DIR] [--out DIR] [--volume all] [--split auto|section|chapter] [--downloads auto|yes|no]
 
@@ -12,7 +12,7 @@ site build.
 
 The pages, under <out>/ (default <site>/site/read/):
 
-    index.html                       the volumes with written chapters
+    index.html                       the volumes with a plan of chapters
     <code>/index.html                a volume: its contents and the links to its PDF and EPUB
     <code>/<chapter>/index.html      a chapter: its opening text and its sections (or the whole chapter)
     <code>/<chapter>/<section>/      a section; notes/, summary/ and exercises/ for the parts of the chapter
@@ -595,6 +595,61 @@ def inline_max() -> int:
     return int(os.environ.get("PHB_INLINE_FIG_MAX") or INLINE_MAX)
 
 
+# The CSS properties that SVG also takes as attributes (SVG 1.1, the presentation attributes)
+PRESENTATION = frozenset((
+    "alignment-baseline baseline-shift clip clip-path clip-rule color color-interpolation "
+    "color-interpolation-filters color-rendering cursor direction display dominant-baseline fill fill-opacity "
+    "fill-rule filter flood-color flood-opacity font-family font-size font-size-adjust font-stretch font-style "
+    "font-variant font-weight image-rendering letter-spacing lighting-color marker-end marker-mid marker-start "
+    "mask opacity overflow paint-order pointer-events shape-rendering stop-color stop-opacity stroke "
+    "stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity "
+    "stroke-width text-anchor text-decoration text-rendering transform unicode-bidi vector-effect visibility "
+    "word-spacing writing-mode").split())
+
+
+def _declarations(css: str) -> str:
+    """The declarations of a style as presentation attributes; `white-space: pre` becomes xml:space."""
+    out = []
+    for decl in css.split(";"):
+        key, _, value = decl.partition(":")
+        key, value = key.strip().lower(), html.escape(value.strip(), quote=True)
+        if key in PRESENTATION and value:
+            out.append(f'{key}="{value}"')
+        elif key == "white-space" and value.startswith("pre"):
+            out.append('xml:space="preserve"')
+    return " ".join(out)
+
+
+def presentation(svg: str) -> str:
+    """The picture with no style attribute and no <style> element, which the Content-Security-Policy of the site
+    blocks or check_site.py refuses: matplotlib writes style="fill: #a1381b; stroke-width: 0.8" on each mark and
+    <style>*{stroke-linejoin: round}</style>. Each declaration becomes a presentation attribute in its place (it
+    wins over an attribute of the same name, as the style did), and a style element that only has a rule for *
+    goes to the <svg> element, whose children inherit it."""
+    def attrs(m: re.Match) -> str:
+        tag, before, css, after = m.group(1), m.group(2), html.unescape(m.group(3)), m.group(4)
+        new = _declarations(css)
+        names = {x.split("=")[0] for x in new.split()}
+        rest = re.sub(r'\s([a-z:-]+)="[^"]*"', lambda a: "" if a.group(1) in names else a.group(0), before + after)
+        return f"<{tag}{rest}{' ' + new if new else ''}"
+
+    svg = re.sub(r'<([a-zA-Z][\w:-]*)((?:\s+[\w:-]+="[^"]*")*?)\s+style="([^"]*)"((?:\s+[\w:-]+="[^"]*")*)', attrs,
+                 svg)
+    every = []
+
+    def sheet(m: re.Match) -> str:
+        rule = re.fullmatch(r"\s*(?:<!\[CDATA\[)?\s*\*\s*\{([^}]*)\}\s*(?:\]\]>)?\s*", m.group(1))
+        if not rule:
+            return m.group(0)
+        every.append(_declarations(rule.group(1)))
+        return ""
+
+    svg = re.sub(r"<style\b[^>]*>(.*?)</style>", sheet, svg, flags=re.S)
+    if every:
+        svg = re.sub(r"<svg\b", lambda m: "<svg " + " ".join(every), svg, count=1)
+    return svg
+
+
 def inline_svg(svg: str, prefix: str, alt: str, name: str, size: tuple[int, int] | None) -> str:
     """The picture as an <svg> element for the page. Each id of the picture gets `prefix`, and so does each
     reference to it (url(#id), href="#id" and xlink:href="#id"), so that the ids of two pictures on a page never
@@ -602,7 +657,7 @@ def inline_svg(svg: str, prefix: str, alt: str, name: str, size: tuple[int, int]
     own stays. The width and height are in CSS pixels, and the viewBox keeps the shape when the CSS scales it."""
     svg = re.sub(r"^\s*<\?xml[^>]*\?>\s*", "", svg)
     svg = re.sub(r"<!DOCTYPE[^>]*>\s*", "", svg)
-    svg = re.sub(r"<!--.*?-->", "", svg, flags=re.S).strip()
+    svg = presentation(re.sub(r"<!--.*?-->", "", svg, flags=re.S).strip())
     ids = set(re.findall(r'\sid="([^"]+)"', svg))
     if ids:
         svg = re.sub(r'(\sid=")([^"]+)"', lambda m: f'{m.group(1)}{prefix}{m.group(2)}"', svg)
@@ -1103,7 +1158,9 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     s = book.s
     faults: list[str] = []
     want = None if volumes == "all" else {c.strip() for c in volumes.split(",")}
-    chosen = [v for v in book.volumes if v.chapters and (want is None or v.code in want)]
+    # a volume with a plan of chapters in volume.yaml gets its page and its card even before its first chapter:
+    # the cover, what it teaches, its state (0 of 13 chapters written) and its front matter
+    chosen = [v for v in book.volumes if (v.chapters or v.planned) and (want is None or v.code in want)]
     book.collect()
     if os.path.isdir(out):
         shutil.rmtree(out)
@@ -1138,6 +1195,9 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     ready = convert_all(book, chosen)
     webs = [build_volume(book, v, prefix, split_mode, out, faults, (splits or {}).get(v.code), ready, shared)
             for v in chosen]
+    for w in webs:
+        if not w.volume.chapters:
+            w.pages = []        # before its first chapter a volume has only its page: the front matter waits for it
     link_all(webs, faults)
     tpl = open(layout, encoding="utf-8").read() if layout and os.path.exists(layout) else FALLBACK
     sha, date = commit_of(book.root)
@@ -1222,7 +1282,7 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
             files_note = f'<p class="vol-note">{html.escape(s("site.no_files"))}</p>\n'
         elif not complete:
             files_note = f'<p class="vol-note">{html.escape(s("site.files_draft"))} {" ".join(dl)}</p>\n'
-        actions = f'<a class="btn" href="{first}">{html.escape(s("site.start"))}</a>'
+        actions = f'<a class="btn" href="{first}">{html.escape(s("site.start"))}</a>' if w.pages else ""
         if dl and complete:
             actions += " " + " ".join(dl)
         body = (f'<div class="vol-head">\n<div class="vol-cover">{cover}</div>\n<div class="vol-info">\n'
@@ -1230,8 +1290,8 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
                 f'<h1><span class="vol-code">{html.escape(v.code)}</span> {html.escape(v.title)}</h1>\n'
                 + (f'<p class="vol-blurb">{inline_tex(blurb)}</p>\n' if blurb else "")
                 + f'<p class="vol-status">{html.escape(status)}</p>\n{translation_note(v, s)}'
-                f'<p class="vol-actions">{actions}</p>\n{files_note}</div>\n</div>\n'
-                f'<h2>{s("site.contents")}</h2>\n{toc(w, None, s, with_head=False)}')
+                + (f'<p class="vol-actions">{actions}</p>\n' if actions else "") + f'{files_note}</div>\n</div>\n'
+                + (f'<h2>{s("site.contents")}</h2>\n{toc(w, None, s, with_head=False)}' if w.pages else ""))
         write(w.url, {
             "title": html.escape(f"{v.code} {v.title}"),
             "description": (meta(inline_tex(blurb)) if blurb else html.escape(f"{v.code} {v.title}: {status}.")),
