@@ -202,18 +202,33 @@ _SP = '<mspace width="0.1667em"></mspace>'
 _LANDMARK = re.compile(r'(<a href="[^"]*" epub:type="(toc|cover)">)[^<]*(</a>)')
 
 
+# Pandoc writes a stretchy token that is not an operator, as the slash of `\big/`, as <mi minsize=.. stretchy=..>;
+# MathML 3 allows these attributes only on <mo>, and epubcheck refuses them on <mi> (RSC-005).
+_STRETCHY = re.compile(r'<(mi|mn|mtext)((?:\s+(?:minsize|maxsize|stretchy)="[^"]*")+)>([^<]*)</\1>')
+# The item of nav.xhtml in content.opf, whose properties must name "mathml" when a heading of the contents has
+# mathematics (OPF-014).
+_NAV_ITEM = re.compile(r'(<item\b[^>]*\bhref="nav\.xhtml"[^>]*\bproperties=")([^"]*)(")')
+
+
 def fix_epub(path: str, landmarks: dict[str, str]) -> None:
-    """Put a thin space around the functions of the MathML, and the words of the book on the landmarks."""
+    """Put a thin space around the functions of the MathML, make each stretchy token an <mo>, put the words of the
+    book on the landmarks, and declare the MathML of nav.xhtml in content.opf."""
     tmp = path + ".tmp"
     with zipfile.ZipFile(path) as zin, zipfile.ZipFile(tmp, "w") as zout:
+        nav_math = any(n.endswith("nav.xhtml") and b"<math" in zin.read(n) for n in zin.namelist())
         for item in zin.infolist():
             data = zin.read(item.filename)
             if item.filename.endswith(".xhtml"):
                 text = _FN.sub(lambda m: (m.group(1) or "") + _SP + m.group(2) + _SP + (m.group(3) or ""),
                                data.decode())
+                text = _STRETCHY.sub(r"<mo\2>\3</mo>", text)
                 if item.filename.endswith("nav.xhtml"):
                     text = _LANDMARK.sub(lambda m: m.group(1) + html.escape(landmarks[m.group(2)]) + m.group(3), text)
                 data = text.encode()
+            elif item.filename.endswith(".opf") and nav_math:
+                data = _NAV_ITEM.sub(lambda m: m.group(1) + (m.group(2) if "mathml" in m.group(2).split()
+                                                             else m.group(2) + " mathml") + m.group(3),
+                                     data.decode()).encode()
             # mimetype first and stored, as EPUB requires
             zout.writestr(item, data, compress_type=zipfile.ZIP_STORED if item.filename == "mimetype"
                           else zipfile.ZIP_DEFLATED)
