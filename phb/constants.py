@@ -2,8 +2,9 @@
 and docs/plan/44-numbers-and-data.md).
 
 constants.yaml is a mapping from the key that `\\const{key}` takes to an entry with `symbol`, `name`, `value`,
-`uncertainty`, `unit`, `source` and `version`. `load` reads it; the units check (quantities.py) takes the dimension and
-the value of a constant from it, by its key in `\\const{}` and by its symbol in the mathematics of the text.
+`uncertainty`, `unit`, `source` and `version`, and two optional fields: `digits`, the significant digits that
+`\\const{key}` prints at every level, and `note`. `load` reads it; the units check (quantities.py) takes the dimension
+and the value of a constant from it, by its key in `\\const{}` and by its symbol in the mathematics of the text.
 
 `expand` writes each `\\const{key}` and `\\qty{value}{unit}` of a Markdown text as LaTeX, in the mathematics and in
 the prose (where it is put between dollars). A constant has the significant digits of the level of the volume
@@ -19,7 +20,7 @@ digits and `\\const[full]{G}` for all of them. The decimal mark is that of the l
 - U005: a `\\qty{}{}` of the prose whose value or unit does not parse (the units check gives it in the formulas).
 
 `UNITS_ARE_FAULTS` is the one switch for the codes U001 to U008 and N001 to N003: they are warnings while the writers
-convert the text, and faults from phb v0.2.0 on.
+convert the text, and faults from phb v0.2.0 on. `say` gives the call for the state of the switch.
 """
 
 from __future__ import annotations
@@ -40,8 +41,10 @@ def say(diags):
     """`diags.fault` with UNITS_ARE_FAULTS, else `diags.warn`."""
     return diags.fault if UNITS_ARE_FAULTS else diags.warn
 
+
 KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 FIELDS = ("symbol", "name", "value", "uncertainty", "unit", "source", "version")
+OPTIONAL = ("digits", "note")     # digits: the significant digits at every level, as 3 for the local g = 9.81
 
 
 @dataclass
@@ -58,6 +61,8 @@ class Constant:
     number: dims.Number | None = None
     si: dims.Unit | None = None
     sym_key: str = ""    # the key of the symbol, as k_B; empty when the symbol is not one symbol
+    digits: int | None = None   # the significant digits at every level; None: the digits of the level
+    note: str = ""
 
     @property
     def exact(self) -> bool:
@@ -103,7 +108,7 @@ def load(root: str) -> tuple[dict[str, Constant], list[tuple[int, str]]] | None:
             problems.append((line, f"the constant {key} must be a mapping with {', '.join(FIELDS)}"))
             continue
         missing = [f for f in FIELDS if f not in e or e[f] in (None, "")]
-        extra = sorted(set(map(str, e)) - set(FIELDS))
+        extra = sorted(set(map(str, e)) - set(FIELDS) - set(OPTIONAL))
         if missing or extra:
             what = "; ".join(x for x in (missing and f"no {', no '.join(missing)}",
                                          extra and f"the unknown field {', '.join(extra)}") if x)
@@ -112,6 +117,13 @@ def load(root: str) -> tuple[dict[str, Constant], list[tuple[int, str]]] | None:
                 continue
         c = Constant(str(key), str(e["symbol"]), str(e["name"]), str(e["value"]), str(e["uncertainty"]),
                      str(e["unit"]), str(e["source"]), str(e["version"]), line)
+        c.note = str(e.get("note") or "")
+        if "digits" in e:
+            d = e["digits"]
+            if isinstance(d, int) and not isinstance(d, bool) and 1 <= d <= 17:
+                c.digits = d
+            else:
+                problems.append((line, f"the digits of the constant {key} must be a number from 1 to 17"))
         try:
             c.number = parse_value(c.value)
         except ValueError as err:
@@ -180,18 +192,19 @@ def number_tex(c: Constant, digits: int | None, decimal: str = ".") -> str:
     return sign + dims.format_number(r.digits, r.exp, decimal)
 
 
-def digits_for(level: str, option: str | None) -> int | None:
-    """The significant digits of a constant: from the option (a number, or full), else from the level."""
+def digits_for(level: str, option: str | None, fixed: int | None = None) -> int | None:
+    """The significant digits of a constant: from the option (a number, or full), else the `digits` of the constant
+    (`fixed`), else from the level."""
     if option == "full":
         return None
     if option:
         return int(option)
-    return DIGITS.get(level)
+    return fixed or DIGITS.get(level)
 
 
 def const_tex(c: Constant, level: str, lang: str = "en", option: str | None = None) -> str:
     """The LaTeX of `\\const[option]{key}`: the number for the level, a space and the unit."""
-    num = number_tex(c, digits_for(level, option), decimal_of(lang))
+    num = number_tex(c, digits_for(level, option, c.digits), decimal_of(lang))
     if c.si is None or not c.si.tex:
         return num
     return num + (c.si.tex if c.si.angle else r"\ " + c.si.tex)
@@ -313,6 +326,16 @@ def matches(value: float, sig: int, exp_written: bool, has_point: bool, c: Const
     return f"{value:.{sig - 1}e}" == f"{v:.{sig - 1}e}"
 
 
+# the symbol g or its vector, and a relation, right before a number: g = 9.81, g = \qty{9.81}{m/s^2}
+_G_BEFORE = re.compile(r"(?<![\\\w])(?:\\mathbf\{g\}|\\vec\{?g\}?|g)\s*\|?\s*(?:=|\\approx|\\simeq)\s*"
+                       r"(?:\\qty\{\s*)?$")
+
+
+def local_g(text: str, pos: int, value: float) -> bool:
+    """Whether the number 9.81 at `pos` is the value of the symbol g: a local value of g, which U008 lets pass."""
+    return abs(value - 9.81) < 1e-9 and bool(_G_BEFORE.search(text[max(0, pos - 40):pos]))
+
+
 def check_volume(book, v, diags, consts: dict[str, Constant] | None) -> None:
     """U007, U008 and the U005 of the prose in the Markdown files of `v`. Nothing without constants.yaml, but U005."""
     for f in v.files:
@@ -353,13 +376,15 @@ def check_volume(book, v, diags, consts: dict[str, Constant] | None) -> None:
                 continue
             clean = _SKIP.sub(lambda x: " " * len(x.group(0)), part)
             for pos, shown, value, sig, exp_written, point in typed(clean):
-                for c in consts.values():
-                    if matches(value, sig, exp_written, point, c):
-                        line = f.line0 + text.count("\n", 0, start + pos)
-                        say(diags)(f.rel, line, 1, "U008", f"{shown.strip()} is the value of the constant {c.key} "
-                                   f"({c.name}) typed by hand", f"write \\const{{{c.key}}}; it prints the digits "
-                                   "that the level asks for")
-                        break
+                if local_g(clean, pos, value):
+                    continue
+                hits = [c for c in consts.values() if matches(value, sig, exp_written, point, c)]
+                if hits:
+                    c = min(hits, key=lambda c: abs(abs(c.number.value) - value))   # 9.81 is g, not g_n
+                    line = f.line0 + text.count("\n", 0, start + pos)
+                    say(diags)(f.rel, line, 1, "U008", f"{shown.strip()} is the value of the constant {c.key} "
+                               f"({c.name}) typed by hand", f"write \\const{{{c.key}}}; it prints the digits "
+                               "that the level asks for")
 
 
 def _parts(text: str):

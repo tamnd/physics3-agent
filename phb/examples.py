@@ -31,7 +31,8 @@ The codes:
 - N001: a printed result that phb cannot compute: a symbol of the formula has no value in the block, or the reader
   does not know the form of the formula. A relation with the value 0, as $F_N - mg = 0$, is a condition, and a
   relation whose left side is not one symbol and that has no `\\qty`, as $\\tan\\theta = 2.941$, is an equation
-  for an unknown: phb checks them when it can compute them, and else leaves them;
+  for an unknown: phb does not check them, because their symbols are the unknowns, as s in
+  $s^3 - 3s = 0$, and not the values that the block gave them before;
 - N002: a printed result of an example that is not the computed one at the printed precision;
 - N003: a printed result of an estimate that is not within a factor of 3 of the computed one.
 """
@@ -220,6 +221,8 @@ def _result(r: dims.Result, estimate: bool, scope: Values) -> list[tuple[str, st
                 break
             continue                    # an input: x = \qty{2}{m}
         p = shown[i]
+        if key is None and _equation(key, p, r.side_tex):
+            continue                    # a condition or an equation: its symbols are the unknowns, not their values
         if ref.dims is not None and p.unit.dim not in ref.dims:
             continue                    # the units check gives U003
         rel = r.rels[i - 1]

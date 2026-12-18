@@ -173,6 +173,7 @@ def test_symbol_keys():
     "\\ln\\frac{x}{x_0} = -\\frac{t}{\\tau}",
     "T^2 \\propto r^3",
     "\\frac{d}{dt}\\left(\\tfrac12 m v^2\\right) = F v",
+    "\\Delta\\left(\\tfrac12 m v^2\\right) = F x",
     "\\begin{aligned} x &= v t \\\\ &= \\qty{3}{m} \\end{aligned}",
     "x = v t, \\quad t > 0",
     "\\frac{\\partial p}{\\partial x} = -\\rho g",
@@ -333,6 +334,62 @@ def test_z0_passes_the_units_check():
 ])
 def test_a_number_with_its_unit_in_roman(tex, codes):
     assert faults(tex) == codes
+
+
+# ------------------------------------------------------------------ the notation of the shelf
+NOTATION = """
+symbols:
+  - {latex: '\\mathbf{a}', meaning: acceleration, volume: Y1/01-small-numbers, local: false}
+  - {latex: k, meaning: wave number, volume: Y1/02-other, local: true}
+  - {latex: 'm, M', meaning: 'mass; M for a large body', volume: Y1/01-small-numbers, local: false}
+"""
+
+BOHR = """a_0:
+  symbol: a_0
+  name: Bohr radius
+  value: "5.29177210544e-11"
+  uncertainty: "0.00000000082e-11"
+  unit: m
+  source: CODATA
+  version: "2022"
+"""
+
+OTHER_SHELF = """
+- {symbol: B, name: bulk modulus, dim: M L^-1 T^-2, unit: Pa, home: Y2}
+- {symbol: B, name: surface tension, dim: M T^-2, unit: N/m, home: X1}
+"""
+
+
+def test_the_notation_of_the_shelf_comes_first(tmp_path):
+    files = {"quantities.yaml": QUANTITIES + OTHER_SHELF, "constants.yaml": CONSTANTS + BOHR}
+    bare = make(str(tmp_path / "bare"), files)
+    root = make(str(tmp_path / "shelf"), {**files, "notation/Y.yaml": NOTATION})
+    q = quantities.load(root)
+    assert [n.meaning for n in q.notes["Y"]["M"]] == ["mass; M for a large body"]
+    # a_0 is the Bohr radius without the notation, and an initial acceleration where the notation gives a
+    assert faults("v = a_0 t", root=bare) == ["U003"]
+    assert faults("v = a_0 t", root=root) == []
+    assert faults("x = a_0", root=root) == ["U003"]
+    # the meaning that the notation gives in the chapter picks the entry of k
+    assert faults("k x = \\theta", root=bare) == ["U003"]
+    assert faults("k x = \\theta", root=root) == []
+    assert faults("k x = \\theta", place="Y1/03-more", root=root) == ["U003"]
+    # the entries of another shelf count only when the shelf has none
+    assert faults("B = p", root=root) == []
+    assert faults("B = k", place="Y1/03-more", root=root) == ["U003"]
+
+
+def test_an_entry_of_the_chapter_comes_before_a_meaning_of_the_shelf(tmp_path):
+    """k is a spring constant in the notation of the whole shelf, and quantities.yaml gives it as a wave number in
+    Y1/01-small-numbers: the entry of the chapter wins there, as k of M1/12-orbits does over the spring constant."""
+    spring = NOTATION + "  - {latex: k, meaning: spring constant, volume: Y1/01-small-numbers, local: false}\n"
+    root = make(str(tmp_path), {"quantities.yaml": QUANTITIES, "constants.yaml": CONSTANTS,
+                                "notation/Y.yaml": spring})
+    assert faults("k x = \\theta", place="Y1/01-small-numbers/01-sets", root=root) == []
+    assert faults("k x = \\theta", place="Y1/03-more", root=root) == ["U003"]
+    assert faults("\\omega = \\sqrt{k/m}", place="Y1/03-more", root=root) == []
+    # the meaning local to Y1/02-other comes first
+    assert faults("k x = \\theta", place="Y1/02-other", root=root) == []
 
 
 # ------------------------------------------------------------------ warnings until v0.2.0

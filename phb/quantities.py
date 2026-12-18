@@ -7,6 +7,14 @@ display of a volume, and each display and each inline formula with a relation in
 checks each statement with dims.read: both sides of a relation and all the terms of a sum have one dimension, and the
 argument of a function and an exponent are pure numbers.
 
+The notation of the shelf comes first: notation/M.yaml for the volumes of shelf M gives the meaning of a symbol in the
+shelf (`Note`), and quantities.yaml the dimension. Of the entries of a symbol in quantities.yaml, the check takes those
+whose name has the meaning that the notation gives at the place (a meaning that is local to a chapter first). A
+letter of the notation with an index is one value of the quantity of the letter, and a constant of constants.yaml only
+when the meaning of the letter names that constant: in shelf M, where a is the acceleration, a_0 is an initial
+acceleration and not the Bohr radius. The entries of another shelf count only when the shelf has none, so a clash is
+one inside a shelf.
+
 A handbook without quantities.yaml has no units check. A volume with `units: natural` in its volume.yaml has none
 either: its table puts the units back (a later check).
 
@@ -26,7 +34,7 @@ from dataclasses import dataclass, field
 
 import yaml
 
-from . import constants, dims
+from . import constants, dims, notation
 from .concepts import closure
 from .content import Volume
 from .diag import Diags
@@ -56,11 +64,69 @@ class Entry:
 
 
 @dataclass
+class Note:
+    """A meaning of a symbol in notation/<shelf>.yaml."""
+    meaning: str
+    scope: str          # the volume or the chapter folder of the entry, as M1/12-orbits
+    local: bool         # the meaning holds only in `scope`; else in the whole shelf
+
+
+@dataclass
 class Quantities:
     entries: list[Entry] = field(default_factory=list)
     by_key: dict[str, list[Entry]] = field(default_factory=dict)
     constants: dict[str, constants.Constant] = field(default_factory=dict)
     const_by_symbol: dict[str, constants.Constant] = field(default_factory=dict)
+    notes: dict[str, dict[str, list[Note]]] = field(default_factory=dict)    # shelf: key: the meanings
+
+
+def shelf_of(code: str) -> str:
+    """The shelf of a volume code or a place: M for M1 and M1/12-orbits."""
+    m = re.match(r"[A-Z]+", code)
+    return m.group(0) if m else ""
+
+
+def _symbols_of(latex: str) -> list[str]:
+    """The symbols of a cell of the notation: `m, M` and `\\mathbf{f}; f_s, f_k` give more than one."""
+    out, depth, cur = [], 0, ""
+    for ch in latex:
+        depth += {"{": 1, "}": -1}.get(ch, 0)
+        if ch in ",;" and depth == 0:
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    return [x.strip() for x in out + [cur] if x.strip()]
+
+
+def load_notes(root: str) -> dict[str, dict[str, list[Note]]]:
+    """The meanings of the symbols of each notation/<shelf>.yaml (a file named by the letters of a shelf, as M.yaml),
+    by the key of the symbol. A file that does not read gives nothing here."""
+    out: dict[str, dict[str, list[Note]]] = {}
+    folder = os.path.join(root, "notation")
+    if not os.path.isdir(folder):
+        return out
+    for name in sorted(os.listdir(folder)):
+        m = re.match(r"^([A-Z]+)\.yaml$", name)
+        if not m:
+            continue
+        try:
+            data = yaml.safe_load(open(os.path.join(folder, name), encoding="utf-8"))
+        except (OSError, yaml.YAMLError):
+            continue
+        items = data.get("symbols") if isinstance(data, dict) else data
+        notes = out.setdefault(m.group(1), {})
+        for e in items if isinstance(items, list) else []:
+            if not isinstance(e, dict) or not e.get("latex") or not e.get("meaning"):
+                continue
+            note = Note(str(e["meaning"]), str(e.get("volume") or "").strip(), e.get("local") is True)
+            for sym in _symbols_of(str(e["latex"])):
+                try:
+                    key = dims.symbol_key(sym)[0]
+                except ValueError:
+                    continue
+                notes.setdefault(key, []).append(note)
+    return out
 
 
 def load(root: str, diags: Diags | None = None) -> Quantities | None:
@@ -71,7 +137,7 @@ def load(root: str, diags: Diags | None = None) -> Quantities | None:
         return None
     diags = diags if diags is not None else Diags()
     rel = "quantities.yaml"
-    out = Quantities()
+    out = Quantities(notes=load_notes(root))
     got = constants.load(root)
     if got is not None:
         out.constants = got[0]
@@ -144,37 +210,72 @@ def load(root: str, diags: Diags | None = None) -> Quantities | None:
     return out
 
 
+def _names(meaning: str, c: constants.Constant) -> bool:
+    """Whether a meaning of the notation names the constant `c`: by its key, as "(the entry G of constants.yaml)", or
+    by its name."""
+    return f"entry {c.key} " in meaning + " " or notation.same_meaning(meaning, c.name)
+
+
 class Scope(dims.Ctx):
-    """The symbols of one file: the entry of its chapter first, then of its volume, then of a prerequisite volume, then
-    of any volume. When the entries of the first of these that has one differ in dimension, a symbol has all their
-    dimensions."""
+    """The symbols of one file. The notation of the shelf gives the meaning of a symbol at the place, and the entries of
+    quantities.yaml with that meaning give its dimension (all the entries when none has it). Of these, the entry of
+    the chapter comes first, then of the volume, then of a prerequisite volume, then of the shelf, then of any volume.
+    When the entries of the first of these that has one differ in dimension, a symbol has all their dimensions."""
 
     def __init__(self, qs: Quantities, place: str, volumes: set[str]):
         super().__init__()
         self.qs = qs
         self.place = place          # M1/12-orbits/03-kepler
         self.volumes = volumes      # the volume and its prerequisites
+        self.shelf = shelf_of(place)
 
-    def _entries(self, key: str) -> dims.Q | None:
+    def _in(self, home: str) -> bool:
+        return self.place == home or self.place.startswith(home + "/")
+
+    def _local(self, key: str) -> list[str]:
+        ns = self.qs.notes.get(self.shelf, {}).get(key, [])
+        return [n.meaning for n in ns if n.local and n.scope and self._in(n.scope)]
+
+    def meanings(self, key: str) -> list[str]:
+        """The meanings of `key` in the notation of the shelf at the place: those local to the chapter, else those of
+        the shelf."""
+        ns = self.qs.notes.get(self.shelf, {}).get(key, [])
+        return self._local(key) or [n.meaning for n in ns if not n.local]
+
+    def _entries(self, key: str, meanings: list[str] | None = None) -> dims.Q | None:
+        """The entries of `key` at the place. A meaning local to the chapter in the notation comes first, then an
+        entry of quantities.yaml whose home is the chapter, then a meaning of the whole shelf."""
         es = self.qs.by_key.get(key)
         if not es:
             return None
-        here = [e for e in es if self.place == e.home or self.place.startswith(e.home + "/")]
+        chapter = [e for e in es if "/" in e.home and self._in(e.home)]
+        if meanings and chapter and not self._local(key):
+            meanings = None
+        if meanings:
+            es = [e for e in es if any(notation.same_meaning(m, e.name) for m in meanings)] or es
+        here = [e for e in es if self._in(e.home)]
         if here:
             best = max(len(e.home) for e in here)
             es = [e for e in here if len(e.home) == best]
         else:
-            es = [e for e in es if e.home.split("/")[0] in self.volumes] or es
+            es = ([e for e in es if e.home.split("/")[0] in self.volumes]
+                  or [e for e in es if shelf_of(e.home) == self.shelf] or es)
         return dims.Q(frozenset(e.dim for e in es))
 
     def symbol(self, key: str, base: str, text: str) -> dims.Q | None:
-        q = self._entries(key)
-        if q is None and key in self.qs.const_by_symbol:
-            q = self.qs.const_by_symbol[key].q
-        if q is None and base != key:
-            q = self._entries(base)
-            if q is None and base in self.qs.const_by_symbol:
-                q = self.qs.const_by_symbol[base].q
+        """The symbol `key` first, then its letter `base`: an entry of quantities.yaml, else a constant. A letter of the
+        notation of the shelf with an index, as a_0 or v_1, is one value of the quantity of the letter: it is a
+        constant only when the meaning of the letter names the constant."""
+        letter = self.meanings(base) if base != key else []
+        indexed = bool(letter) and not self.meanings(key) and bool(re.fullmatch(r"_\d+", key[len(base):]))
+        q = None
+        for k in dict.fromkeys((key, base)):
+            q = self._entries(k, self.meanings(k))
+            c = self.qs.const_by_symbol.get(k)
+            if q is None and c is not None and (k != key or not indexed or any(_names(m, c) for m in letter)):
+                q = c.q
+            if q is not None:
+                break
         return None if q is None else dims.Q(q.dims, q.val if self.values else None)
 
     def const(self, key: str) -> dims.Q | None:

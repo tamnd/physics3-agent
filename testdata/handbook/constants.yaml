@@ -17,3 +17,13 @@ G:
   unit: m^3 kg^-1 s^-2
   source: CODATA
   version: "2022"
+g:
+  symbol: g
+  name: acceleration of free fall, a typical value at the surface of the Earth
+  value: "9.81"
+  uncertainty: exact
+  unit: m/s^2
+  source: CODATA
+  version: "2022"
+  digits: 3
+  note: g_n = 9.80665 m/s^2 rounded to 3 digits; the local value is from 9.78 to 9.83 m/s^2

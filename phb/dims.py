@@ -985,7 +985,7 @@ class _Reader:
         name = t.text[1:]
         if name in GREEK:
             self.k += 1
-            if name in ("Delta", "delta") and self._operand_follows():
+            if name in ("Delta", "delta") and self._operand_follows(name):
                 return self.factor_operand(name)
             if name == "pi" and not self.at("_"):
                 return Q.of(ONE, math.pi)
@@ -1201,10 +1201,13 @@ class _Reader:
             self.k += 1
         raise Unsupported(f"{close} is missing")
 
-    def _operand_follows(self) -> bool:
+    def _operand_follows(self, name: str = "Delta") -> bool:
+        """A symbol, or for \\Delta a group in brackets, \\Delta(\\tfrac12 M v^2), follows. \\delta(x) is a function."""
         t = self.peek()
         if t is None or t.space and t.kind == "num":
             return False
+        if t.text == "(":
+            return name == "Delta"
         if t.kind == "ch" and t.text.isalpha():
             return True
         return t.kind == "cmd" and (t.text[1:] in GREEK or t.text in (r"\mathbf", r"\vec", r"\boldsymbol",
