@@ -73,7 +73,7 @@ def test_the_parts_join_to_the_volume():
 
 @pytest.mark.parametrize("extra", ["\n[home]: https://physics3.tamnd.com\n", "\nA note.[^n]\n\n[^n]: The note.\n",
                                    "\n(@) An example.\n", "\nSee [Forces].\n", "\nSee [forces][].\n",
-                                   "\nSee [the next chapter][Forces].\n"])
+                                   "\nSee [the next chapter][Forces].\n", "\nSee [FORCES]\n"])
 def test_what_pandoc_reads_across_the_volume_keeps_it_whole(extra):
     assert latex.chapter_parts(VOLUME + extra) == [VOLUME + extra]
 

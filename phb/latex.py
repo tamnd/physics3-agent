@@ -70,18 +70,27 @@ _WHOLE = re.compile(r"^ {0,3}\[[^\]\n]+\]:|\(@[\w-]*\)", re.M)
 _HEADING_TEXT = re.compile(r"^#{1,6} +(.*?)(?: +\{[^{}]*\})? *$", re.M)
 
 
-def _names_heading(text: str, md: str) -> bool:
-    """True if a link in `md` names the heading `text` by its text: `[text]`, `[text][]` or `[words][text]`. A link
-    with a target, `[text](#id)`, and a span, `[text]{.c}`, do not."""
-    t = re.escape(text)
-    return re.search(rf"\[{t}\](?![(\[{{])|\[{t}\]\[\]|\]\[{t}\]", md, re.I) is not None
+# a text in brackets that is not a link with a target or a span: `[text]`, `[text][]`, and the label of `[words][text]`
+_BRACKETS = re.compile(r"\[([^\[\]\n]+)\](?:\[\])?(?![(\[{])")
+
+
+def _label(text: str) -> str:
+    """A text as pandoc matches a label: without emphasis and code marks, its spaces as one, in any case."""
+    return " ".join(re.sub(r"[*_`]", "", text).split()).casefold()
+
+
+def names_a_heading(md: str) -> bool:
+    """True if a link in `md` names a heading by its text only (implicit_header_references of pandoc): `[text]`,
+    `[text][]` or `[words][text]`. A link with a target, `[text](#id)`, and a span, `[text]{.c}`, do not."""
+    heads = {_label(t) for t in _HEADING_TEXT.findall(md) if t}
+    return any(_label(t) in heads for t in _BRACKETS.findall(md))
 
 
 def chapter_parts(md: str) -> list[str]:
     """The Markdown of a volume cut before each heading of level 1 (a chapter, a file of the front or back matter or
     an appendix) that is outside fenced code and outside a fenced div. The parts join to `md`. A volume with a
     construct that pandoc reads across the document stays one part (_WHOLE)."""
-    if _WHOLE.search(md) or any(_names_heading(t, md) for t in set(_HEADING_TEXT.findall(md)) if t):
+    if _WHOLE.search(md) or names_a_heading(md):
         return [md]
     return cut_parts(md)
 
