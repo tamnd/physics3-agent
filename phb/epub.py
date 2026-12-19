@@ -158,10 +158,16 @@ def prepare(book: Book, vol: Volume, md: str, outdir: str, version: str, date: s
 
 
 def compile_epub(book: Book, vol: Volume, outdir: str) -> dict:
-    """Run pandoc on the source that prepare() wrote: main.epub, with the fixes of fix_epub()."""
+    """Run pandoc on the source that prepare() wrote: main.epub, with the fixes of fix_epub(). The build runs it at
+    the same time as tectonic in the same folder. Tectonic removes the files main.* that it does not keep
+    (latex.run_tex), so pandoc and fix_epub() write to epub.part and its temporary file, and main.epub comes last,
+    whole."""
     t = time.time()
     src, cover = os.path.join(outdir, "epub.md"), os.path.join(outdir, "cover.png")
-    out = os.path.join(outdir, "main.epub")
+    out, final = os.path.join(outdir, "epub.part"), os.path.join(outdir, "main.epub")
+    for f in (out, final):
+        if os.path.exists(f):
+            os.remove(f)
     cmd = [*nice(), "pandoc", src, "-f", "markdown-auto_identifiers-raw_tex", "-t", "epub3", "-o", out,
            "--lua-filter", asset("filters", "phb.lua"),
            "--math-method=mathml", "--toc", "--toc-depth=3", "--split-level=1",
@@ -177,8 +183,9 @@ def compile_epub(book: Book, vol: Volume, outdir: str) -> dict:
         open(os.path.join(outdir, "epub.log"), "w").write(r.stderr)
     if os.path.exists(out):
         fix_epub(out, {"toc": book.s("book.contents"), "cover": book.s("book.cover")})
-        info["epub"] = out
-        info["epub_mb"] = round(os.path.getsize(out) / 1e6, 1)
+        os.replace(out, final)
+        info["epub"] = final
+        info["epub_mb"] = round(os.path.getsize(final) / 1e6, 1)
     return info
 
 

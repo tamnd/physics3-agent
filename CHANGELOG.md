@@ -12,6 +12,10 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 - `site/gen.py`: the readouts of the about page carry the keys, the decimals and the sentences of the moving figures (`data-key`, `data-digits`, `data-say-*`).
 - The test volume Z0 has a moving figure, `gnomons` (fig:gnomons). `tests/test_interactive.py` tests the registry, the checks, the page of the reader, and the figures of the about page against `site/gen.py`. `docs/figures.md` tells a writer how to add a moving figure.
 
+### Changed
+
+- `phb build` builds the EPUB of a volume at the same time as its PDF: pandoc of the EPUB runs in a thread beside tectonic. Before, the EPUB started when the PDF was done. Pandoc writes `epub.part` and phb renames it to `main.epub` when it is complete, so the cleanup of tectonic, which removes the files `main.*`, cannot remove it.
+
 ## [0.1.1] - 2026-12-19
 
 ### Added
