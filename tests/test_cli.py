@@ -38,6 +38,28 @@ def test_check_formats(handbook, capsys):
     assert capsys.readouterr().out.startswith(f"::error file={PAIRS},line=5,")
 
 
+def test_the_summary_of_the_units_warnings(handbook, capsys):
+    from phb.diag import WARNING, Diag, summary
+
+    root = handbook()
+    assert main(["check", "--root", root, "--summary"]) == 0
+    assert capsys.readouterr().out == "No U or N diagnostics.\n"
+    ch = "content/M1-mechanics/03-newtons-laws/"
+    diags = [Diag(ch + "01-first-law.md", 5, 1, "U003", WARNING, "x"),
+             Diag(ch + "02-second.md", 9, 1, "U003", WARNING, "x"),
+             Diag(ch + "02-second.md", 9, 1, "N001", WARNING, "x"),
+             Diag("quantities.yaml", 3, 1, "U007", WARNING, "x"),
+             Diag(ch + "02-second.md", 4, 1, "R002", WARNING, "x"),
+             Diag("content/E1-electricity/02-field/01-a.md", 1, 1, "N002", WARNING, "x")]
+    assert summary(diags).splitlines() == [
+        "| Chapter | N001 | N002 | U003 | U007 | Total |",
+        "|---|---:|---:|---:|---:|---:|",
+        "| E1-electricity/02-field |  | 1 |  |  | 1 |",
+        "| M1-mechanics/03-newtons-laws | 1 |  | 2 |  | 3 |",
+        "| quantities.yaml |  |  |  | 1 | 1 |",
+        "| Total | 1 | 1 | 2 | 1 | 5 |"]
+
+
 def test_the_edition_pins_a_version(handbook, capsys):
     # another version than the pin gives a warning on the first line, and phb still runs
     root = handbook()

@@ -48,3 +48,28 @@ class Diags(list):
 
     def listed(self, path: str, line: int, col: int, code: str, msg: str, hint: str = ""):
         self.append(Diag(path, line, col, code, LISTED, msg, hint))
+
+
+def summary(diags: list[Diag], kinds: str = "UN") -> str:
+    """A Markdown table of the diagnostics with a code that starts with a letter of `kinds` (the units checks U and the
+    computed examples N), one row for each chapter (content/<volume>/<chapter>/) and one column for each code, with a
+    total row and a total column. A file outside a chapter is a row of its own. It shows where the warnings are before
+    a version makes them faults."""
+    rows: dict[str, dict[str, int]] = {}
+    for d in diags:
+        if not d.code or d.code[0] not in kinds:
+            continue
+        parts = d.path.split("/")
+        key = "/".join(parts[1:3]) if parts[0] == "content" and len(parts) > 3 else d.path
+        row = rows.setdefault(key, {})
+        row[d.code] = row.get(d.code, 0) + 1
+    if not rows:
+        return f"No {' or '.join(kinds)} diagnostics."
+    codes = sorted({c for row in rows.values() for c in row})
+    out = ["| Chapter | " + " | ".join(codes) + " | Total |", "|---|" + "---:|" * (len(codes) + 1)]
+    for key in sorted(rows):
+        row = rows[key]
+        out.append(f"| {key} | " + " | ".join(str(row.get(c, "")) for c in codes) + f" | {sum(row.values())} |")
+    total = {c: sum(row.get(c, 0) for row in rows.values()) for c in codes}
+    out.append("| Total | " + " | ".join(str(total[c]) for c in codes) + f" | {sum(total.values())} |")
+    return "\n".join(out)

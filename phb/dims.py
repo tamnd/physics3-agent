@@ -1137,7 +1137,7 @@ class _Reader:
                 # \frac12 is \frac{1}{2}: TeX takes one digit for each argument
                 self.t[self.k:self.k + 1] = [Tok("num", nxt.text[0], nxt.pos), Tok("num", nxt.text[1:], nxt.pos + 1)]
             num, den = self.group_tokens(), self.group_tokens()
-            a, b = self._frac_part(num), self._frac_part(den)
+            a, b = self._frac_part(num, den), self._frac_part(den, num)
             return Q(_combine(a, b, lambda x, y: x / y), a.val / b.val if a.val is not None and b.val else None)
         if name == "sqrt":
             self.k += 1
@@ -1299,8 +1299,8 @@ class _Reader:
             return name == "Delta"
         if t.kind == "ch" and t.text.isalpha():
             return True
-        return t.kind == "cmd" and (t.text[1:] in GREEK or t.text in (r"\mathbf", r"\vec", r"\boldsymbol",
-                                                                      r"\mathrm", r"\bar", r"\hat"))
+        return t.kind == "cmd" and (t.text[1:] in GREEK or t.text in ACCENTS or
+                                    t.text in (r"\mathbf", r"\vec", r"\boldsymbol", r"\mathrm"))
 
     def factor_operand(self, name: str = "Delta") -> Q:
         """\\Delta x and \\delta x: a change of x, with the dimension of x, and its value when the caller knows it."""
@@ -1317,10 +1317,25 @@ class _Reader:
                 val = self.ctx.change(f"\\{name} {got[0]}", read)
         return Q(q.dims, val)
 
-    def _frac_part(self, toks: list[Tok]) -> Q:
-        """A part of a fraction; one that starts with d or \\partial is a derivative: dx/dt."""
-        if toks and (toks[0].text in ("d", r"\partial") or (toks[0].text == r"\mathrm" and len(toks) > 1 and
-                                                             "".join(x.text for x in toks[1:4]) in ("{d}", "d"))):
+    @staticmethod
+    def _starts_d(toks: list[Tok]) -> bool:
+        if not toks:
+            return False
+        return toks[0].text in ("d", r"\partial") or (toks[0].text == r"\mathrm" and len(toks) > 1 and
+                                                      "".join(x.text for x in toks[1:4]) in ("{d}", "d"))
+
+    def _frac_part(self, toks: list[Tok], other: list[Tok]) -> Q:
+        """A part of a fraction; one that starts with d or \\partial is a derivative: dx/dt. A d alone, or with a power,
+        is the operator d/dt only over a part that starts with d too: in d/2 and d^2/4z^2 it is a symbol."""
+        lone = False
+        if toks and toks[0].text == "d":
+            r = self.sub(toks)
+            r.k = 1
+            if r.at("^"):
+                r.k += 1
+                r.group_tokens()
+            lone = r.k == len(r.t)
+        if self._starts_d(toks) and (not lone or self._starts_d(other)):
             r = self.sub(toks)
             r.k = 1 if toks[0].text != r"\mathrm" else (4 if toks[1].text == "{" else 2)
             q = r.differential()

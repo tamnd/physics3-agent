@@ -221,6 +221,8 @@ def test_a_mark_is_part_of_the_key():
     "\\bar{v} = x / t",
     "v' = v - \\qty{3}{m/s}",
     "F = \\dot{m} v",
+    "a = \\frac{d}{dt} v",
+    "a = \\frac{d^2 x}{dt^2}",
 ])
 def test_good_formulas(tex):
     assert faults(tex) == []
@@ -456,6 +458,17 @@ def test_a_symbol_with_a_mark_has_its_own_entry(tmp_path):
     assert faults("x = \\qty{3}{m}", root=root) == []
     assert faults("\\dot{x} = v", root=root) == []
     assert faults("\\Delta \\tilde{x} = \\Delta x / \\ell", root=root) == []
+
+
+def test_a_d_alone_over_a_number_is_a_symbol(tmp_path):
+    """d/2 and d^2/4z^2 are the distance d, not the operator d/dt: a d alone is a derivative only over a part that
+    starts with d (E1/02-electric-field, the torque on a dipole)."""
+    root = make(str(tmp_path), {"quantities.yaml": QUANTITIES + "- {symbol: d, name: distance, dim: L, unit: m, "
+                                "home: Y1}\n", "constants.yaml": CONSTANTS})
+    for tex in ("F x = 2 F \\frac{d}{2}", "x^2 = \\frac{d^2}{4}", "\\frac{d^2}{4 x^2} = \\theta",
+                "a = \\frac{d}{dt} v", "a = \\frac{d^2 x}{dt^2}", "v = \\frac{\\mathrm{d}x}{\\mathrm{d}t}"):
+        assert faults(tex, root=root) == [], tex
+    assert faults("F = 2 F \\frac{d}{2}", root=root) == ["U003"]
 
 
 # ------------------------------------------------------------------ warnings until v0.2.0
