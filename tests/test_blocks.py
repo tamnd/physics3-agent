@@ -261,8 +261,9 @@ def moving(handbook, monkeypatch, tmp_path_factory, fig: str, sim: str, registry
     files = {**PHYS, INDEX: index, FALL: FALL_TEXT.replace("{sim=fall}", f"{{sim=fall interactive={sim}}}")}
     files.update({f"interactive/{name}/figure.yaml": "inputs: []\n" for name in local})
     root = handbook(files)
-    d = [(x.code, x.path, x.line, x.msg) for x in check(Book(root)) if x.code in ("S004", "K006")]
-    return d, md_of(root)
+    diags = [x for x in check(Book(root)) if x.code in ("S004", "K006")]
+    moving.levels = {(x.code, x.path, x.line): x.level for x in diags}
+    return [(x.code, x.path, x.line, x.msg) for x in diags], md_of(root)
 
 
 def test_k006_a_moving_figure_of_the_registry(handbook, monkeypatch, tmp_path_factory):
@@ -270,10 +271,15 @@ def test_k006_a_moving_figure_of_the_registry(handbook, monkeypatch, tmp_path_fa
     assert d == []
     assert 'name="y1-dots" width="0.5" alt="Three dots in a row." interactive="orbit"}' in md
     assert 'title="Simulation 1.11 (A falling stone)" interactive="falling-stone"}' in md
-    d, _ = moving(handbook, monkeypatch, tmp_path_factory, "orbit", "spring", ["orbit", "falling-stone"])
-    assert d == [("K006", FALL, 35, "the moving figure spring is not in site/figures/ of phb or in interactive/")]
-    d, _ = moving(handbook, monkeypatch, tmp_path_factory, "wave", "spring", ["orbit"])
+    # a name that is not in the registry is a planned moving figure: a warning, and the page shows the still picture
+    d, md = moving(handbook, monkeypatch, tmp_path_factory, "orbit", "spring", ["orbit", "falling-stone"])
+    assert d == [("K006", FALL, 35, "the moving figure spring is planned: there is no interactive/spring/ yet, so the "
+                  "site shows the still picture")]
+    assert moving.levels == {("K006", FALL, 35): "warning"}
+    assert 'interactive="spring"' not in md and 'title="Simulation 1.11 (A falling stone)"}' in md
+    d, md = moving(handbook, monkeypatch, tmp_path_factory, "wave", "spring", ["orbit"])
     assert sorted((c, p, line) for c, p, line, _ in d) == [("K006", FALL, 35), ("K006", INDEX, 5)]
+    assert set(moving.levels.values()) == {"warning"} and "interactive=" not in md
 
 
 def test_k006_a_moving_figure_of_the_handbook(handbook, monkeypatch, tmp_path_factory):

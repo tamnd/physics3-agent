@@ -7,7 +7,9 @@
 --   Div .stmt, .exercise, .proof the block, with its head in <span class="head">
 --   Div .exercise, .box.check    a marker <!-- phb-after ID --> at the end, where reader.py puts the solution, the
 --                                hint or the answer in a <details> element
---   Div .box                     the title in <p class="box-title">; a Lean box is a <details> element
+--   Div .box                     the title in <p class="box-title">; a Lean box is a <details> element; a box with
+--                                interactive=NAME (a simulation) ends with an empty <figure data-figure=NAME>, where
+--                                reader.py puts the controls and figures.js draws the moving figure
 --   Div .phbfig                  <figure> with the SVG and the caption; reader.py copies the SVG and fixes its URL;
 --                                interactive=NAME gives the figure data-figure=NAME (a moving figure)
 --   Div .algorithm               one <div class="algline dN"> for each line, N the depth
@@ -187,6 +189,13 @@ function Div(el)
       return out
     end
     table.insert(el.content, 1, pandoc.Para({ pandoc.Span(tinl, { class = "box-title" }) }))
+    local live = el.attributes["interactive"]
+    el.attributes["interactive"] = nil
+    if live and live ~= "" then   -- a moving figure with no still picture: figures.js draws it (phb/interactive.py)
+      local id = el.identifier ~= "" and (' id="' .. esc(el.identifier) .. '-live"') or ""
+      table.insert(el.content, pandoc.RawBlock("html", "<figure" .. id .. ' class="fig fig-sim" data-figure="' ..
+        esc(live) .. '" data-alt="' .. esc(pandoc.utils.stringify(tinl)) .. '"></figure>'))
+    end
     if has(el, "check") and el.identifier ~= "" then table.insert(el.content, marker(el.identifier)) end
     return el
   end

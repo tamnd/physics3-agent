@@ -26,7 +26,8 @@ This module has the words of the attributes and the checks that need the whole v
   test and a README.md.
 - K004 (fault): a misconception refers to a section or a lab, where the text settles it.
 - K005 (fault): a state is in a research volume, has `date=YYYY-MM` (or a full date), and cites its sources.
-- K006 (fault): `interactive=<name>` on a figure or a simulation names a moving figure of the registry
+- K006 (fault; a warning for a name that is not in the registry yet, md.PLANNED_MOVING_IS_FAULT):
+  `interactive=<name>` on a figure or a simulation names a moving figure of the registry
   (site/figures/<name>/ in phb, or interactive/<name>/ of the handbook). md.py checks it where it reads the block,
   and check.py checks the folders of interactive/ (phb/interactive.py).
 """

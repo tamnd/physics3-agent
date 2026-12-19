@@ -28,7 +28,7 @@ the $n$-th odd number.
 A stone falls about $5$ metres in its first second. In the next three seconds it falls $3$, $5$ and $7$ times as far, so after four seconds it has fallen about $5 \cdot 16 = 80$ metres.
 :::
 
-::: simulation sim:fall (Steps of a fall) {sim=fall}
+::: simulation sim:fall (Steps of a fall) {sim=fall interactive=gnomons}
 The program adds the speed of each step to the distance and prints the distance of each step and the total. Its test checks that the total after $n$ steps is $n^2$ for each $n$ up to $100$.
 :::
 

@@ -33,7 +33,7 @@ KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 MARKUP = re.compile(r"</?(?:var|sub|sup|i|b|em)>")
 LANGS = ("en", "vi")
 RUNTIME = ("figures.js", "figures.css")
-FIGURE = re.compile(r'(<figure\b[^>]*\sdata-figure="([^"]*)"[^>]*>)(.*?)(<figcaption\b)', re.S)
+FIGURE = re.compile(r'(<figure\b[^>]*\sdata-figure="([^"]*)"[^>]*>)(.*?)(<figcaption\b|</figure>)', re.S)
 FIGURE_NAME = re.compile(r'<figure\b[^>]*\sdata-figure="([^"]+)"')
 
 
@@ -224,8 +224,9 @@ def controls(fig: Figure, lang: str, ident: str, help_text: str, reset: str) -> 
 
 def apply(page: str, figs: dict[str, Figure], lang: str, help_text: str, reset: str,
           faults: list[str] | None = None) -> tuple[str, list[str]]:
-    """Put the controls of each <figure data-figure=NAME> of a page before its caption. (the page, the names of its
-    moving figures in order). A name with no figure goes to faults, and its figure stays still."""
+    """Put the controls of each <figure data-figure=NAME> of a page before its caption, or at its end when it has no
+    caption (the figure of a simulation). (the page, the names of its moving figures in order). A name with no
+    figure goes to faults, and its figure stays still."""
     used: list[str] = []
 
     def one(m: re.Match) -> str:
