@@ -75,7 +75,7 @@ class Book:
         conv = Converter(v, self.s, self.state, self.refs, self.root, self.figdir(v), collect=collect,
                          diags=self.diags, concepts=self.concepts,
                          allowed=concepts.closure(self.volumes, v.code), codes=self.codes,
-                         drafts={x.code for x in self.volumes if x.planned})
+                         drafts={x.code for x in self.volumes if x.draft})
         if self.lang is not None:
             conv.fig_variant = "." + self.lang.folder
         return conv

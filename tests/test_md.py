@@ -187,6 +187,25 @@ def test_an_open_reference_from_a_complete_volume_is_a_fault(handbook):
     assert "By Theorem (limit algebra)." in book.markdown(book.volume("Y2"))[0]
 
 
+Y1_WRITTEN = Y1_DRAFT.replace("      - 02-later\n", "")
+
+
+def test_status_draft_makes_a_volume_a_draft(handbook):
+    """`status: draft` in volume.yaml makes Y1 a draft when each chapter of its list has a folder, so a reference to no
+    label is R010, a warning; `status: complete` makes Y1 complete when a chapter is not written yet, so the same
+    reference is R002, a fault. Without the field, the folders of the chapters decide."""
+    for yaml, want in ((Y1_WRITTEN + "    status: draft\n", "R010"), (Y1_DRAFT + "    status: complete\n", "R002"),
+                       (Y1_WRITTEN, "R002"), (Y1_DRAFT, "R010")):
+        root = handbook({PAIRS: page("Pairs", "By @thm:limit-algebra."), "content/Y1-counting/volume.yaml": yaml})
+        assert [d.code for d in check(Book(root)) if d.code in ("R002", "R010")] == [want], yaml
+
+
+def test_a_status_that_is_not_draft_or_complete_is_a_fault(handbook):
+    root = handbook({"content/Y1-counting/volume.yaml": Y1_WRITTEN + "    status: drafted\n"})
+    got = [(d.code, d.path, d.msg) for d in check(Book(root)) if d.code == "S003"]
+    assert got == [("S003", "content/Y1-counting/volume.yaml", "`status` must be one of draft, complete")]
+
+
 def test_a_reference_in_a_complete_volume_prints_no_question_marks(handbook):
     root = handbook({PAIRS: page("Pairs", "By @thm:four.")})
     book = Book(root)
