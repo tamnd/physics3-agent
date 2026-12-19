@@ -1,7 +1,7 @@
 ---
 title: Vật rơi
 source: content/Z0-even-and-odd/02-odd-sums/03-falling-bodies.md
-source_hash: 0732a28d
+source_hash: 72a1e95c
 translator: the tests of phb
 reviewed_by: ""
 ---
