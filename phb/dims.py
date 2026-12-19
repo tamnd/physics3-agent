@@ -335,6 +335,9 @@ def show(dims: frozenset | None) -> str:
     return " or ".join(sorted(str(d) for d in dims))
 
 
+# the differentials that can be an element of volume or of area, whatever the letter stands for: \rho\,dV
+ELEMENTS = {"V": L**3, r"\tau": L**3, "A": L**2, "S": L**2}
+
 # the marks over a symbol that make a symbol of its own, with the form of its key: \overline{v} is \bar v
 ACCENTS = {r"\dot": r"\dot", r"\ddot": r"\ddot", r"\dddot": r"\dddot", r"\bar": r"\bar", r"\overline": r"\bar",
            r"\hat": r"\hat", r"\widehat": r"\hat", r"\tilde": r"\tilde", r"\widetilde": r"\tilde"}
@@ -961,7 +964,7 @@ class _Reader:
             if not plain:
                 return Q.of(ONE, math.e)            # e^{-t/\tau}: the number e
         if name == "d" and self._differential(t):
-            return self.differential()
+            return self.differential(element=True)
         return self.lookup(name, "", t)
 
     def _differential(self, t: Tok) -> bool:
@@ -973,14 +976,21 @@ class _Reader:
             return True
         return False
 
-    def differential(self) -> Q:
-        """d or \\partial before a symbol: the dimension of the symbol (d^2 x is that of x)."""
+    def differential(self, element: bool = False) -> Q:
+        """d or \\partial before a symbol: the dimension of the symbol (d^2 x is that of x). With `element`, a d that is
+        not in a derivative, dV and d\\tau can also be an element of volume, and dA and dS an element of area, whatever
+        V, \\tau, A and S stand for: dq = \\rho\\,dV with V the electric potential. In dV/dx and \\partial V they are
+        the letter."""
         if self.at("^"):
             self.k += 1
             self.group_tokens()
         if self.peek() is None or not self._starts_factor(()):
             return Q.of(ONE)
+        start = self.k
         q = self.factor()
+        el = ELEMENTS.get("".join(t.text for t in self.t[start:self.k])) if element else None
+        if el is not None and q.dims is not None:
+            return Q(q.dims | {el}, None)
         return Q(q.dims, None)
 
     def lookup(self, name: str, wrap: str, t: Tok) -> Q:
@@ -991,13 +1001,31 @@ class _Reader:
         base_key = name
         key = f"{base_key}_{sub}" if sub else base_key
         q = self._own(key + "'" * primes, base_key + "'" * primes, t.text) if primes else None
-        if q is None:
-            q = self.ctx.symbol(key, base_key, t.text)
+        if q is not None:
+            return self._call(q)
+        q = self.ctx.symbol(key, base_key, t.text)
         if q is None:
             shown = key if not wrap else f"{wrap}{{{name}}}" + (f"_{sub}" if sub else "")
             self.ctx.fault("U002", f"the symbol {shown} is not in quantities.yaml")
             q = ANY
-        return self._call(q)
+        return self._derivative(q, primes) if primes else self._call(q)
+
+    def _derivative(self, q: Q, n: int) -> Q:
+        """U'(x) and U''(x) with no entry of their own: the derivatives of U by x, so U over x to the power n. A prime
+        with no argument, as v', is a value of the quantity of the letter."""
+        t = self.peek()
+        if t is None or t.text != "(" or t.space:
+            return q
+        inner = self.balanced("(", ")")
+        if len(_split_commas(inner)) > 1:
+            for p in _split_commas(inner):
+                if p:
+                    self.whole(p)
+            return Q(q.dims, None)
+        a = self.whole(inner)
+        if q.dims is None or a.dims is None:
+            return ANY
+        return Q(frozenset(d / x**n for d in q.dims for x in a.dims), None)
 
     def _call(self, q: Q) -> Q:
         """x(t): the value of x at t, or x times (t). Both dimensions stay possible."""
@@ -1114,7 +1142,7 @@ class _Reader:
             if name == "operatorname" or word in FUNCS:
                 return self.function(word)
             if word == "d":
-                return self.differential()
+                return self.differential(element=True)
             if word == "e":
                 return Q.of(ONE, math.e)
             if word == "i":

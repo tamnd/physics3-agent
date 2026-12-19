@@ -44,6 +44,8 @@ QUANTITIES = """
 - {symbol: h, name: height, dim: L, unit: m, home: Y1}
 - {symbol: r, name: distance, dim: L, unit: m, home: Y1}
 - {symbol: M, name: mass of a star, dim: M, unit: kg, home: Y1}
+- {symbol: V, name: electric potential, dim: M L^2 T^-3 I^-1, unit: V, home: Y1}
+- {symbol: U, name: potential energy, dim: M L^2 T^-2, unit: J, home: Y1}
 """
 
 CONSTANTS = """
@@ -63,6 +65,23 @@ G:
   unit: m^3 kg^-1 s^-2
   source: CODATA
   version: "2022"
+g:
+  symbol: g
+  name: acceleration of free fall
+  value: "9.81"
+  uncertainty: exact
+  unit: m/s^2
+  source: SI
+  version: "9th edition, 2019"
+  digits: 3
+e:
+  symbol: e
+  name: elementary charge
+  value: "1.602176634e-19"
+  uncertainty: exact
+  unit: C
+  source: SI
+  version: "9th edition, 2019"
 hbar:
   symbol: \\hbar
   name: reduced Planck constant
@@ -488,3 +507,29 @@ def test_the_units_are_warnings_until_v0_2_0(tmp_path, monkeypatch, fault):
     got = sorted((d.code, d.level) for d in check(Book(root)) if d.code[0] in "NU")
     level = "fault" if fault else "warning"
     assert got == [(c, level) for c in ("N002", "U001", "U003", "U005", "U006", "U007", "U008")]
+
+
+@pytest.mark.parametrize("tex, codes", [
+    (r"F = -U'(x)", []),
+    (r"k = U''(x)", []),
+    (r"F = -U'(t)", ["U003"]),
+    (r"U'(x) = (3U/x)(1 - x^2/\ell^2)", []),
+    (r"v' = v", []),
+])
+def test_a_prime_with_an_argument_is_a_derivative(tex, codes):
+    """U'(x) with no entry U' is the derivative of U by x, so U over x; U''(x) is U over x^2."""
+    assert faults(tex) == codes
+
+
+@pytest.mark.parametrize("tex, codes", [
+    (r"\mathrm{d}m = \rho\,\mathrm{d}V", []),
+    (r"m = \int \rho\, dV", []),
+    (r"\mathrm{d}U = q\,\mathrm{d}V", ["U002"]),
+    (r"\mathrm{d}m = \rho\,\mathrm{d}x", ["U003"]),
+    (r"\frac{\mathrm{d}V}{\mathrm{d}x} = x^2", ["U003"]),
+    (r"\frac{\partial V}{\partial x} = x^2", ["U003"]),
+])
+def test_dv_is_an_element_of_volume(tex, codes):
+    """dV is an element of volume also when V is the electric potential: dm = \\rho\\,dV."""
+    assert faults(tex) == codes
+
