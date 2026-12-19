@@ -28,6 +28,7 @@ import yaml
 from .diag import Diags
 
 LEVELS = ("elementary", "middle", "high", "undergraduate", "graduate", "research")
+STATUSES = ("draft", "complete")   # the `status` of volume.yaml; with none, the folders of the chapters decide
 PARTS = ("index.md", "notes.md", "summary.md", "exercises.md", "solutions.md")
 CODE = re.compile(r"^[A-Z][0-9]+$")
 NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -140,6 +141,13 @@ class Volume:
     lang: str = "en"         # the language of the text (translation.py swaps in the translated files)
     translation: dict = field(default_factory=dict)   # in a translated book: the count of files in each state
     description: str = ""    # optional: one paragraph on what the volume gives the reader, for its page on the site
+    status: str = ""         # optional: "draft" or "complete" from volume.yaml; empty when volume.yaml has no status
+
+    @property
+    def draft(self) -> bool:
+        """A draft volume: `status: draft` in volume.yaml. With no status, a volume is a draft when volume.yaml lists a
+        chapter folder that does not exist yet."""
+        return self.status == "draft" if self.status else bool(self.planned)
 
     @property
     def dirname(self) -> str:
@@ -267,6 +275,11 @@ class Loader:
         if desc is not None and not isinstance(desc, str):
             self.diags.fault(rel, _line_of(self.root, rel, "description"), 1, "S003", "`description` must be a string")
         vol.description = " ".join(desc.split()) if isinstance(desc, str) else ""
+        status = y.get("status")
+        if status is not None and status not in STATUSES:
+            self.diags.fault(rel, _line_of(self.root, rel, "status"), 1, "S003",
+                             f"`status` must be one of {', '.join(STATUSES)}")
+        vol.status = status if status in STATUSES else ""
         chapters = self.need(y, rel, "chapters", list, "a list of chapter folders", [])
         listed = set()
         for n, name in enumerate(chapters, 1):

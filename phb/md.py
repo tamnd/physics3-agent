@@ -376,8 +376,8 @@ class Converter:
         self.concepts = concepts        # concepts.Registry, or None for no concept checks
         self.allowed = allowed if allowed is not None else {volume.code}   # the volume and its prerequisites
         self.codes = codes or set()     # the volume codes of the series
-        # the volume codes that are drafts (volume.yaml lists a chapter that is not written yet)
-        self.drafts = drafts if drafts is not None else ({volume.code} if getattr(volume, "planned", None) else set())
+        # the volume codes that are drafts (`status: draft`, or with no status a chapter not written yet)
+        self.drafts = drafts if drafts is not None else ({volume.code} if getattr(volume, "draft", None) else set())
         self.here = ""                  # the home key of the file: A1/03-bases/02-basis
         self.place: tuple = (0, 0, 0)   # its place in the reading order: volume, chapter, section
         self.bolded: set[str] = set()   # the concepts whose bold term the volume prints at their home
