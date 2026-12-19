@@ -780,7 +780,10 @@ class _Reader:
                  else None)
 
     def factor(self, stop: tuple[str, ...] = ()) -> Q:
+        first = self.peek()
         q = self.primary(stop)
+        if first is not None and first.text == "[":
+            self._limits()
         while True:
             t = self.peek()
             if t is None:
@@ -804,6 +807,22 @@ class _Reader:
             # \sqrt{0.02^2 + 0.02^2}\ \mathrm{s}, 6.378 \times 10^6\ \text{m}: a number and its unit
             q = Q.of(u.dim, q.val * u.factor if q.val is not None else None)
         return q
+
+    def _limits(self) -> bool:
+        """Read the limits of an evaluation bracket, [F(x)]_a^b or [F(x)]^b_a, which are not an exponent: the bracket
+        is F(b) - F(a) and has the dimension of F. Whether the bracket has limits."""
+        save = self.k
+        for low, high in (("_", "^"), ("^", "_")):
+            self.k = save
+            if self.at(low):
+                self.k += 1
+                self.group_tokens()
+                if self.at(high):
+                    self.k += 1
+                    self.group_tokens()
+                    return True
+        self.k = save
+        return False
 
     _MARKS = {"*", r"\ast", r"\star", r"\dagger", r"\prime", r"\top", r"\intercal", r"\mathrm", r"\mathsf",
               r"\text", r"\circ", r"\bullet", "+", "-"}
