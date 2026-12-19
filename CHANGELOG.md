@@ -31,6 +31,9 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 - In an example, `\const[4]{R_E}` is the value of the constant. Before, the digits in brackets hid the constant, and its result was N001.
 - A lone d over a part with no d is a symbol and not a derivative: `\frac{d}{2}` and `\frac{d^2}{4z^2}` (a distance) gave a false U003.
+- In an example or an estimate, the symbol g with no input in the block is the constant g of `constants.yaml` (9.81 m/s^2), as if the block gave $g = \const{g}$. An input of g in the block comes first.
+- U'(x) and U''(x), with no entry of their own in `quantities.yaml`, are the derivatives of U by x: the dimension of U over that of x, or of x^2. Before, U'(x) had the dimension of U, a false U003 in M1/06 05-energy-diagrams.
+- dV and d\tau can be an element of volume, and dA and dS an element of area, whatever the letter stands for. So $\mathrm{d}q = \rho\,\mathrm{d}V$ passes in E1, where V is the electric potential.
 
 ## [0.1.1] - 2026-12-19
 

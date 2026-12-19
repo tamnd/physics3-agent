@@ -79,14 +79,37 @@ def test_constants_and_inputs():
 
 def test_a_new_input_holds_from_where_it_is():
     md = DROP % ("19.8", "71.3", "2.02", "20") + (
-        "\n::: example ex:higher (A higher bridge)\nFrom $h = \\qty{20}{m}$ a stone hits at "
+        "\n::: example ex:higher (A higher bridge)\nA stone hits the water at "
         "$v = \\sqrt{2 g h} = \\qty{19.8}{m/s}$.\n:::\n")
-    # the second block does not see the g of the first
+    # the second block does not see the h of the first
     assert run(md) == [(10, "N001")]
-    md = md.replace("From $h", "With $g = \\qty{9.81}{m/s^2}$, from $h").replace(
-        "\\qty{20}{m}$ a stone", "\\qty{40}{m}$ a stone").replace(
+    md = md.replace("A stone hits the water at", "From $h = \\qty{40}{m}$ a stone hits at").replace(
         "\\qty{19.8}{m/s}$.\n", "\\qty{28.0}{m/s}$.\n")
-    assert run(md) == []
+    assert run(md) == []        # g with no input is the constant g
+
+
+def test_g_with_no_input_is_the_constant_g():
+    md = "::: example ex:fall (A fall)\nA ball falls for $t = \\qty{2.0}{s}$, so $v = g t = \\qty{%s}{m/s}$.\n:::\n"
+    assert run(md % "19.6") == []
+    assert run(md % "20.6") == [(2, "N002")]
+    # an input of g in the block comes first: the Moon
+    moon = md.replace("A ball falls", "With $g = \\qty{1.62}{m/s^2}$, a ball falls")
+    assert run(moon % "3.24") == []
+    assert run(moon % "19.6") == [(2, "N002")]
+
+
+def test_a_product_of_brackets_and_a_quotient_of_values():
+    """(\\qty{3.0e-3}{kg})(\\const[3]{g})(0.204) is a product, and \\qty{1.00e-7}{C} over \\const[full]{e} is a
+    number of charges."""
+    md = ("::: example ex:push (A push)\nThe push is $F = m g\\tan\\theta = "
+          "(\\qty{3.0e-3}{kg})(\\const[3]{g})(0.204) = \\qty{%s}{N}$.\n:::\n")
+    assert run(md % "6.0e-3") == []
+    assert run(md % "7.0e-3") == [(2, "N002")]
+    md = ("::: example ex:count (A count)\nA balloon has $q = -\\qty{100}{nC}$, so\n$$\nN = \\frac{|q|}{e} = "
+          "\\frac{\\qty{1.00e-7}{C}}{\\const[full]{e}} = %s.\n$$\n:::\n")
+    assert run(md % "6.24 \\times 10^{11}") == []
+    assert run(md % "\\qty{6.24e11}{}") == []
+    assert run(md % "6.42 \\times 10^{11}") == [(3, "N002")]   # the line of the $$
 
 
 def test_an_input_after_the_result():

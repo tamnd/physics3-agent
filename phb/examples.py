@@ -23,6 +23,8 @@ An `example` or an `estimate` block gives its inputs and its formula in its math
 - In an estimate, each printed value is within a factor of 3 of the computed one.
 - A symbol with a dot, a bar, a hat, a tilde or a prime is an input of its own: $\\dot{m} = \\qty{20}{kg/s}$ gives
   the value of \\dot m, not of m.
+- The symbol g with no input in the block is the constant g of constants.yaml, as if the block gave
+  $g = \\const{g}$ (9.81 m/s^2). An input of g in the block comes first.
 - A vector in components, as $\\mathbf{v} = \\qty{(3, 4)}{m/s}$, has no one value: phb does not compute with
   vectors, and a result that uses one is not checked. Its unit is the business of the units check.
 
@@ -52,6 +54,7 @@ from .content import Volume
 from .diag import Diags
 
 KINDS = ("example", "estimate")
+DEFAULTS = {"g": "g"}               # a symbol with no input in the block that takes the value of a constant
 FACTOR = 3.0
 _EXACT = {"=", "≈", "≃"}            # the relations that print the result at its precision
 _ROUGH = {"~"}                      # of the order of: within a factor of 3
@@ -126,6 +129,9 @@ class Values(quantities.Scope):
         q = super().symbol(key, base, text)
         if (q is None or q.val is None) and key in self.later:
             return self.later[key]
+        c = self.qs.constants.get(DEFAULTS.get(key, ""))
+        if (q is None or q.val is None) and c is not None:
+            return dims.Q(c.q.dims, c.q.val)    # g with no input in the block: \const{g}
         if (q is None or q.val is None) and key not in self.missing:
             self.missing.append(key)
         return q
