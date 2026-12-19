@@ -159,6 +159,36 @@ def test_a_value_of_g_typed_by_hand(tmp_path):
                          (25, "9.807 is the value of the constant g_n")]
 
 
+ATM = """
+atm:
+  symbol: p_\\mathrm{atm}
+  name: standard atmosphere
+  value: "101325"
+  uncertainty: exact
+  unit: Pa
+  source: CGPM
+  version: "1954"
+"""
+
+
+def test_a_constant_matches_by_its_number_and_its_unit(tmp_path):
+    body = ("A field of \\qty{1.0e5}{N/C}, $E = 1.0 \\times 10^{5}\\ \\mathrm{N/C}$ "
+            "or $1.0 \\times 10^5$ N/C passes.\n\n"
+            "So does \\qty{7.30e-3}{m} and $299\\,792\\,458\\ \\mathrm{m}$.\n\n"
+            "But \\qty{1.0e5}{Pa}, $p = 1.0 \\times 10^{5}\\ \\mathrm{Pa}$ and 1.0e5 Pa are atm.\n\n"
+            "So are \\qty{101.325}{kPa}, $1.0 \\times 10^{5}\\ \\mathrm{N}/\\mathrm{m}^{2}$ and 1.0e5 at sea level.\n\n"
+            "And \\qty{7.30e-3}{}, \\qty{299792.458}{km/s} and 299 792 458 m/s.\n")
+
+    def got(root):
+        return [(d.line, d.msg.split(" (")[0].split()[-1]) for d in check(Book(root)) if d.code == "U008"]
+
+    root = make(str(tmp_path), {"constants.yaml": CONSTANTS + ATM, SETS: page(body)})
+    assert got(root) == [(23, "atm")] * 3 + [(25, "atm")] * 3 + [(27, "c"), (27, "c"), (27, "alpha")]
+    u = constants.unit_of
+    assert u(r"\qty{1.0e5}{N/C}", 5, 10).dim == u("1.0e5 N/C", 0, 5).dim
+    assert u("$2.0 m$", 1, 4) is None and u("2.0 at noon", 0, 3) is None and u("2.0, m", 0, 3) is None
+
+
 def test_typed_numbers():
     got = [(shown, sig) for _, shown, _, sig, _, _ in constants.typed(
         r"It is 299\,792\,458 or 299 792 458, 6.674e-11, $6.674 \times 10^{-11}$ and 3.0e8, in 2019.")]

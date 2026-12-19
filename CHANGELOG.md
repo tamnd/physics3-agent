@@ -30,6 +30,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 ### Fixed
 
 - In an example, `\const[4]{R_E}` is the value of the constant. Before, the digits in brackets hid the constant, and its result was N001.
+- U008 matches a constant by its number and its unit. A number with a unit, in `\qty{1.0e5}{N/C}`, before `\ \mathrm{N/C}` or before `N/C` in the prose, is the value of a constant only when the constant has the dimension of that unit, and phb compares the number in SI units (`\qty{101.325}{kPa}` is atm). Before, \qty{1.0e5}{N/C} was the standard atmosphere. A number with no unit can be any constant, as before.
 - A lone d over a part with no d is a symbol and not a derivative: `\frac{d}{2}` and `\frac{d^2}{4z^2}` (a distance) gave a false U003.
 
 ## [0.1.1] - 2026-12-19
