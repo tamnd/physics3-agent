@@ -36,6 +36,8 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 - K006 for an `interactive=` name that is not in the registry is a warning until M1 is released (`PLANNED_MOVING_IS_FAULT` in `phb/md.py`). The text of M1 and E1 names its planned moving figures before they exist, so phb check of the handbook stays at 0 faults. The page shows the still picture of such a figure, and the box of such a simulation with its text. A folder of `interactive/` with a fault is still a fault. (#44)
 - `phb build` runs pandoc on each chapter of a volume at the same time (`$PHB_PANDOC_JOBS`, else `$PHB_JOBS`, else the cores) and keeps the LaTeX of each chapter in the pandoc store (`$PHB_PANDOC_DIR/latex`). The joined LaTeX has the same bytes as before. A build after a change of one chapter runs pandoc on that chapter only. (#45)
 
+- The figure store (`$PHB_FIG_DIR`, else `$XDG_CACHE_HOME/phb/figs`) keeps the alt text of each figure, `alt.txt` beside the drawing. A figure from the store then runs no program: in a new clone of the handbook at a103b59 on server3, `phb figs` of M1 and E1 with a full store ran the programs for their alt text only, 315 s of 418 s. An entry of an older phb runs its program once and gets its `alt.txt`.
+
 ### Fixed
 
 - In an example, `\const[4]{R_E}` is the value of the constant. Before, the digits in brackets hid the constant, and its result was N001. (#49)

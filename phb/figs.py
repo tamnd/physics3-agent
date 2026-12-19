@@ -126,7 +126,8 @@ def store_dir() -> str:
     $XDG_CACHE_HOME/phb/figs (~/.cache/phb/figs). An entry is <stamp[:2]>/<stamp>/ with the drawing (fig.pdf, fig.svg
     or fig.png) as the program gave it, before the record of the labels goes into the PDF. The stamp has the name of
     the figure, its program and helpers, the preamble, phb.figlib and the renderer, so a clone that is new, or that
-    lost its .cache/, takes each figure that did not change from the store."""
+    lost its .cache/, takes each figure that did not change from the store. An entry also keeps alt.txt, the alt
+    text that the program gives (store_alt()), so that a figure from the store needs no run of its program."""
     return os.environ.get("PHB_FIG_DIR") or os.path.join(
         os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "phb", "figs")
 
@@ -202,6 +203,30 @@ def from_store(base: str, key: str) -> bool:
     with contextlib.suppress(OSError):
         os.utime(d)          # in use: the prune keeps it
     return True
+
+
+def stored_alt(key: str) -> str | None:
+    """The alt text kept with the drawing of the stamp, or None when the entry has none (an entry of an older phb)."""
+    try:
+        return open(os.path.join(store_dir(), key[:2], key, "alt.txt"), encoding="utf-8").read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def store_alt(key: str, alt: str) -> None:
+    """Keep the alt text of the program with the drawing of the stamp. The stamp has the program, its helpers and
+    its data, so the alt text of a stamp does not change. A failure to write is no fault."""
+    d = os.path.join(store_dir(), key[:2], key)
+    if not os.path.isdir(d) or os.path.exists(os.path.join(d, "alt.txt")):
+        return
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=".alt-", dir=d)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(alt)
+        os.replace(tmp, os.path.join(d, "alt.txt"))
+    except OSError:
+        with contextlib.suppress(OSError, UnboundLocalError):
+            os.remove(tmp)
 
 
 def prune_store(days: int = 14, before: float = 0) -> int:
@@ -800,8 +825,13 @@ def run_volume(root: str, code: str, only: str = "", jobs: int = 0, force: bool 
             COUNTS["reused"] += 1
             to_store(base, stamp(p))          # a cache of an older phb fills the store
             continue
-        if not force and from_store(base, stamp(p)):
-            alts[p.name] = _program_alt(p, loaded)       # the drawing of the store has no record
+        if not force and from_store(base, key := stamp(p)):
+            # the drawing of the store has no record; its alt text is in the store, else the program gives it
+            alt = stored_alt(key)
+            if alt is None:
+                alt = _program_alt(p, loaded)
+                store_alt(key, alt)
+            alts[p.name] = alt
             _done(root, p, used, alts)
             COUNTS["reused"] += 1
             continue
@@ -816,7 +846,8 @@ def run_volume(root: str, code: str, only: str = "", jobs: int = 0, force: bool 
         if t is not None:
             tikz.setdefault(p.code, []).append((p, t))
             continue
-        to_store(base, stamp(p))
+        to_store(base, key := stamp(p))
+        store_alt(key, alts.get(p.name, ""))
         _done(root, p, used, alts)
         drawn += 1
     for c, items in tikz.items():
@@ -826,7 +857,8 @@ def run_volume(root: str, code: str, only: str = "", jobs: int = 0, force: bool 
             if p.name in bad:
                 failed.append(f"{c}/{p.name}")
             else:
-                to_store(os.path.join(out, p.name), stamp(p))
+                to_store(os.path.join(out, p.name), key := stamp(p))
+                store_alt(key, alts.get(p.name, ""))
                 _done(root, p, used, alts)
                 drawn += 1
     COUNTS["drawn"] += drawn

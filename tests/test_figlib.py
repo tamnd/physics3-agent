@@ -556,6 +556,32 @@ def test_a_new_clone_takes_the_figures_from_the_store(tmp_path):
     assert figs.prune_store(days=0) >= 2 and figs.run(a, "T3") == (0, [])    # the cache of the clone stays
 
 
+def test_a_figure_from_the_store_takes_its_alt_text_from_the_store_and_runs_no_program(tmp_path, monkeypatch):
+    """An entry of the store keeps the alt text of its program (alt.txt), so a new clone takes a figure from the
+    store with no run of the program. On 2026-12-19 a prebuild in a new clone of the handbook spent 315 s of 418 s of
+    its figures in the programs, for their alt text only: m1-02-best-angle-vs-drag computes for 196 s as it loads.
+    An entry of an older phb, with no alt.txt, runs the program once and gets its alt.txt."""
+    files = {"figs/T3/t3-dot.py": 'from phb.figlib import figure\n\n\n'
+                                  '@figure("t3-dot", size=(1, 1), alt="One dot.")\n'
+                                  'def dot(c):\n    c.point((0, 0))\n',
+             "content/T3-test/01-a/01-b.md": "# A\n\n::: figure fig:dot {fig=t3-dot}\nA dot.\n:::\n"}
+    a, b, c = (str(tmp_path / x) for x in "abc")
+    for root in (a, b, c):
+        write(root, files)
+    assert figs.run(a, "T3") == (1, [])
+    key = figs.stamp(figs.programs(a, "T3")[0])
+    assert figs.stored_alt(key) == "One dot."
+    real, loads = figs._load, []
+    monkeypatch.setattr(figs, "_load", lambda *x: loads.append(x) or real(*x))
+    assert figs.run(b, "T3") == (0, []) and loads == []
+    pic = os.path.join(b, "figs", "T3", "t3-dot.svg")
+    assert figs.read_record(pic)["alt"] == "One dot." and figs.read_record(pic)["labels"] == ["fig:dot"]
+    os.remove(os.path.join(figs.store_dir(), key[:2], key, "alt.txt"))      # an entry of an older phb
+    assert figs.run(c, "T3") == (0, []) and len(loads) == 1
+    assert figs.stored_alt(key) == "One dot."
+    assert figs.read_record(os.path.join(c, "figs", "T3", "t3-dot.svg"))["alt"] == "One dot."
+
+
 def test_a_current_picture_beside_its_program_is_not_written_again(tmp_path, monkeypatch):
     """The picture beside a program is made smaller (small_svg) and stamped only when the drawing is newer or the
     record changed: on server1 this work took 2.6 s of the 4.4 s of a `phb figs` of A1 with nothing to draw."""
