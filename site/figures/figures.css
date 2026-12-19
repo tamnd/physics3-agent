@@ -2,9 +2,9 @@
    and the help are hidden until figures.js starts the figure. A figure draws with these classes; the colours are
    the variables of the page, with a fallback for a page that does not set them. */
 .fig-controls[hidden], .fig-help[hidden], .readout[hidden] { display: none; }
-.fig-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem; margin-top: .8rem; }
+.fig-controls { display: grid; grid-template-columns: fit-content(55%) minmax(7rem, 22rem); align-items: center; gap: .3rem .9rem; margin-top: .8rem; }   /* one row for each slider: its label, then the slider */
 .fig-controls label { color: var(--ink-2, #404040); }
-.fig-controls input[type=range] { flex: 1; min-width: 10rem; max-width: 22rem; min-height: 1.75rem; accent-color: var(--accent, #a1381b); }
+.fig-controls input[type=range] { width: 100%; margin: 0; min-height: 1.75rem; accent-color: var(--accent, #a1381b); }
 .readout { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1.2rem; margin: .6rem 0 0; font-variant-numeric: lining-nums tabular-nums; }
 .ro-eq { white-space: nowrap; }
 .ro-say { flex-basis: 100%; color: var(--ink-2, #404040); }

@@ -18,6 +18,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 ### Changed
 
 - `phb build` builds the EPUB of a volume at the same time as its PDF: pandoc of the EPUB runs in a thread beside tectonic. Before, the EPUB started when the PDF was done. Pandoc writes `epub.part` and phb renames it to `main.epub` when it is complete, so the cleanup of tectonic, which removes the files `main.*`, cannot remove it.
+- The sliders of a moving figure are in a grid, one row for each slider: its label, then the slider (`site/figures/figures.css`). Before, with three sliders a label could sit alone at the end of a line.
 - K006 for an `interactive=` name that is not in the registry is a warning until M1 is released (`PLANNED_MOVING_IS_FAULT` in `phb/md.py`). The text of M1 and E1 names its planned moving figures before they exist, so phb check of the handbook stays at 0 faults. The page shows the still picture of such a figure, and the box of such a simulation with its text. A folder of `interactive/` with a fault is still a fault.
 - `phb build` runs pandoc on each chapter of a volume at the same time (`$PHB_PANDOC_JOBS`, else `$PHB_JOBS`, else the cores) and keeps the LaTeX of each chapter in the pandoc store (`$PHB_PANDOC_DIR/latex`). The joined LaTeX has the same bytes as before. A build after a change of one chapter runs pandoc on that chapter only.
 
