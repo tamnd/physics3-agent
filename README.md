@@ -31,6 +31,8 @@ phb check --root ../physics3-handbook              # all volumes
 phb check --volume M1 --format json                # one volume, as JSON
 phb build --volume M1                              # build/M1-mechanics-<version>.pdf and .epub
 phb build --volume M1 --formats tex                # only the LaTeX, in build/M1/
+phb build --all --draft                            # a quick PDF of each volume: build/<code>-draft.pdf
+phb build --volume M1 --draft --chapter 3          # chapter 3 alone, quick: build/M1-draft-3.pdf
 phb build --volume all --jobs 6                     # the books that changed, six at a time (default: the cores less two)
 phb figs --volume M1                               # draw the figures into .cache/figs/M1/, and the pictures of each active language
 phb figs --volume M1 --lang en                     # only the English figures
@@ -55,7 +57,7 @@ The version in the file names comes from `git describe --tags` in the handbook, 
 
 ## What `phb build` does
 
-The build reads the whole series twice. The first pass collects every label of every volume, so that a reference from A2 to a theorem of A1 prints as "A1, Theorem 4.2". The second pass writes the Markdown of the volume: the chapters with their numbered blocks, the answers to the checks at the end of each chapter, the works cited, and then the appendices Solutions, Notation and Index. Pandoc and `filters/phb.lua` turn it into LaTeX for `tex/physics3.sty`, and Tectonic runs until the cross references are stable. The EPUB uses the same Markdown with `web/book.css`.
+The build reads the whole series twice. The first pass collects every label of every volume, so that a reference from A2 to a theorem of A1 prints as "A1, Theorem 4.2". The second pass writes the Markdown of the volume: the chapters with their numbered blocks, the answers to the checks at the end of each chapter, the works cited, and then the appendices Solutions, Notation and Index. Pandoc and `filters/phb.lua` turn it into LaTeX for `tex/physics3.sty`, and Tectonic runs until the cross references are stable. The EPUB uses the same Markdown with `web/book.css`. `phb build --draft` builds a quick PDF of each volume, for a look while you write: the same preamble and the same LaTeX, but no cover, title page, copyright page, contents or EPUB. `phb build --volume M1 --draft --chapter 3` builds chapter 3 alone, with no appendices; a reference to another chapter prints as ??. Tectonic starts from the aux files of the last draft, so a second draft takes one or two passes. A draft goes into no store and no budget record.
 
 A Go listing is a fence with the region of a file of `examples/`:
 

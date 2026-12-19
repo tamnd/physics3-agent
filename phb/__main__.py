@@ -2,7 +2,7 @@
 
     phb check  [--volume A1,A2|all] [--lang vi] [--format text|json|github] [--allowed] [--summary]
     phb build  [--volume A1|all] [--lang vi] [--formats tex,pdf,epub] [--out build] [--date YYYY-MM-DD]
-               [--no-cache] [--jobs N]
+               [--no-cache] [--jobs N] [--draft [--chapter N]]
     phb figs   [--volume A1|all] [--only NAME] [--force] [--index] [--where NAME|fig:LABEL] [--lang vi]
     phb number [--volume A1|all]
     phb i18n status [--lang vi|all] [--volume A1|all] [--files]
@@ -30,7 +30,9 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 import yaml
@@ -313,6 +315,71 @@ def book_jobs() -> int:
     return int(os.environ.get("PHB_JOBS") or 0) or max(1, (os.cpu_count() or 1) - 2)
 
 
+def cmd_draft(args) -> int:
+    """phb build --draft: a quick PDF of each volume, for a look while writing, and with --chapter N the PDF of
+    chapter N of one volume alone. A draft has the preamble and the LaTeX of the book, but no cover, title page,
+    copyright page, contents or EPUB. For a chapter, the Markdown of the volume is cut before each heading of level 1
+    (latex.cut_parts) and only the part of chapter N goes to pandoc and tectonic; a reference to another chapter
+    prints as ??. Tectonic starts from the aux files of the last draft (<store>/aux/<code>-draft or
+    <code>-draft-<N>) and runs until they are stable. A draft goes into no store of books and no budget record."""
+    import re
+
+    from . import bookstore, figs, latex
+    from .fonts import ensure_fonts
+    book = load(args)
+    vols = [v for v in pick(book, args.volume) if v.chapters]
+    if not vols or (args.chapter and len(vols) != 1):
+        print("phb build --draft: give one volume with chapters for --chapter, as --volume M1", file=sys.stderr)
+        return 2
+    if args.chapter and args.chapter not in (nums := [str(ch.num) for ch in vols[0].chapters]):
+        print(f"phb build --draft: {vols[0].code} has no chapter {args.chapter}; its chapters are "
+              f"{', '.join(nums)}", file=sys.stderr)
+        return 2
+    version = args.version or version_of(book.root)
+    date = args.date or datetime.date.today().isoformat()
+    out = os.path.abspath(args.out if os.path.isabs(args.out) else os.path.join(book.root, args.out))
+    codes = ",".join(v.code for v in vols)
+    failed = figs.run(book.root, codes)[1]
+    if book.lang is not None:
+        failed += figs.run(book.root, codes, lang=book.lang.tag)[1]
+    if failed:
+        print(f"figures that failed: {', '.join(failed)}", file=sys.stderr)
+    ensure_fonts()
+    head = re.compile(rf'# [^\n]*\{{[^{{}}\n]*\bnum="{re.escape(args.chapter)}"')
+    lock = threading.Lock()
+
+    def one(v) -> bool:
+        """Build the draft of one volume or chapter; give back True when it failed."""
+        t0, log = time.time(), []
+        name = v.code + ("" if book.lang is None else f"-{book.lang.folder}") + "-draft"
+        name += f"-{args.chapter}" if args.chapter else ""
+        d = os.path.join(out, name)
+        try:
+            md, _, _ = book.markdown(v)
+            if args.chapter:
+                md = next(p for p in latex.cut_parts(md) if head.match(p))
+            info, _ = latex.prepare(book, v, md, d, version, date, log=log, draft=True)
+            info.update(latex.compile_pdf(book, v, d, seed=bookstore.seed_dir(d), record=False))
+            if os.path.exists(os.path.join(d, "main.pdf")):
+                shutil.copyfile(os.path.join(d, "main.pdf"), os.path.join(out, name + ".pdf"))
+                info["pdf"] = os.path.join(out, name + ".pdf")
+        except Exception:      # noqa: BLE001  report it, and go on with the other volumes
+            info = {"ok": False, "error": traceback.format_exc()}
+        info["build_s"] = round(time.time() - t0, 1)
+        err = info.pop("error", None)
+        what = f", chapter {args.chapter}" if args.chapter else ""
+        text = f"{v.code} {v.title}{what} (draft): " + json.dumps(info) + "\n" + "".join(x.rstrip() + "\n" for x in log)
+        with lock:
+            sys.stderr.write(text + (err.rstrip() + "\n" if err else ""))
+        return info.get("ok") is not True
+
+    with ThreadPoolExecutor(max(1, min(args.jobs or book_jobs(), len(vols)))) as pool:
+        bad = [v.code for v, b in zip(vols, pool.map(one, vols), strict=True) if b]
+    if bad:
+        print(f"phb build --draft: failed: {', '.join(bad)}", file=sys.stderr)
+    return 1 if bad else 0
+
+
 def cmd_build(args) -> int:
     """Build the books of the volumes. First the figures of all the volumes, a process for each volume and as many
     processes as figs.fig_jobs() gives ($PHB_FIG_JOBS, else $PHB_JOBS, else the cores). Then, one volume at a time,
@@ -321,8 +388,10 @@ def cmd_build(args) -> int:
     pandoc only when the store has no book under that key. Tectonic and the pandoc of the EPUB of a volume run at
     the same time. A volume that fails does not stop the others; each volume writes its own build.log, and the
     summary at the end names the volumes that failed."""
-    import threading
-    import traceback
+    if args.all:
+        args.volume = "all"
+    if args.draft or args.chapter:
+        return cmd_draft(args)
 
     from . import bookstore, epub, figs, latex
     from .book import out_name
@@ -480,6 +549,11 @@ def main(argv=None) -> int:
     b.add_argument("--version", dest="version", default="", help="the version in the file names (default git tag)")
     b.add_argument("--no-cache", action="store_true", help="build again even when the cache has the volume "
                    "(tectonic still starts from the aux files of the last build)")
+    b.add_argument("--all", action="store_true", help="all the volumes (the same as --volume all)")
+    b.add_argument("--draft", action="store_true", help="a quick PDF of each volume, with no cover, title page, "
+                   "contents or EPUB, into <out>/<code>-draft.pdf")
+    b.add_argument("--chapter", default="", metavar="N", help="with --draft: chapter N of one volume alone, "
+                   "into <out>/<code>-draft-N.pdf")
     b.add_argument("--jobs", type=int, default=0,
                    help="the books built at once (default $PHB_JOBS, else the cores less two)")
     b.add_argument("--lang", default="en", help="build the volume in this language (as vi): the English volume with "
