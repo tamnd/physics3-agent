@@ -67,7 +67,8 @@ def test_z0_uses_each_form():
         "a law with its evidence": r"^::: law law:\S+ \(.+\) \{evidence=xp:\S+,lab:",
         "a home lab with a safety block": r"^::: lab .*kind=home[^\n]*\n(?:(?!^:::$).*\n)*::: safety$",
         "an activity with an adult": r"^::: lab .*kind=activity[^}]*adult=true",
-        "a simulation": r"^::: simulation sim:\S+ \(.+\) \{sim=[a-z0-9-]+\}",
+        "a simulation": r"^::: simulation sim:\S+ \(.+\) \{sim=[a-z0-9-]+[ }]",
+        "a simulation with a moving figure": r"^::: simulation sim:\S+ \(.+\) \{sim=[a-z0-9-]+ interactive=[\w-]+\}",
     }
     missing = [name for name, rx in forms.items() if not re.search(rx, t, re.M)]
     assert not missing, missing
