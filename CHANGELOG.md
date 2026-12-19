@@ -6,6 +6,8 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ### Added
 
+- A simulation with `interactive=<name>` shows the moving figure at the end of its box on the web page (`filters/site.lua`). The figure has no still picture and no caption: the reader puts the controls at its end, and `figures.js` draws it with the title of the box as its label. With JavaScript off the box shows its text only. The simulation of Z0, sim:fall, shows `gnomons`.
+- `site/figures/figures.css` has the classes `line`, `body`, `ground`, `force`, `fill-a`, `fill-ink`, `fill-soft`, `fill-grid` and `a` (a text in the accent colour) for the moving figures of M1, in the colours of the page in light and dark.
 - Moving figures on the web (`phb/interactive.py`, `site/figures/`). A moving figure is a folder with `figure.yaml` (the sliders, the readout, the sentences and the checks of the model) and `figure.js` (`phbFigure(name, {view, model, draw})`). phb ships `orbit` and `projectile`, the figures of the about page; a handbook adds its own in `interactive/<name>/`. A figure of the text names one with `interactive=<name>`. The reader writes the controls under the still picture and links `figures/figures.css`, `figures/figures.js` and `figures/<name>.js` only on the pages that use them; `site/figures/figures.js` starts the figure, and with JavaScript off the page shows the still picture. The Vietnamese page has the Vietnamese labels and the decimal comma.
 - K006 also knows the moving figures of the handbook in `interactive/`, and each folder of `interactive/` must hold a `figure.yaml` and a `figure.js` that pass their checks, with the checks of the model in Node when the machine has it.
 - `site/check_site.py` fails on a moving figure whose page does not load `figures/figures.js` and `figures/<name>.js`. `site/build.sh` copies the figures of phb to `/figures/` for the pages of the shell. A packed page with a moving figure loads as a whole page (`site/pack.py`), so that its scripts run.
@@ -15,6 +17,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 ### Changed
 
 - `phb build` builds the EPUB of a volume at the same time as its PDF: pandoc of the EPUB runs in a thread beside tectonic. Before, the EPUB started when the PDF was done. Pandoc writes `epub.part` and phb renames it to `main.epub` when it is complete, so the cleanup of tectonic, which removes the files `main.*`, cannot remove it.
+- K006 for an `interactive=` name that is not in the registry is a warning until M1 is released (`PLANNED_MOVING_IS_FAULT` in `phb/md.py`). The text of M1 and E1 names its planned moving figures before they exist, so phb check of the handbook stays at 0 faults. The page shows the still picture of such a figure, and the box of such a simulation with its text. A folder of `interactive/` with a fault is still a fault.
 
 ## [0.1.1] - 2026-12-19
 

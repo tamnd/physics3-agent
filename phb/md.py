@@ -95,6 +95,9 @@ PROBLEM_KINDS = ("estimation", "derivation", "computation", "data", "context")
 LEVELS = (1, 2, 3)
 # E005 for a problem with no answer: a warning while the writers add the answers, a fault from phb v0.2.0 on
 ANSWER_IS_FAULT = False
+# K006 for interactive= with a name that is not in the registry yet: a warning while the moving figures of M1 are
+# written (the page shows the still picture), a fault when M1 is released (phb v0.5.0)
+PLANNED_MOVING_IS_FAULT = False
 CAPTURED = OUT_OF_TEXT + ("algorithm",)                       # blocks whose body the converter reads as a whole
 
 LABEL = r"[a-z]+:[a-z0-9]+(?:-[a-z0-9]+)*"
@@ -1266,7 +1269,9 @@ class Converter:
 
     def _interactive(self, o: _Open, i: int) -> str:
         """The attribute interactive="name" of a figure or a simulation that the site shows as a moving figure, after
-        the check of the name (S004 for its form, K006 for the registry of phb)."""
+        the check of the name (S004 for its form, K006 for the registry of phb). A name that is not in the registry is
+        a planned moving figure: a warning (a fault with PLANNED_MOVING_IS_FAULT), and no attribute, so that the page
+        shows the still picture of the figure and the box of the simulation with its text."""
         name = o.attrs.get("interactive", "")
         if "interactive" not in o.attrs:
             return ""
@@ -1276,8 +1281,11 @@ class Converter:
             return ""
         known = blocks.moving_figures(self.root)
         if name not in known:
-            self.fault(i, "K006", f"the moving figure {name} is not in site/figures/ of phb or in interactive/",
-                       f"add interactive/{name}/ (docs/figures.md) or use one of {', '.join(sorted(known))}")
+            say = self.fault if PLANNED_MOVING_IS_FAULT else self.warn
+            say(i, "K006", f"the moving figure {name} is planned: there is no interactive/{name}/ yet, so the site "
+                "shows the still picture", f"add interactive/{name}/ with a figure.yaml and a figure.js "
+                "(docs/figures.md)")
+            return ""
         return f' interactive="{name}"'
 
     def _box(self, o: _Open, kind: str, title: str, extra: str = ""):

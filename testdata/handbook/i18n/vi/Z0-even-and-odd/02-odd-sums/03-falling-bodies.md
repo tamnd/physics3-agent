@@ -32,7 +32,7 @@ số lẻ thứ $n$.
 Một hòn đá rơi khoảng $5$ mét trong giây đầu tiên. Trong ba giây tiếp theo, nó rơi xa gấp $3$, $5$ và $7$ lần, nên sau bốn giây nó đã rơi khoảng $5 \cdot 16 = 80$ mét.
 :::
 
-::: simulation sim:fall (Các bước của một lần rơi) {sim=fall}
+::: simulation sim:fall (Các bước của một lần rơi) {sim=fall interactive=gnomons}
 Chương trình cộng tốc độ của mỗi bước vào quãng đường, rồi in quãng đường của mỗi bước và tổng. Phép thử của nó kiểm tra rằng tổng sau $n$ bước là $n^2$ với mọi $n$ đến $100$.
 :::
 

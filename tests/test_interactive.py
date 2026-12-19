@@ -185,8 +185,11 @@ def test_an_unknown_interactive_name_is_k006(tmp_path):
     os.makedirs(os.path.join(root, "interactive", "broken"))
     diags = [d for d in check(Book(root), None, web_pages=False) if d.code == "K006"]
     msgs = "\n".join(f"{d.path}: {d.msg}" for d in diags)
-    assert "02-odd-sums/index.md: the moving figure gnomon is not in" in msgs
+    assert "02-odd-sums/index.md: the moving figure gnomon is planned: there is no interactive/gnomon/ yet" in msgs
     assert "interactive/broken/figure.yaml: interactive/broken: figure.yaml is missing" in msgs
+    # the planned name is a warning; the broken folder is a fault
+    assert {d.level for d in diags if "gnomon is planned" in d.msg} == {"warning"}
+    assert {d.level for d in diags if d.path.startswith("interactive/broken")} == {"fault"}
 
 
 @pytest.fixture(scope="module")
@@ -223,6 +226,22 @@ def test_the_reader_page_of_a_moving_figure(site):
     faults = check_site.read_page(Path("read/z0/odd-sums/index.html"), page, [])["faults"]
     assert not [f for f in faults if "moving figure" in f]
 
+
+
+def test_a_simulation_shows_its_moving_figure(site):
+    """sim:fall of Z0 names interactive=gnomons: an empty figure at the end of the box, with the controls."""
+    pages = [p for p in site.rglob("index.html") if 'class="fig fig-sim"' in p.read_text(encoding="utf-8")]
+    assert len(pages) == 1
+    page = pages[0].read_text(encoding="utf-8")
+    assert page.count('figures/gnomons.js" defer></script>') == 1 and "figures/figures.js" in page
+    assert "data-interactive" not in page
+    box = page[page.index('<div id="sim-fall" class="box simulation"'):]
+    fig = box[box.index('<figure id="sim-fall-live" class="fig fig-sim" data-figure="gnomons"'):]
+    fig = fig[:fig.index("</figure>")]
+    assert 'data-alt="Simulation' in fig and "Steps of a fall" in fig
+    assert "<img" not in fig and "<figcaption" not in fig
+    assert fig.index('class="fig-controls" hidden') < fig.index('class="readout"') < fig.index('class="fig-help"')
+    assert 'id="sim-fall-live-1-n"' in fig or 'id="sim-fall-live-2-n"' in fig
 
 def test_check_site_wants_the_scripts_of_a_moving_figure():
     from pathlib import Path

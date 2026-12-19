@@ -34,7 +34,7 @@
   // The picture that the figure draws in: a new SVG in place of the still picture.
   function stage(fig, name, spec) {
     var still = fig.querySelector("svg.fig-img, svg.fig-svg, img[data-fig]");
-    var title = "";
+    var title = fig.getAttribute("data-alt") || "";   // a figure with no still picture (a simulation) has data-alt
     if (still) {
       var t = still.querySelector("title");
       title = still.getAttribute("alt") || (t ? t.textContent : "");
