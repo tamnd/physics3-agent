@@ -16,8 +16,10 @@ Parts (each NAME also has the Vietnamese part NAME-vi):
   projectile, projectile-readout   Figure 2: the path of a ball for a launch angle
   shelf-map                        Table 1: the volumes planned at each level, by shelf
 
-The figures are the states that the page shows when JavaScript is off.
-shell/js/figures.js draws them with the same rules when the reader moves them.
+The figures are the states that the page shows when JavaScript is off. The
+moving figures orbit and projectile of site/figures/ (figures.js, phb/interactive.py)
+draw them with the same rules when the reader moves them; the readouts carry
+the keys, the decimals and the sentences that figures.js fills in.
 """
 
 from __future__ import annotations
@@ -175,6 +177,11 @@ ORBIT_SAY = {
 }
 
 
+def says(texts: dict[str, str]) -> str:
+    """The sentences of a readout as the attributes data-say-KEY of its .ro-say (site/figures/figures.js)."""
+    return "".join(f' data-say-{k}="{v}"' for k, v in texts.items())
+
+
 def orbit_readout(lang: str = "en", k100: int = OK) -> str:
     k, e, a, T = orbit_state(k100)
     say = ORBIT_SAY[lang]["circle" if e < 1e-9 else "closed" if a is not None else "open"]
@@ -183,11 +190,14 @@ def orbit_readout(lang: str = "en", k100: int = OK) -> str:
     return (
         '<p class="readout" aria-live="polite">'
         '<span class="ro-eq"><var>v</var>/<var>v</var><sub>c</sub> = '
-        f'<span class="ro-v">{num(k, 2, lang)}</span></span> '
-        f'<span class="ro-eq"><var>e</var> = <span class="ro-v">{num(e, 2, lang)}</span></span> '
-        f'<span class="ro-eq"><var>a</var> = <span class="ro-v">{av}</span> <var>r</var><sub>0</sub></span> '
-        f'<span class="ro-eq"><var>T</var> = <span class="ro-v">{tv}</span> <var>T</var><sub>c</sub></span> '
-        f'<span class="ro-say">{say}</span></p>'
+        f'<span class="ro-v" data-key="k" data-digits="2">{num(k, 2, lang)}</span></span> '
+        f'<span class="ro-eq"><var>e</var> = <span class="ro-v" data-key="e" data-digits="2">{num(e, 2, lang)}</span>'
+        "</span> "
+        f'<span class="ro-eq"><var>a</var> = <span class="ro-v" data-key="a" data-digits="2">{av}</span> '
+        "<var>r</var><sub>0</sub></span> "
+        f'<span class="ro-eq"><var>T</var> = <span class="ro-v" data-key="T" data-digits="2">{tv}</span> '
+        "<var>T</var><sub>c</sub></span> "
+        f'<span class="ro-say"{says(ORBIT_SAY[lang])}>{say}</span></p>'
     )
 
 
@@ -296,11 +306,14 @@ def projectile_readout(lang: str = "en", deg: int = PA) -> str:
     say = PROJ_SAY[lang]["best"] if deg == 45 else PROJ_SAY[lang]["same"].format(alt=90 - deg)
     return (
         '<p class="readout" aria-live="polite">'
-        f'<span class="ro-eq"><var>θ</var> = <span class="ro-v">{deg}</span>°</span> '
-        f'<span class="ro-eq"><var>R</var> = <span class="ro-v">{num(r, 1, lang)}</span> m</span> '
-        f'<span class="ro-eq"><var>H</var> = <span class="ro-v">{num(h, 1, lang)}</span> m</span> '
-        f'<span class="ro-eq"><var>t</var> = <span class="ro-v">{num(t, 2, lang)}</span> s</span> '
-        f'<span class="ro-say">{say}</span></p>'
+        f'<span class="ro-eq"><var>θ</var> = <span class="ro-v" data-key="deg" data-digits="0">{deg}</span>°</span> '
+        f'<span class="ro-eq"><var>R</var> = <span class="ro-v" data-key="R" data-digits="1">{num(r, 1, lang)}</span>'
+        " m</span> "
+        f'<span class="ro-eq"><var>H</var> = <span class="ro-v" data-key="H" data-digits="1">{num(h, 1, lang)}</span>'
+        " m</span> "
+        f'<span class="ro-eq"><var>t</var> = <span class="ro-v" data-key="t" data-digits="2">{num(t, 2, lang)}</span>'
+        " s</span> "
+        f'<span class="ro-say"{says(PROJ_SAY[lang])}>{say}</span></p>'
     )
 
 

@@ -152,6 +152,8 @@ site.files_draft: "Tải bản nháp với các chương đã viết:"
 site.no_files: Bản PDF và EPUB sẽ có trong lần phát hành tới.
 site.read_in_english: Đọc bằng tiếng Anh
 site.shelf_level: "{shelf}, {level}"
+site.fig_help: "Kéo thanh trượt, hoặc nhấn Tab để tới thanh trượt và dùng các phím mũi tên."
+site.fig_reset: Đặt lại
 level.elementary: Tiểu học
 level.middle: Trung học cơ sở
 level.high: Trung học phổ thông

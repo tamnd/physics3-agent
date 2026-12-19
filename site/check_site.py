@@ -18,7 +18,9 @@ It fails on:
     the spines take their colours from classes of covers-<hash>.css);
   - math source that KaTeX did not render, or a dollar sign of TeX left in the text;
   - a link to a fragment (#id) that the target page does not have;
-  - an <img> without alt text.
+  - an <img> without alt text;
+  - a moving figure (data-figure=NAME) whose page does not load figures/figures.js
+    and figures/NAME.js (phb/interactive.py).
 """
 
 from __future__ import annotations
@@ -72,6 +74,8 @@ class Page(HTMLParser):
         self.katex: int | None = None  # the depth of the open .katex span
         self.ids: set[str] = set()
         self.prose: list[str] = []  # the text outside code and outside KaTeX
+        self.figures: list[str] = []  # the names of the moving figures (data-figure)
+        self.scripts: list[str] = []  # the paths of the scripts, with no query
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -100,6 +104,10 @@ class Page(HTMLParser):
             self.svg_title += 1
         if tag == "script" and not a.get("src"):
             self.problems.append("inline <script>")
+        if tag == "script" and a.get("src"):
+            self.scripts.append(a["src"].split("?")[0].split("#")[0])
+        if a.get("data-figure") is not None:
+            self.figures.append(a["data-figure"])
         if tag == "style":
             self.problems.append("inline <style>")
         if "style" in a and self.katex is None:
@@ -174,6 +182,12 @@ def read_page(rel: Path, html: str, banned) -> dict:
         out.append("no <main>")
     if p.svg_img != p.svg_title:
         out.append("an SVG with role=img has no <title>")
+    names = {x.rsplit("/", 1)[-1] for x in p.scripts if x.rsplit("/", 2)[-2:-1] == ["figures"]}
+    for name in dict.fromkeys(p.figures):
+        if f"{name}.js" not in names:
+            out.append(f"the moving figure {name!r} has no script figures/{name}.js")
+    if p.figures and "figures.js" not in names:
+        out.append("a page with a moving figure does not load figures/figures.js")
     text = " ".join(p.text)
     if re.search(r"\$[^$\s]", " ".join(p.prose)):
         out.append("a dollar sign of TeX in the text")

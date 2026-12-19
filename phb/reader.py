@@ -47,7 +47,7 @@ import threading
 import urllib.parse
 import urllib.request
 
-from . import catalogue, codestyle
+from . import catalogue, codestyle, interactive
 from . import cover as covers
 from .content import Chapter, Volume
 from .md import label_id
@@ -859,6 +859,8 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
         return f'<img src="{put(name, "svg", data)}"{dims} loading="lazy" data-fig="{name}" alt="{alt}">'
 
     limit = inline_max()
+    moving = interactive.registry(book.root)[0] if any("data-figure=" in pg.html for pg in pages) else {}
+    lang = s.lang if hasattr(s, "lang") else "en"
     for pg in pages:
         # the link to the program of each figure goes into its caption first, while each figure is still an <img>
         pg.html = re.sub(r'(<img [^>]*data-fig="([^"]+)"[^>]*>\s*<figcaption>)(.*?)(</figcaption>)',
@@ -867,6 +869,10 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
                                     f'{m.group(4)}'), pg.html, flags=re.S)
         seen: dict[str, int] = {}       # a figure twice on a page gets a second prefix
         pg.html = re.sub(r'<img src="([^"]*)" data-fig="([^"]+)" alt="([^"]*)">', fig, pg.html)
+        if "data-figure=" in pg.html:   # a moving figure: its controls go under the picture (interactive.py)
+            bad: list[str] = []
+            pg.html, _ = interactive.apply(pg.html, moving, lang, s("site.fig_help"), s("site.fig_reset"), bad)
+            faults += [f"{v.code}: {b}" for b in bad]
     return Web(v, vurl, pages, figs, titles, chosen, figs_shared, figs_inline)
 
 
@@ -1212,6 +1218,7 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     lang = book.s.lang if hasattr(book.s, "lang") else "en"
     blurbs = catalogue.blurbs(book.root) if lang == "en" else {}   # the plan is in English only
     summary = []
+    moving: set[str] = set()        # the moving figures of the pages (interactive.py), for out/figures/
 
     def write(url: str, fields: dict[str, str], code: str = ""):
         rel = url[len(prefix):]
@@ -1226,7 +1233,9 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
                           "licence": html.escape(s("site.licence")), "font": html.escape(s("site.font")),
                           "alternates": head_links(pairs, base), "languages": switcher(alts, pairs, lang, s),
                           "page_class": "", **fields})
-        page = page.replace("</head>", css_link(code) + "</head>", 1)
+        live = list(dict.fromkeys(interactive.FIGURE_NAME.findall(fields.get("body", ""))))
+        moving.update(live)
+        page = page.replace("</head>", css_link(code) + interactive.head(prefix, live) + "</head>", 1)
         with open(os.path.join(d, "index.html"), "w", encoding="utf-8") as f:
             f.write(page)
 
@@ -1344,4 +1353,8 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     with open(os.path.join(out, "volumes.json"), "w", encoding="utf-8") as f:
         json.dump({"commit": sha, "date": date, "lang": lang, "css": prefix + shelf_name, "volumes": summary,
                    "next": upcoming}, f, indent=1, ensure_ascii=False)
+    if moving:      # the runtime and the script of each moving figure of the pages, in out/figures/
+        figs = interactive.registry(book.root)[0]
+        faults += [f"the moving figure {n} is not in the registry" for n in sorted(moving - set(figs))]
+        interactive.write_scripts(out, figs, moving & set(figs))
     return webs, faults

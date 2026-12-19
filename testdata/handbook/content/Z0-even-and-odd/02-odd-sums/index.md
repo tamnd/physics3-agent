@@ -2,7 +2,7 @@
 title: Sums of odd numbers
 ---
 
-::: figure fig:gnomons {fig=z0-gnomons width=0.4 alt="A square of four rows of four dots. Lines cut it into four L shapes from one corner: 1 dot, then 3, 5 and 7 dots."}
+::: figure fig:gnomons {fig=z0-gnomons width=0.4 interactive=gnomons alt="A square of four rows of four dots. Lines cut it into four L shapes from one corner: 1 dot, then 3, 5 and 7 dots."}
 A square of sixteen dots, cut into L-shaped pieces of $1$, $3$, $5$ and $7$ dots.
 :::
 

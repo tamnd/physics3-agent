@@ -14,9 +14,10 @@ full]}} with sorted keys, then the pages in the order of the keys. headers are t
 (/*), as the security headers, which the Worker sends when the response of the pack lacks them. The key of the
 chapter page is "", the key of a section page is its folder name. The offset counts from the first byte after the
 JSON. sha is the first 16 hex digits of the SHA-256 of the page (the ETag), and full is 1 when the page has a script
-in its body (nav.js then loads it as a whole page). Each packed page gets <meta name="phb-pack" content="<the URL
-path of the pack>"> in its head, which tells nav.js that the page is in a pack. The same pages give the same bytes,
-so a deploy uploads only the packs of the chapters that changed.
+in its body or a moving figure (phb/interactive.py): nav.js then loads it as a whole page, which runs its scripts.
+Each packed page gets <meta name="phb-pack" content="<the URL path of the pack>"> in its head, which tells nav.js
+that the page is in a pack. The same pages give the same bytes, so a deploy uploads only the packs of the chapters
+that changed.
 
 The pages are not packed when PHB_PACK=0, or when wrangler.jsonc next to public/ names no Worker ("main"): with no
 Worker, the URL of a packed page would give 404. --force packs with no check of wrangler.jsonc. A chapter whose pack
@@ -39,6 +40,7 @@ MOST = 20 * 1024 * 1024      # Cloudflare takes static files of at most 25 MiB
 NAME = "pack.txt"
 LANG = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]+)?$")
 BODY_SCRIPT = re.compile(rb"<body\b.*<script\b", re.S | re.I)
+MOVING = re.compile(rb"<figure\b[^>]*\sdata-figure=", re.I)    # a moving figure: its scripts are in the head
 HEAD_END = b"</head>"
 
 
@@ -99,7 +101,8 @@ def build(pages: dict[str, bytes], headers: dict[str, str] | None = None) -> byt
     index, data, at = {}, [], 0
     for key in sorted(pages):
         b = pages[key]
-        index[key] = [at, len(b), hashlib.sha256(b).hexdigest()[:16], 1 if BODY_SCRIPT.search(b) else 0]
+        full = 1 if BODY_SCRIPT.search(b) or MOVING.search(b) else 0
+        index[key] = [at, len(b), hashlib.sha256(b).hexdigest()[:16], full]
         data.append(b)
         at += len(b)
     head = json.dumps({"headers": headers or {}, "pages": index}, sort_keys=True, separators=(",", ":"),
