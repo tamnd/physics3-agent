@@ -362,7 +362,7 @@ def check_volume(book, v, diags, consts: dict[str, Constant] | None) -> None:
                 if m.group(3) is None:
                     continue
                 line = f.line0 + text.count("\n", 0, start + m.start())
-                for what, fn in (("value", dims.parse_number), ("unit", dims.parse_unit)):
+                for what, fn in (("value", dims.parse_values), ("unit", dims.parse_unit)):
                     try:
                         fn(m.group(3) if what == "value" else m.group(4))
                     except ValueError as e:

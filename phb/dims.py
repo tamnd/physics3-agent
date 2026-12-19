@@ -6,7 +6,13 @@ reads one, and `Dim.__str__` writes it in the same form; "1" is a pure number.
 
 A unit is written as in `\\qty{9.81}{m/s^2}`: SI symbols with SI prefixes, a space, `*`, `.` or `\\cdot` between two
 units, `/` before a unit or a bracket in the denominator, and an integer or a fraction as an exponent: `kg m^2 s^-2`,
-`J/(kg K)`, `m^{1/2}`. `parse_unit` gives its factor to SI, its dimension and its LaTeX.
+`J/(kg K)`, `m^{1/2}`. `parse_unit` gives its factor to SI, its dimension and its LaTeX. A vector in components is
+`\\qty{(3, -2)}{m}`, `(3, 4)\\ \\mathrm{m/s}` or `(\\qty{3}{m}, \\qty{-2}{m})`: it has the dimension of its unit, and
+no one value.
+
+A symbol with a dot, a bar, a hat, a tilde or a prime is a symbol of its own: `\\dot{m}` has the key `\\dot m`, and
+`v'` the key `v'`. When neither it nor its letter with the mark has an entry or a value, it is read as its letter,
+and a dot is a time derivative: `\\dot{x}` is a speed.
 
 `evaluate(tex, ctx)` reads a formula of LaTeX: sums, products, fractions, powers, roots, the functions of analysis,
 derivatives, integrals and sums, with the symbols that `ctx.symbol` resolves. Each value is a `Q`: the set of the
@@ -275,6 +281,26 @@ def parse_number(s: str) -> Number:
     return Number(sign, m.group(2), int((m.group(4) or "0").replace("−", "-")), m.group(3) or "")
 
 
+def parse_values(s: str) -> list[Number]:
+    """The value of a `\\qty`: a number, or a vector in components in brackets, `(3, -2)`, one Number for each
+    component. A ValueError tells what is wrong."""
+    t = s.strip()
+    if not (t.startswith("(") and t.endswith(")")):
+        return [parse_number(s)]
+    parts, cur, depth = [], "", 0
+    for ch in t[1:-1]:
+        depth += {"{": 1, "}": -1}.get(ch, 0)
+        if ch == "," and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    parts.append(cur)
+    if len(parts) < 2:
+        raise ValueError(f"`{s}` is not a vector: write its components with commas, as (3, -2)")
+    return [parse_number(p) for p in parts]
+
+
 # ------------------------------------------------------------------ the reading of a formula
 
 class Unsupported(Exception):
@@ -309,6 +335,9 @@ def show(dims: frozenset | None) -> str:
     return " or ".join(sorted(str(d) for d in dims))
 
 
+# the marks over a symbol that make a symbol of its own, with the form of its key: \overline{v} is \bar v
+ACCENTS = {r"\dot": r"\dot", r"\ddot": r"\ddot", r"\dddot": r"\dddot", r"\bar": r"\bar", r"\overline": r"\bar",
+           r"\hat": r"\hat", r"\widehat": r"\hat", r"\tilde": r"\tilde", r"\widetilde": r"\tilde"}
 GREEK = {"alpha", "beta", "gamma", "delta", "epsilon", "varepsilon", "zeta", "eta", "theta", "vartheta", "iota",
          "kappa", "varkappa", "lambda", "mu", "nu", "xi", "omicron", "pi", "varpi", "rho", "varrho", "sigma",
          "varsigma", "tau", "upsilon", "phi", "varphi", "chi", "psi", "omega", "Gamma", "Delta", "Theta", "Lambda",
@@ -516,6 +545,14 @@ class Ctx:
     def symbol(self, key: str, base: str, text: str) -> Q | None:
         return None
 
+    def saw_vector(self) -> None:
+        """The reader read a vector in components, which has no one value."""
+
+    def own(self, key: str) -> bool:
+        """Whether the symbol `key` has an entry or a value of its own: a symbol with a mark, as \\dot m or v', that
+        has none is read as its letter."""
+        return False
+
     def const(self, key: str) -> Q | None:
         return None
 
@@ -529,7 +566,7 @@ class Ctx:
 
     def qty(self, value: str, unit: str) -> Q:
         try:
-            n = parse_number(value)
+            ns = parse_values(value)
         except ValueError as e:
             self.fault("U005", str(e))
             return ANY
@@ -538,7 +575,10 @@ class Ctx:
         except ValueError as e:
             self.fault("U005", str(e))
             return ANY
-        return Q.of(u.dim, n.value * u.factor + u.offset)
+        if len(ns) > 1:
+            self.saw_vector()
+            return Q.of(u.dim)          # a vector in components: the dimension of the unit, and no one value
+        return Q.of(u.dim, ns[0].value * u.factor + u.offset)
 
 
 def symbol_key(tex: str) -> tuple[str, str]:
@@ -826,6 +866,9 @@ class _Reader:
         if t.kind == "ch":
             if t.text == "(":
                 inner = self.balanced("(", ")")
+                parts = _split_commas(inner)
+                if len(parts) > 1:
+                    return self._components(parts)
                 return self.whole(inner)
             if t.text == "[":
                 inner = self.balanced("[", "]")
@@ -848,6 +891,22 @@ class _Reader:
                 return self.letter()
             raise Unsupported(f"`{t.text}`")
         return self.command(t, stop)
+
+    def _components(self, parts: list[list[Tok]]) -> Q:
+        """A vector in components, as (3, 4)\\ \\mathrm{m/s} or (\\qty{3}{m}, \\qty{-2}{m}): the dimension that its
+        components share, and no one value. Components with no common dimension are not read."""
+        common = None
+        for p in parts:
+            if not p:
+                raise Unsupported("an empty component")
+            q = self.whole(p)
+            if q.dims is None:
+                continue                    # 0, or a component of any dimension
+            common = q.dims if common is None else common & q.dims
+            if not common:
+                raise Unsupported("components with different dimensions")
+        self.ctx.saw_vector()
+        return Q(common, None)
 
     def whole(self, toks: list[Tok]) -> Q:
         """A bracket or a group: one expression, or a relation inside it."""
@@ -874,10 +933,22 @@ class _Reader:
             out.append(x.text)
         return "".join(out).replace(" ", "")
 
-    def _modifiers(self) -> None:
+    def _modifiers(self) -> int:
+        """Skip the marks after a symbol, as v', v^\\prime and x^*; the number of primes."""
+        primes = 0
         while self.at("'") or (self.at("^") and self.peek(1) is not None and self.peek(1).text in
                                 (r"\prime", "*", r"\ast", r"\star", r"\dagger")):
+            if self.at("'") or self.peek(1).text == r"\prime":
+                primes += 1
             self.k += 1 if self.at("'") else 2
+        return primes
+
+    def _own(self, key: str, base: str, text: str) -> Q | None:
+        """A symbol with a mark, as \\dot m, \\bar v or v': the entry or the value of the symbol itself, when it or
+        its letter with the mark (\\dot m for \\dot m_1) has one. None: read the symbol without the mark."""
+        if self.ctx.own(key) or self.ctx.own(base):
+            return self.ctx.symbol(key, base, text)
+        return None
 
     def letter(self) -> Q:
         t = self.take()
@@ -914,12 +985,14 @@ class _Reader:
 
     def lookup(self, name: str, wrap: str, t: Tok) -> Q:
         sub = self._sub_key()
-        self._modifiers()
+        primes = self._modifiers()
         if sub == "" and self.at("_"):
             sub = self._sub_key()
         base_key = name
         key = f"{base_key}_{sub}" if sub else base_key
-        q = self.ctx.symbol(key, base_key, t.text)
+        q = self._own(key + "'" * primes, base_key + "'" * primes, t.text) if primes else None
+        if q is None:
+            q = self.ctx.symbol(key, base_key, t.text)
         if q is None:
             shown = key if not wrap else f"{wrap}{{{name}}}" + (f"_{sub}" if sub else "")
             self.ctx.fault("U002", f"the symbol {shown} is not in quantities.yaml")
@@ -944,19 +1017,20 @@ class _Reader:
             return Q(None, prod.val)
         return Q(q.dims | prod.dims, prod.val)
 
-    def symbol_only(self) -> tuple[str, str] | None:
-        """For symbol_key: the key of the one symbol of the tokens."""
+    def symbol_only(self, marks: bool = True) -> tuple[str, str] | None:
+        """For symbol_key: the key of the one symbol of the tokens, and the key of its letter. A dot, a bar, a hat, a
+        tilde and a prime are part of the key (`\\dot m`, `\\bar v`, `v'`), unless `marks` is False."""
         t = self.peek()
         if t is None:
             return None
         wrap = ""
-        if t.kind == "cmd" and t.text in (r"\mathbf", r"\boldsymbol", r"\bm", r"\vec", r"\mathit", r"\bar",
-                                          r"\overline", r"\tilde", r"\widetilde", r"\mathrm", r"\mathcal",
-                                          r"\mathscr", r"\mathsf"):
+        base = ""
+        if t.kind == "cmd" and t.text in (r"\mathbf", r"\boldsymbol", r"\bm", r"\vec", r"\mathit", r"\mathrm",
+                                          r"\mathcal", r"\mathscr", r"\mathsf", *ACCENTS):
             self.k += 1
             inner = self.group_tokens()
             r = self.sub(inner)
-            got = r.symbol_only()
+            got = r.symbol_only(marks)
             if got is None or r.k != len(r.t):
                 if t.text == r"\mathrm" and all(x.kind == "ch" and x.text.isalpha() for x in inner):
                     name = "".join(x.text for x in inner)
@@ -965,8 +1039,10 @@ class _Reader:
                     return None
             if t.text in (r"\mathcal", r"\mathscr"):
                 got = (f"{t.text}{{{got[0]}}}", f"{t.text}{{{got[1]}}}")
+            if marks and t.text in ACCENTS:
+                got = (f"{ACCENTS[t.text]} {got[0]}", f"{ACCENTS[t.text]} {got[1]}")
             wrap = "x"
-            name = got[0]
+            name, base = got
         elif t.kind == "ch" and t.text.isalpha():
             self.k += 1
             name = t.text
@@ -976,10 +1052,12 @@ class _Reader:
         else:
             return None
         sub = self._sub_key()
-        self._modifiers()
+        primes = "'" * self._modifiers() if marks else ""
+        if sub == "" and self.at("_"):
+            sub = self._sub_key()           # v'_1
         if wrap and "_" in name:
-            return name + (sub and f"{sub}"), name.split("_")[0]
-        return (f"{name}_{sub}" if sub else name), name
+            return name + sub + primes, base + primes
+        return (f"{name}_{sub}" if sub else name) + primes, name + primes
 
     def command(self, t: Tok, stop) -> Q:
         name = t.text[1:]
@@ -1003,13 +1081,22 @@ class _Reader:
                 return self.lookup(f"\\{name}{{{got[0]}}}", "", t)
             if name in ("hat", "widehat") and inner and inner[0].text in (r"\mathbf", r"\boldsymbol", r"\bm"):
                 return self._call(Q.of(ONE))       # a unit vector
-            got = r.symbol_only()
+            got = r.symbol_only(marks=False)
             if got is not None and r.k == len(r.t):
                 key, base_key = got
                 sub = self._sub_key()
-                self._modifiers()
+                primes = "'" * self._modifiers()
+                if sub == "" and self.at("_"):
+                    sub = self._sub_key()
                 if sub:
                     key, base_key = f"{key}_{sub}", key
+                mark = ACCENTS.get(t.text)
+                if mark or primes:
+                    # \dot m, \bar v, \mathbf{v}': the entry of the symbol with its mark, when it has one
+                    q = self._own(f"{mark} {key}{primes}" if mark else key + primes,
+                                  f"{mark} {base_key}{primes}" if mark else base_key + primes, t.text)
+                    if q is not None:
+                        return self._call(q)
                 q = self.ctx.symbol(key, base_key, t.text)
                 if q is None:
                     self.ctx.fault("U002", f"the symbol {key} is not in quantities.yaml")
@@ -1050,7 +1137,7 @@ class _Reader:
                 # \frac12 is \frac{1}{2}: TeX takes one digit for each argument
                 self.t[self.k:self.k + 1] = [Tok("num", nxt.text[0], nxt.pos), Tok("num", nxt.text[1:], nxt.pos + 1)]
             num, den = self.group_tokens(), self.group_tokens()
-            a, b = self._frac_part(num), self._frac_part(den)
+            a, b = self._frac_part(num, den), self._frac_part(den, num)
             return Q(_combine(a, b, lambda x, y: x / y), a.val / b.val if a.val is not None and b.val else None)
         if name == "sqrt":
             self.k += 1
@@ -1126,6 +1213,8 @@ class _Reader:
             return Q.of(ONE)
         if name == "const":
             self.k += 1
+            if self.at("["):
+                self.balanced("[", "]")         # \const[4]{R_E}: the digits that it prints, not its value
             key = "".join(x.text for x in self.group_tokens()).strip()
             q = self.ctx.const(key)
             return q if q is not None else ANY
@@ -1210,8 +1299,8 @@ class _Reader:
             return name == "Delta"
         if t.kind == "ch" and t.text.isalpha():
             return True
-        return t.kind == "cmd" and (t.text[1:] in GREEK or t.text in (r"\mathbf", r"\vec", r"\boldsymbol",
-                                                                      r"\mathrm", r"\bar", r"\hat"))
+        return t.kind == "cmd" and (t.text[1:] in GREEK or t.text in ACCENTS or
+                                    t.text in (r"\mathbf", r"\vec", r"\boldsymbol", r"\mathrm"))
 
     def factor_operand(self, name: str = "Delta") -> Q:
         """\\Delta x and \\delta x: a change of x, with the dimension of x, and its value when the caller knows it."""
@@ -1222,13 +1311,31 @@ class _Reader:
             r = self.sub(self.t[start:self.k])
             got = r.symbol_only()
             if got is not None and r.k == len(r.t):
-                val = self.ctx.change(f"\\{name} {got[0]}", got[0])
+                plain = self.sub(self.t[start:self.k]).symbol_only(marks=False)
+                # the key that the reader read: \bar v when it has its own entry or value, else v
+                read = got[0] if got[0] == plain[0] or self.ctx.own(got[0]) or self.ctx.own(got[1]) else plain[0]
+                val = self.ctx.change(f"\\{name} {got[0]}", read)
         return Q(q.dims, val)
 
-    def _frac_part(self, toks: list[Tok]) -> Q:
-        """A part of a fraction; one that starts with d or \\partial is a derivative: dx/dt."""
-        if toks and (toks[0].text in ("d", r"\partial") or (toks[0].text == r"\mathrm" and len(toks) > 1 and
-                                                             "".join(x.text for x in toks[1:4]) in ("{d}", "d"))):
+    @staticmethod
+    def _starts_d(toks: list[Tok]) -> bool:
+        if not toks:
+            return False
+        return toks[0].text in ("d", r"\partial") or (toks[0].text == r"\mathrm" and len(toks) > 1 and
+                                                      "".join(x.text for x in toks[1:4]) in ("{d}", "d"))
+
+    def _frac_part(self, toks: list[Tok], other: list[Tok]) -> Q:
+        """A part of a fraction; one that starts with d or \\partial is a derivative: dx/dt. A d alone, or with a power,
+        is the operator d/dt only over a part that starts with d too: in d/2 and d^2/4z^2 it is a symbol."""
+        lone = False
+        if toks and toks[0].text == "d":
+            r = self.sub(toks)
+            r.k = 1
+            if r.at("^"):
+                r.k += 1
+                r.group_tokens()
+            lone = r.k == len(r.t)
+        if self._starts_d(toks) and (not lone or self._starts_d(other)):
             r = self.sub(toks)
             r.k = 1 if toks[0].text != r"\mathrm" else (4 if toks[1].text == "{" else 2)
             q = r.differential()
@@ -1373,10 +1480,12 @@ def format_number(digits: str, exp: int = 0, decimal: str = ".", unc: str = "", 
 
 
 def qty_tex(value: str, unit: str, decimal: str = ".") -> str:
-    """The LaTeX of \\qty{value}{unit}: the number, a space and the unit."""
-    n = parse_number(value)
+    """The LaTeX of \\qty{value}{unit}: the number, a space and the unit. A vector in components is written in
+    brackets, with a semicolon between the components when the decimal mark is a comma: (3, -2) and (3{,}5; -2)."""
+    ns = parse_values(value)
     u = parse_unit(unit)
-    num = ("-" if n.sign else "") + format_number(n.digits, n.exp, decimal, n.unc)
+    nums = [("-" if n.sign else "") + format_number(n.digits, n.exp, decimal, n.unc) for n in ns]
+    num = nums[0] if len(nums) == 1 else "(" + ("; " if decimal == "," else ", ").join(nums) + ")"
     if not u.tex:
         return num
     return num + (u.tex if u.angle else r"\ " + u.tex)

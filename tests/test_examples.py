@@ -112,6 +112,42 @@ def test_a_change_as_an_input():
     assert "\\Delta t has no value in the block" in msgs(md)[0]
 
 
+def test_a_symbol_with_a_dot_is_an_input_of_its_own():
+    """\\dot m = \\qty{20}{kg/s} gives the value of \\dot m, not of m, before and after its use."""
+    md = ("::: example ex:jet (A jet)\nA jet brings $\\dot{m} = \\qty{2.0}{kg/s}$ at $v = \\qty{10}{m/s}$, so "
+          "$F = \\dot{m} v = \\qty{%s}{N}$.\n:::\n")
+    assert run(md % "20") == []
+    assert run(md % "21") == [(2, "N002")]
+    md = ("::: example ex:jet (A jet)\nThe jet pushes with $F = \\dot{m} v = \\qty{%s}{N}$, with "
+          "$\\dot{m} = \\qty{2.0}{kg/s}$ and $v = \\qty{10}{m/s}$. A second jet has $\\bar{v} = \\qty{5.0}{m/s}$ "
+          "and $F = \\dot{m} \\bar{v} = \\qty{10}{N}$.\n:::\n")
+    assert run(md % "20") == []
+    assert run(md % "19") == [(2, "N002")]
+    # the mass is not the mass rate
+    md = "::: example ex:jet (A jet)\nWith $m = \\qty{2.0}{kg}$, $F = \\dot{m} v = \\qty{20}{N}$.\n:::\n"
+    assert msgs(md) == ["the result \\qty{20}{N} cannot be computed: v has no value in the block"]
+
+
+def test_a_vector_in_components_is_not_computed():
+    """phb reads the unit of a vector in components, and does not compute with vectors: a result that uses one is not
+    checked and gives no N001. The results with numbers stay checked."""
+    md = ("::: example ex:walk (A walk)\nShe walks $\\Delta\\mathbf{r} = \\qty{(3.0, 4.0)}{m}$ in "
+          "$\\Delta t = \\qty{2.0}{s}$, so $\\mathbf{v} = \\Delta\\mathbf{r} / \\Delta t = \\qty{(1.5, 2.0)}{m/s}$ "
+          "and $v = \\lvert\\mathbf{v}\\rvert = \\qty{2.5}{m/s}$. Her momentum is $\\mathbf{p} = m\\mathbf{v} = "
+          "(\\qty{90}{kg m/s}, \\qty{120}{kg m/s})$ with $m = \\qty{60}{kg}$, and $\\mathbf{x} = (3.0, 4.0)\\ "
+          "\\mathrm{m}$. In numbers $v = \\sqrt{1.5^2 + 2.0^2}\\ \\mathrm{m/s} = \\qty{%s}{m/s}$.\n:::\n")
+    assert run(md % "2.5") == []
+    assert run(md % "2.6") == [(2, "N002")]
+
+
+def test_a_constant_with_its_digits_is_an_input():
+    """\\const[4]{c} gives the value of the constant: the option sets the digits that it prints."""
+    md = ("::: example ex:flash (A flash)\nWith $v = \\const[4]{c}$, light crosses $x = \\qty{3.0e8}{m}$ in "
+          "$t = x / v = \\qty{%s}{s}$.\n:::\n")
+    assert run(md % "1.0") == []
+    assert run(md % "1.1") == [(2, "N002")]
+
+
 def test_a_result_that_cannot_be_computed():
     md = "::: example ex:push (A push)\nThe force is $F = m a = \\qty{6}{N}$.\n:::\n"
     assert run(md) == [(2, "N001")]

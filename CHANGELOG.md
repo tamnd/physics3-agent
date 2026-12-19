@@ -14,6 +14,9 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 - The optional field `status` of `volume.yaml`, `draft` or `complete` (another value is S003). A volume with `status: draft` is a draft, so an open reference is R010, a warning, even when each chapter of `volume.yaml` has a folder. With no `status`, a volume is a draft while `volume.yaml` lists a chapter with no folder, as before. The handbook sets `status: draft` for M1 and E1 and removes it at the minor release of the volume.
 - `site/gen.py`: the readouts of the about page carry the keys, the decimals and the sentences of the moving figures (`data-key`, `data-digits`, `data-say-*`).
 - The test volume Z0 has a moving figure, `gnomons` (fig:gnomons). `tests/test_interactive.py` tests the registry, the checks, the page of the reader, and the figures of the about page against `site/gen.py`. `docs/figures.md` tells a writer how to add a moving figure.
+- `phb check --summary` prints a Markdown table of the U and N diagnostics, with one row for each chapter and one column for each code, in place of the list. It shows where the warnings are before phb v0.2.0 makes them faults.
+- A symbol with a mark (`\dot{m}`, `\ddot{x}`, `\bar{v}`, `\overline{v}`, `\hat{x}`, `\tilde{x}`, `v'`, `v^\prime`) is a key of its own in the notation and in `quantities.yaml`: `\dot m` can be a mass rate in kg/s. A symbol with a mark and no entry of its own has the dimension of its letter, and a dot is a time derivative, as before. In an example, $\dot{m} = \qty{2}{kg/s}$ is an input of its own, and $\bar{v}$ is not the value of v.
+- A vector in components: `\qty{(3, -2)}{m}`, `(3, 4)\ \mathrm{m/s}` and `(\qty{3}{m}, \qty{-2}{m})` have the dimension of their unit. `\qty` writes the components with the decimal mark of the language (`(3{,}5; 4)` in Vietnamese). An example can give a vector as an input; a result that uses a vector has no one value, so N001 and N002 leave it.
 
 ### Changed
 
@@ -22,6 +25,11 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 - The sliders of a moving figure are in a grid, one row for each slider: its label, then the slider (`site/figures/figures.css`). Before, with three sliders a label could sit alone at the end of a line.
 - K006 for an `interactive=` name that is not in the registry is a warning until M1 is released (`PLANNED_MOVING_IS_FAULT` in `phb/md.py`). The text of M1 and E1 names its planned moving figures before they exist, so phb check of the handbook stays at 0 faults. The page shows the still picture of such a figure, and the box of such a simulation with its text. A folder of `interactive/` with a fault is still a fault.
 - `phb build` runs pandoc on each chapter of a volume at the same time (`$PHB_PANDOC_JOBS`, else `$PHB_JOBS`, else the cores) and keeps the LaTeX of each chapter in the pandoc store (`$PHB_PANDOC_DIR/latex`). The joined LaTeX has the same bytes as before. A build after a change of one chapter runs pandoc on that chapter only.
+
+### Fixed
+
+- In an example, `\const[4]{R_E}` is the value of the constant. Before, the digits in brackets hid the constant, and its result was N001.
+- A lone d over a part with no d is a symbol and not a derivative: `\frac{d}{2}` and `\frac{d^2}{4z^2}` (a distance) gave a false U003.
 
 ## [0.1.1] - 2026-12-19
 

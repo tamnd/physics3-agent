@@ -1,6 +1,6 @@
 """phb: check the source of the handbook and build its volumes.
 
-    phb check  [--volume A1,A2|all] [--lang vi] [--format text|json|github] [--allowed]
+    phb check  [--volume A1,A2|all] [--lang vi] [--format text|json|github] [--allowed] [--summary]
     phb build  [--volume A1|all] [--lang vi] [--formats tex,pdf,epub] [--out build] [--date YYYY-MM-DD]
                [--no-cache] [--jobs N]
     phb figs   [--volume A1|all] [--only NAME] [--force] [--index] [--where NAME|fig:LABEL] [--lang vi]
@@ -113,10 +113,14 @@ def print_diags(diags, fmt: str):
 
 def cmd_check(args) -> int:
     from .check import check, counts
+    from .diag import summary
     book = load(args)
     diags = check(book, None if args.volume == "all" else [v.code for v in pick(book, args.volume)],
                   web_pages=not args.no_web)
-    print_diags(diags, args.format)
+    if args.summary:
+        print(summary(diags))
+    else:
+        print_diags(diags, args.format)
     allowed = getattr(diags, "allowed", [])
     if args.allowed:
         for a in allowed:
@@ -463,6 +467,8 @@ def main(argv=None) -> int:
     c.add_argument("--volume", default="all")
     c.add_argument("--format", choices=("text", "json", "github"), default="text")
     c.add_argument("--allowed", action="store_true", help="list the phb:allow comments and what each allows")
+    c.add_argument("--summary", action="store_true", help="print a table of the U and N diagnostics for each chapter "
+                   "(Markdown) in place of the list")
     c.add_argument("--lang", default="en", help="check the translation into this language (as vi) instead of English")
     c.add_argument("--no-web", action="store_true", help="skip the dry run of the web reader (P001), which takes "
                    "pandoc and about 5 seconds a volume")
