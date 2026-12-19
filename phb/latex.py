@@ -212,7 +212,9 @@ VIETNAMESE = "".join(chr(o) for o in [*range(0xC0, 0x1B1), *range(0x1EA0, 0x1EFA
 LANG_LETTERS = {"vi": VIETNAMESE}
 
 
-def main_tex(book: Book, vol: Volume, version: str, date: str) -> str:
+def main_tex(book: Book, vol: Volume, version: str, date: str, draft: bool = False) -> str:
+    """The main file of the book. A draft (phb build --draft) has the same preamble and no cover, title page,
+    copyright page or contents."""
     s, se = book.s, book.series
     title, series, author = tex(vol.title), tex(se.title), tex(se.author)
     volume = tex(s("book.volume", code=vol.code))
@@ -220,6 +222,12 @@ def main_tex(book: Book, vol: Volume, version: str, date: str) -> str:
     copy = r"\par ".join(tex(p) for p in copyright_text(book, vol, version, date))
     meta = (f"pdftitle={{{series}, {volume}: {title}}},pdfauthor={{{author}}},pdfsubject={{{title}}},"
             f"pdfkeywords={{{series}, {vol.code}, {tex(vol.level)}}},pdflang={{{s.lang}}}")
+    front = "" if draft else (
+        rf"""\phbcover{{cover.png}}
+\phbtitlepage{{{series}}}{{{volume}}}{{{title}}}{{{author}}}{{{edition}\enspace·\enspace {tex(date)}}}
+\phbcopyright{{{copy}}}
+\tableofcontents
+""")
     return rf"""\documentclass[10pt,twoside,openany]{{book}}
 \RequirePackage{{xcolor}}
 \definecolor{{phbaccent}}{{HTML}}{{{book_accent(vol.code)}}}
@@ -231,11 +239,7 @@ def main_tex(book: Book, vol: Volume, version: str, date: str) -> str:
 \hypersetup{{{meta}}}
 \begin{{document}}
 \frontmatter
-\phbcover{{cover.png}}
-\phbtitlepage{{{series}}}{{{volume}}}{{{title}}}{{{author}}}{{{edition}\enspace·\enspace {tex(date)}}}
-\phbcopyright{{{copy}}}
-\tableofcontents
-\mainmatter
+{front}\mainmatter
 \input{{body.tex}}
 \end{{document}}
 """
@@ -404,10 +408,11 @@ def cover(book: Book, vol: Volume, outdir: str, version: str) -> bytes:
 
 
 def prepare(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str,
-            log: list[str] | None = None) -> tuple[dict, dict]:
+            log: list[str] | None = None, draft: bool = False) -> tuple[dict, dict]:
     """Write the LaTeX source of a volume into outdir: body.tex (pandoc and the fixes for XeTeX), main.tex, the
     style files and the cover. Give back the info for the report, and the sources for the key of the book
-    (bookstore.output_key), with the version and the date left out of main.tex and of the cover."""
+    (bookstore.output_key), with the version and the date left out of main.tex and of the cover. A draft (one
+    chapter, phb build --draft) has no cover."""
     os.makedirs(outdir, exist_ok=True)
     t0 = time.time()
     open(os.path.join(outdir, "body.md"), "w").write(md)
@@ -433,21 +438,21 @@ def prepare(book: Book, vol: Volume, md: str, outdir: str, version: str, date: s
     body = guard_scripts(body)
     code = codestyle.latex()
     open(os.path.join(outdir, "body.tex"), "w").write(body)
-    open(os.path.join(outdir, "main.tex"), "w").write(main_tex(book, vol, version, date))
+    open(os.path.join(outdir, "main.tex"), "w").write(main_tex(book, vol, version, date, draft))
     shutil.copy(asset("tex", "physics3.sty"), outdir)
     open(os.path.join(outdir, "phbcode.tex"), "w").write(code)
     for f in LANG_FILES.get(vol.lang, []):
         shutil.copy(asset("tex", f), outdir)
-    parts = {"tex/body.tex": body, "tex/main.tex": main_tex(book, vol, "@VERSION@", "@DATE@"),
+    parts = {"tex/body.tex": body, "tex/main.tex": main_tex(book, vol, "@VERSION@", "@DATE@", draft),
              "tex/phbcode.tex": code, "tex/files": ",".join(LANG_FILES.get(vol.lang, [])),
-             "cover": cover(book, vol, outdir, version)}
+             "cover": b"" if draft else cover(book, vol, outdir, version)}
     info = {"pandoc_s": round(t1 - t0, 1), "missing_glyphs": dict(sorted(fb.missing.items(), key=lambda x: -x[1]))}
     return info, parts
 
 
-def compile_pdf(book: Book, vol: Volume, outdir: str, seed: str = "") -> dict:
+def compile_pdf(book: Book, vol: Volume, outdir: str, seed: str = "", record: bool = True) -> dict:
     """Run tectonic on the source that prepare() wrote: main.pdf, its pages, and the page counts for the budget
-    check."""
+    check (not with `record=False`: a draft has one chapter)."""
     info: dict = {}
     t2 = time.time()
     r, passes, toc = run_tex(outdir, seed=seed)
@@ -461,7 +466,7 @@ def compile_pdf(book: Book, vol: Volume, outdir: str, seed: str = "") -> dict:
         info["pdf"] = pdfp
         if n := pdf_pages(pdfp):
             info["pages"] = n
-        if r.returncode == 0 and info.get("pages") and vol.lang == "en":
+        if record and r.returncode == 0 and info.get("pages") and vol.lang == "en":
             budget.record(book.root, vol, toc, info["pages"])   # for the budget check (B001, B002)
     return info
 
