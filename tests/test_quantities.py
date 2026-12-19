@@ -223,6 +223,10 @@ def test_a_mark_is_part_of_the_key():
     "F = \\dot{m} v",
     "a = \\frac{d}{dt} v",
     "a = \\frac{d^2 x}{dt^2}",
+    "x = \\left[v t\\right]_{-\\ell/2}^{\\ell/2}",
+    "x = \\left[\\frac{v t^2}{t}\\right]_0^\\ell",
+    "x = \\Big[v t\\Big]^{\\ell}_{x}",
+    "x = [v t]_0^t = v t",
 ])
 def test_good_formulas(tex):
     assert faults(tex) == []
@@ -252,6 +256,8 @@ def test_good_formulas(tex):
     ("\\mathbf{x} = \\qty{(3)}{m}", "U005"),
     ("\\mathbf{x} = \\qty{(3, y)}{m}", "U005"),
     ("x = \\bar{v}", "U003"),
+    ("x = \\left[v t\\right]^{\\ell}", "U004"),
+    ("x = \\left[v\\right]_0^t", "U003"),
 ])
 def test_wrong_formulas(tex, code):
     assert code in faults(tex)
