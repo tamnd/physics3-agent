@@ -326,6 +326,50 @@ def matches(value: float, sig: int, exp_written: bool, has_point: bool, c: Const
     return f"{value:.{sig - 1}e}" == f"{v:.{sig - 1}e}"
 
 
+# the unit right after a number: `\ \mathrm{N/C}` in math, or `N/C` in the prose after the number or after its `$`
+_UNIT_AFTER = re.compile(r"\$?(?:\s*(?:\\[ ,;]|~))?\s*(?:\\(?:mathrm|text|textrm)\{([^{}]*)\}"
+                         r"((?:\s*\^\s*(?:\{[^{}]*\}|[-−]?\d))?(?:\s*(?:/|\\cdot|\\,)\s*\\(?:mathrm|text|textrm)\{[^{}]*\}"
+                         r"(?:\s*\^\s*(?:\{[^{}]*\}|[-−]?\d))?)*)"
+                         r"|(?<=[\s$~])([A-Za-zµΩÅ°%][A-Za-zµΩÅ°%/^\d−-]*)(?![\w{]))")
+# English words after a number that read as units: a (year), at (attotonne), as (attosecond), am (attometre)
+_NOT_UNITS = dims._NOT_UNITS | {"a", "am", "an"}
+
+
+def unit_of(text: str, start: int, end: int) -> dims.Unit | None:
+    """The unit of the number at text[start:end]: the unit of its \\qty{}{}, or the unit right after it; None when
+    the text gives no unit."""
+    for m in MACRO.finditer(text):
+        if m.group(3) is not None and m.start(3) <= start < m.end(3):
+            try:
+                return dims.parse_unit(m.group(4))
+            except ValueError:
+                return None
+    m = _UNIT_AFTER.match(text, end)
+    if not m:
+        return None
+    if m.group(3) is not None and not m.group(0).startswith("$") and in_math(text, start):
+        return None                 # in math a letter after a number is a symbol: 2 m is 2 times m
+    raw = m.group(3) if m.group(3) is not None else m.group(1) + m.group(2)
+    raw = raw.rstrip("-−/^")
+    if raw.strip() in _NOT_UNITS or not raw.strip():
+        return None
+    if m.group(3) is None:
+        raw = re.sub(r"\\(?:mathrm|text|textrm)\{([^{}]*)\}", r"\1", raw)
+    try:
+        return dims.parse_unit(raw)
+    except ValueError:
+        return None
+
+
+def in_math(text: str, pos: int) -> bool:
+    return any(m.start() < pos < m.end() for m in _MATH.finditer(text))
+
+
+def same_unit(u: dims.Unit | None, c: Constant) -> bool:
+    """Whether a number with the unit `u` can be the value of `c`: a number without a unit can be any constant."""
+    return u is None or c.si is None or u.dim == c.si.dim
+
+
 # the symbol g or its vector, and a relation, right before a number: g = 9.81, g = \qty{9.81}{m/s^2}
 _G_BEFORE = re.compile(r"(?<![\\\w])(?:\\mathbf\{g\}|\\vec\{?g\}?|g)\s*\|?\s*(?:=|\\approx|\\simeq)\s*"
                        r"(?:\\qty\{\s*)?$")
@@ -378,9 +422,12 @@ def check_volume(book, v, diags, consts: dict[str, Constant] | None) -> None:
             for pos, shown, value, sig, exp_written, point in typed(clean):
                 if local_g(clean, pos, value):
                     continue
-                hits = [c for c in consts.values() if matches(value, sig, exp_written, point, c)]
+                u = unit_of(clean, pos, pos + len(shown))
+                si = value * u.factor if u is not None and not u.offset else value    # 101.325 kPa is 101325 Pa
+                hits = [c for c in consts.values()
+                        if same_unit(u, c) and matches(si, sig, exp_written, point, c)]
                 if hits:
-                    c = min(hits, key=lambda c: abs(abs(c.number.value) - value))   # 9.81 is g, not g_n
+                    c = min(hits, key=lambda c: abs(abs(c.number.value) - si))   # 9.81 is g, not g_n
                     line = f.line0 + text.count("\n", 0, start + pos)
                     say(diags)(f.rel, line, 1, "U008", f"{shown.strip()} is the value of the constant {c.key} "
                                f"({c.name}) typed by hand", f"write \\const{{{c.key}}}; it prints the digits "
