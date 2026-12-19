@@ -4,6 +4,10 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- A bare power of ten in `\qty`: `\qty{10^4}{N/C}` and `\qty{10^{-3}}{m}` print 10^{4} N/C and 10^{-3} m, with no 1 \times. The value has one significant digit, so an example that prints it agrees with a result from 5\times 10^{3} to 1.5\times 10^{4}. The value of a `\qty` can now hold one level of braces, as `10^{-3}`.
+
 ### Changed
 
 - The figure store (`$PHB_FIG_DIR`, else `$XDG_CACHE_HOME/phb/figs`) keeps the alt text of each figure, `alt.txt` beside the drawing. A figure from the store then runs no program: in a new clone of the handbook at a103b59 on server3, `phb figs` of M1 and E1 with a full store ran the programs for their alt text only, 315 s of 418 s. Now `phb figs` of a new clone with a full store takes 118 s for en and vi together, and a cold `scripts/prebuild.sh` (a new clone, a full figure store) takes 262 s for en and 389 s for vi. An entry of an older phb runs its program once and gets its `alt.txt`. A store entry with an empty alt text runs no program either.

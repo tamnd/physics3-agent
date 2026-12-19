@@ -58,7 +58,7 @@ DEFAULTS = {"g": "g"}               # a symbol with no input in the block that t
 FACTOR = 3.0
 _EXACT = {"=", "≈", "≃"}            # the relations that print the result at its precision
 _ROUGH = {"~"}                      # of the order of: within a factor of 3
-_QTY = re.compile(r"^\\qty\s*\{([^{}]*)\}\s*\{(.*)\}$", re.S)
+_QTY = re.compile(r"^\\qty\s*\{((?:[^{}]|\{[^{}]*\})*)\}\s*\{(.*)\}$", re.S)
 _HINTS = {"N001": "give each input in the block as $x = \\qty{value}{unit}$, or write the formula in a form that phb "
                   "reads",
           "N002": "compute the result again from the inputs of the block, and round it only at the end",

@@ -114,6 +114,8 @@ def test_expand_in_prose_math_and_code(consts):
     assert constants.expand(r"\qty{30}{\degree} and \qty{50}{\%}", consts, "high") == \
         r"$30{}^{\circ}$ and $50\ \%$"
     assert constants.expand(r"\qty{2}{} apples", consts, "high") == "$2$ apples"
+    assert constants.expand(r"A field of \qty{10^{4}}{N/C}, $E \sim \qty{10^4}{N/C}$.", consts, "high", "vi") == \
+        r"A field of $10^{4}\ \mathrm{N}/\mathrm{C}$, $E \sim 10^{4}\ \mathrm{N}/\mathrm{C}$."
 
 
 LOCAL_G = """

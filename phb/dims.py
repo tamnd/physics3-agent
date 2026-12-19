@@ -254,6 +254,7 @@ class Number:
     digits: str          # as written: 9.807
     exp: int             # the power of ten
     unc: str = ""        # the digits in brackets: 9.807(3)
+    bare: bool = False   # a bare power of ten, 10^4: it prints as 10^{4}, with no 1 \times
 
     @property
     def value(self) -> float:
@@ -272,11 +273,19 @@ class Number:
         return max(len(d), 1)
 
 
+_POWER = re.compile(r"^\s*([+\-−]?)10\s*\^\s*(?:\{\s*([+\-−]?\d+)\s*\}|([+\-−]?\d+))\s*$")
+
+
 def parse_number(s: str) -> Number:
-    """`9.81`, `-1.5e-3`, `6.02e23`, `6.02\\times10^{23}`, `9.807(3)`. A ValueError tells what is wrong."""
+    """`9.81`, `-1.5e-3`, `6.02e23`, `6.02\\times10^{23}`, `9.807(3)`, and a bare power of ten, `10^4` or `10^{-3}`,
+    with one significant digit. A ValueError tells what is wrong."""
+    p = _POWER.match(s)
+    if p:
+        return Number("-" if p.group(1) in ("-", "−") else "", "1", int((p.group(2) or p.group(3)).replace("−", "-")),
+                      bare=True)
     m = _NUMBER.match(s.replace("{,}", ".").replace(r"\,", ""))
     if not m:
-        raise ValueError(f"`{s}` is not a number: write as 9.81, 6.02e23 or 9.807(3)")
+        raise ValueError(f"`{s}` is not a number: write as 9.81, 6.02e23, 10^4 or 9.807(3)")
     sign = "-" if m.group(1) in ("-", "−") else ""
     return Number(sign, m.group(2), int((m.group(4) or "0").replace("−", "-")), m.group(3) or "")
 
@@ -1501,10 +1510,13 @@ def read(tex: str, ctx: Ctx) -> list[Result]:
 
 # ------------------------------------------------------------------ writing numbers and units
 
-def format_number(digits: str, exp: int = 0, decimal: str = ".", unc: str = "", more: bool = False) -> str:
+def format_number(digits: str, exp: int = 0, decimal: str = ".", unc: str = "", more: bool = False,
+                  bare: bool = False) -> str:
     """The LaTeX of a number: groups of three digits with a thin space when a part has more than four digits, the
     decimal mark of the language, \\ldots for an exact value with more digits (`more`), the uncertainty in brackets
-    and the power of ten: 6.674\\,30(15)\\times 10^{-11}."""
+    and the power of ten: 6.674\\,30(15)\\times 10^{-11}. A bare power of ten (`bare`) is 10^{4}."""
+    if bare:
+        return f"10^{{{exp}}}"
     ip, _, fp = digits.partition(".")
 
     def group(s: str, left: bool) -> str:
@@ -1531,7 +1543,7 @@ def qty_tex(value: str, unit: str, decimal: str = ".") -> str:
     brackets, with a semicolon between the components when the decimal mark is a comma: (3, -2) and (3{,}5; -2)."""
     ns = parse_values(value)
     u = parse_unit(unit)
-    nums = [("-" if n.sign else "") + format_number(n.digits, n.exp, decimal, n.unc) for n in ns]
+    nums = [("-" if n.sign else "") + format_number(n.digits, n.exp, decimal, n.unc, bare=n.bare) for n in ns]
     num = nums[0] if len(nums) == 1 else "(" + ("; " if decimal == "," else ", ").join(nums) + ")"
     if not u.tex:
         return num

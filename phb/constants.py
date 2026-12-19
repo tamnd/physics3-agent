@@ -150,7 +150,7 @@ def load(root: str) -> tuple[dict[str, Constant], list[tuple[int, str]]] | None:
 DIGITS = {"elementary": 2, "middle": 3, "high": 4}      # the significant digits of a constant; above: all
 DECIMAL = {"vi": ","}                                  # the decimal mark of a language that does not use a point
 OPTION = re.compile(r"^(?:|full|[1-9][0-9]?)$")
-MACRO = re.compile(r"\\const(?:\[([^\]]*)\])?\{([^{}]*)\}|\\qty\{([^{}]*)\}\{((?:[^{}]|\{[^{}]*\})*)\}")
+MACRO = re.compile(r"\\const(?:\[([^\]]*)\])?\{([^{}]*)\}|\\qty\{((?:[^{}]|\{[^{}]*\})*)\}\{((?:[^{}]|\{[^{}]*\})*)\}")
 _CODE_SPAN = re.compile(r"(`+)[^`\n].*?\1")
 _MATH = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$[^$\n]+\$", re.S)
 
@@ -412,7 +412,7 @@ def check_volume(book, v, diags, consts: dict[str, Constant] | None) -> None:
                     except ValueError as e:
                         say(diags)(f.rel, line, 1, "U005", str(e),
                                    "write \\qty{value}{unit} with a number and an SI unit, as \\qty{9.81}{m/s^2}")
-            for m in re.finditer(r"\\qty(?![A-Za-z])(?!\{[^{}]*\}\{)", part):
+            for m in re.finditer(r"\\qty(?![A-Za-z])(?!\{(?:[^{}]|\{[^{}]*\})*\}\{)", part):
                 line = f.line0 + text.count("\n", 0, start + m.start())
                 say(diags)(f.rel, line, 1, "U005", "\\qty needs a value and a unit in braces",
                            "write \\qty{9.81}{m/s^2}")
