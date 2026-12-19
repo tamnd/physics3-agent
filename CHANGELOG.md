@@ -4,6 +4,10 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ## [Unreleased]
 
+### Changed
+
+- The figure store (`$PHB_FIG_DIR`, else `$XDG_CACHE_HOME/phb/figs`) keeps the alt text of each figure, `alt.txt` beside the drawing. A figure from the store then runs no program: in a new clone of the handbook at a103b59 on server3, `phb figs` of M1 and E1 with a full store ran the programs for their alt text only, 315 s of 418 s. Now `phb figs` of a new clone with a full store takes 118 s for en and vi together, and a cold `scripts/prebuild.sh` (a new clone, a full figure store) takes 262 s for en and 389 s for vi. An entry of an older phb runs its program once and gets its `alt.txt`. A store entry with an empty alt text runs no program either.
+
 ### Fixed
 
 - U008 matches a constant by its number and its unit. A number with a unit, in `\qty{1.0e5}{N/C}`, before `\ \mathrm{N/C}` or before `N/C` in the prose, is the value of a constant only when the constant has the dimension of that unit, and phb compares the number in SI units (`\qty{101.325}{kPa}` is atm). Before, \qty{1.0e5}{N/C} was the standard atmosphere. A number with no unit can be any constant, as before.
@@ -35,8 +39,6 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 - The sliders of a moving figure are in a grid, one row for each slider: its label, then the slider (`site/figures/figures.css`). Before, with three sliders a label could sit alone at the end of a line. (#47)
 - K006 for an `interactive=` name that is not in the registry is a warning until M1 is released (`PLANNED_MOVING_IS_FAULT` in `phb/md.py`). The text of M1 and E1 names its planned moving figures before they exist, so phb check of the handbook stays at 0 faults. The page shows the still picture of such a figure, and the box of such a simulation with its text. A folder of `interactive/` with a fault is still a fault. (#44)
 - `phb build` runs pandoc on each chapter of a volume at the same time (`$PHB_PANDOC_JOBS`, else `$PHB_JOBS`, else the cores) and keeps the LaTeX of each chapter in the pandoc store (`$PHB_PANDOC_DIR/latex`). The joined LaTeX has the same bytes as before. A build after a change of one chapter runs pandoc on that chapter only. (#45)
-
-- The figure store (`$PHB_FIG_DIR`, else `$XDG_CACHE_HOME/phb/figs`) keeps the alt text of each figure, `alt.txt` beside the drawing. A figure from the store then runs no program: in a new clone of the handbook at a103b59 on server3, `phb figs` of M1 and E1 with a full store ran the programs for their alt text only, 315 s of 418 s. An entry of an older phb runs its program once and gets its `alt.txt`.
 
 ### Fixed
 

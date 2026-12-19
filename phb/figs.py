@@ -867,8 +867,9 @@ def run_volume(root: str, code: str, only: str = "", jobs: int = 0, force: bool 
     bad = set(failed)
     for p in progs:
         if f"{p.code}/{p.name}" not in bad and current(root, p):
-            # a picture that was not drawn now keeps its alt, else takes the alt of its program (F006 of md.py)
-            alt = alts.get(p.name) or _old_alt(p) or _program_alt(p, loaded)
+            # a picture that was not drawn now keeps its alt, else takes the alt of its program (F006 of md.py); an
+            # empty alt from the store needs no run of the program
+            alt = alts.get(p.name) or _old_alt(p) or ("" if p.name in alts else _program_alt(p, loaded))
             beside(root, p, record(root, p, used, alt))
     return drawn, failed
 
