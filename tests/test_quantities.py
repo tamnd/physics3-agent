@@ -135,6 +135,17 @@ def test_numbers():
         dims.parse_number("abc")
 
 
+def test_a_vector_in_components():
+    assert [n.value for n in dims.parse_values("(3, -2)")] == [3, -2]
+    assert [n.value for n in dims.parse_values("(3{,}5, 4, 0)")] == [3.5, 4, 0]
+    assert [n.value for n in dims.parse_values("9.81")] == [9.81]
+    for bad in ("(3)", "(3, x)", "()"):
+        with pytest.raises(ValueError):
+            dims.parse_values(bad)
+    assert dims.qty_tex("(3, -2)", "m") == "(3, -2)\\ \\mathrm{m}"
+    assert dims.qty_tex("(3.5, 4)", "m/s", ",") == "(3{,}5; 4)\\ \\mathrm{m}/\\mathrm{s}"
+
+
 def test_symbol_keys():
     assert dims.symbol_key("v_\\mathrm{max}") == ("v_max", "v")
     assert dims.symbol_key("E_\\mathrm{k}") == ("E_k", "E")
@@ -143,6 +154,21 @@ def test_symbol_keys():
     assert dims.symbol_key("m_{1}") == ("m_1", "m")
     with pytest.raises(ValueError):
         dims.symbol_key("a b")
+
+
+def test_a_mark_is_part_of_the_key():
+    """A dot, a bar, a hat, a tilde and a prime make a symbol of its own: \\dot m is a mass rate, not a mass."""
+    assert dims.symbol_key("\\dot{m}") == ("\\dot m", "\\dot m")
+    assert dims.symbol_key("\\dot m_1") == ("\\dot m_1", "\\dot m")
+    assert dims.symbol_key("\\ddot{x}") == ("\\ddot x", "\\ddot x")
+    assert dims.symbol_key("\\bar{v}") == dims.symbol_key("\\overline{v}") == ("\\bar v", "\\bar v")
+    assert dims.symbol_key("\\bar{v_1}") == ("\\bar v_1", "\\bar v")
+    assert dims.symbol_key("\\hat{\\mathbf{x}}") == ("\\hat x", "\\hat x")
+    assert dims.symbol_key("\\tilde{x}") == ("\\tilde x", "\\tilde x")
+    assert dims.symbol_key("v'") == dims.symbol_key("v^\\prime") == ("v'", "v'")
+    assert dims.symbol_key("v'_1") == dims.symbol_key("v_1'") == ("v_1'", "v'")
+    assert dims.symbol_key("\\mathbf{v}'") == ("v'", "v'")
+    assert dims.symbol_key("x^*") == ("x", "x")
 
 
 # ------------------------------------------------------------------ formulas
@@ -185,6 +211,16 @@ def test_symbol_keys():
     "\\phi = \\qty{30}{\\degree}",
     "v = \\qty{1.5e3}{km/h}",
     "x = 0",
+    "\\mathbf{v} = \\qty{(3, 4)}{m/s}",
+    "\\mathbf{x} = \\qty{(3, -2)}{m}",
+    "\\mathbf{v} = (3, 4)\\ \\mathrm{m/s}",
+    "\\mathbf{v} = \\left(3, 4\\right)\\,\\mathrm{m/s}",
+    "\\mathbf{F} = (\\qty{0}{N}, \\qty{10}{N})",
+    "\\mathbf{x} = (x, 0, v t)",
+    "\\mathbf{v} = \\dot{\\mathbf{x}}",
+    "\\bar{v} = x / t",
+    "v' = v - \\qty{3}{m/s}",
+    "F = \\dot{m} v",
 ])
 def test_good_formulas(tex):
     assert faults(tex) == []
@@ -208,6 +244,12 @@ def test_good_formulas(tex):
     ("\\displaystyle x = v", "U003"),
     ("x := v", "U003"),
     ("\\theta = x^\\circ", "U004"),
+    ("\\mathbf{v} = \\qty{(3, 4)}{m}", "U003"),
+    ("\\mathbf{v} = (3, 4)\\ \\mathrm{m}", "U003"),
+    ("\\mathbf{F} = (\\qty{0}{N}, \\qty{10}{N})\\, t", "U003"),
+    ("\\mathbf{x} = \\qty{(3)}{m}", "U005"),
+    ("\\mathbf{x} = \\qty{(3, y)}{m}", "U005"),
+    ("x = \\bar{v}", "U003"),
 ])
 def test_wrong_formulas(tex, code):
     assert code in faults(tex)
@@ -222,6 +264,7 @@ def test_a_symbol_takes_the_entry_of_its_chapter():
 
 def test_unknown_forms_are_left_out():
     assert faults("\\begin{cases} x & t > 0 \\\\ 0 & t \\le 0 \\end{cases}") == []
+    assert faults("(x, t) = (\\qty{3}{m}, \\qty{2}{s})") == []   # components with different dimensions
     assert faults("x \\in \\mathbb{R}") == []
     assert faults("\\{ x : x > 0 \\}") == []
 
@@ -390,6 +433,29 @@ def test_an_entry_of_the_chapter_comes_before_a_meaning_of_the_shelf(tmp_path):
     assert faults("\\omega = \\sqrt{k/m}", place="Y1/03-more", root=root) == []
     # the meaning local to Y1/02-other comes first
     assert faults("k x = \\theta", place="Y1/02-other", root=root) == []
+
+
+MARKED = """
+- {symbol: '\\dot{q}', name: heat flux, dim: M T^-3, unit: W/m^2, home: Y1}
+- {symbol: '\\tilde{x}', name: position in units of the length, dim: 1, unit: '1', home: Y1}
+- {symbol: "x'", name: position in units of the length, dim: 1, unit: '1', home: Y1}
+"""
+
+
+def test_a_symbol_with_a_mark_has_its_own_entry(tmp_path):
+    """A symbol with a dot, a bar, a hat, a tilde or a prime takes its own entry first; without one it is its letter,
+    and a dot is a time derivative."""
+    bare = make(str(tmp_path / "bare"), {"quantities.yaml": QUANTITIES, "constants.yaml": CONSTANTS})
+    root = make(str(tmp_path / "marked"), {"quantities.yaml": QUANTITIES + MARKED, "constants.yaml": CONSTANTS})
+    for tex in ("\\tilde{x} = x / \\ell", "x' = x / \\ell", "\\tilde{x}_1 = x / \\ell", "x'_1 = x / \\ell"):
+        assert faults(tex, root=bare) == ["U003"], tex
+        assert faults(tex, root=root) == [], tex
+    assert faults("\\dot{q} = \\qty{3}{W/m^2}", root=bare) == ["U002"]
+    assert faults("\\dot{q} = \\qty{3}{W/m^2}", root=root) == []
+    # the letter without the mark keeps its own entry, and a dot without an entry is a derivative
+    assert faults("x = \\qty{3}{m}", root=root) == []
+    assert faults("\\dot{x} = v", root=root) == []
+    assert faults("\\Delta \\tilde{x} = \\Delta x / \\ell", root=root) == []
 
 
 # ------------------------------------------------------------------ warnings until v0.2.0

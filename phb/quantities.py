@@ -278,6 +278,9 @@ class Scope(dims.Ctx):
                 break
         return None if q is None else dims.Q(q.dims, q.val if self.values else None)
 
+    def own(self, key: str) -> bool:
+        return key in self.qs.by_key or key in self.qs.const_by_symbol
+
     def const(self, key: str) -> dims.Q | None:
         c = self.qs.constants.get(key)
         if c is None:

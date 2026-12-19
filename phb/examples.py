@@ -21,6 +21,10 @@ An `example` or an `estimate` block gives its inputs and its formula in its math
   they differ by at most half of the last printed digit. An integer that ends in zeros, as 300, has its zeros as
   places (300 is 3 hundreds); write 3.00e2 to give three digits. A value after `\\sim` is within a factor of 3.
 - In an estimate, each printed value is within a factor of 3 of the computed one.
+- A symbol with a dot, a bar, a hat, a tilde or a prime is an input of its own: $\\dot{m} = \\qty{20}{kg/s}$ gives
+  the value of \\dot m, not of m.
+- A vector in components, as $\\mathbf{v} = \\qty{(3, 4)}{m/s}$, has no one value: phb does not compute with
+  vectors, and a result that uses one is not checked. Its unit is the business of the units check.
 
 The units of the values are the business of the units check (U003): a value whose unit has another dimension than
 the formula is not compared. A handbook without quantities.yaml, and a volume with `units: natural`, have neither
@@ -103,8 +107,20 @@ class Values(quantities.Scope):
         self.results: set[str] = set()     # the symbols whose value is a computed result
         self.missing: list[str] = []
         self.later: dict[str, dims.Q] = {}  # the inputs that the block gives after their first use
+        self.vectors: set[str] = set()      # the symbols whose value is a vector in components
+        self.vec = False                    # the statement reads a vector
+
+    def saw_vector(self) -> None:
+        self.vec = True
+
+    def own(self, key: str) -> bool:
+        return key in self.known or key in self.later or key in self.vectors or super().own(key)
 
     def symbol(self, key: str, base: str, text: str) -> dims.Q | None:
+        if key in self.vectors:
+            self.vec = True                 # phb does not compute with vectors: no value, and no N001
+            q = self.known.get(key) or super().symbol(key, base, text)
+            return None if q is None else dims.Q(q.dims, None)
         if key in self.known:
             return self.known[key]
         q = super().symbol(key, base, text)
@@ -118,12 +134,35 @@ class Values(quantities.Scope):
         """The value of a change as \\Delta t, when the block gives it: $\\Delta t = \\qty{2.5}{s}$."""
         if base in self.missing:
             self.missing.remove(base)       # the change needs a value, not the symbol: the reader read t first
+        if key in self.vectors:
+            self.vec = True                 # a change of a vector in components: no value, and no N001
+            return None
         for got in (self.known, self.later):
             if key in got:
                 return got[key].val
         if key not in self.missing:
             self.missing.append(key)
         return None
+
+
+def vector(tex: str) -> bool:
+    """Whether a side is a vector in components: \\qty{(3, -2)}{m}, (3, 4)\\ \\mathrm{m/s} or
+    (\\qty{3}{m}, \\qty{4}{m})."""
+    t = tex.strip()
+    m = _QTY.match(t)
+    if m:
+        return m.group(1).strip().startswith("(")
+    t = re.sub(r"^\\left\s*", "", t)
+    if not t.startswith("("):
+        return False
+    depth = 0
+    for k, ch in enumerate(t):
+        depth += {"(": 1, "{": 1, "[": 1, ")": -1, "}": -1, "]": -1}.get(ch, 0)
+        if ch == "," and depth == 1:
+            return True
+        if depth == 0 and k > 0:
+            return False
+    return False
 
 
 _CHANGE = re.compile(r"^\s*\\(Delta|delta)(?![a-zA-Z])\s*(.+)$", re.S)
@@ -145,6 +184,7 @@ def _later(fs: list[quantities.Formula], scope: Values, expand) -> dict[str, dim
     symbol. A symbol that is also the left side of a result of the block is not an input."""
     inputs: dict[str, dims.Q] = {}
     results: set[str] = set()
+    vectors: set[str] = set()
     for fm in fs:
         for s in dims.statements(expand(f"$${fm.tex}$$")[2:-2]) or []:
             scope.faults, scope.missing = [], []
@@ -152,12 +192,16 @@ def _later(fs: list[quantities.Formula], scope: Values, expand) -> dict[str, dim
                 key = _key(r.side_tex[0]) if r.side_tex else None
                 if key is None or len(r.sides) < 2:
                     continue
+                if len(r.sides) == 2 and vector(r.side_tex[1]) and r.rels[0] in _EXACT | _ROUGH:
+                    vectors.add(key)
+                    continue
                 given = printed(r.side_tex[1]) is not None or r.side_tex[1].lstrip().startswith("\\const")
                 if len(r.sides) == 2 and given and r.rels[0] in _EXACT | _ROUGH:
                     inputs.setdefault(key, r.sides[1])
                 else:
                     results.add(key)
-    scope.faults, scope.missing = [], []
+    scope.faults, scope.missing, scope.vec = [], [], False
+    scope.vectors = vectors - results
     return {k: q for k, q in inputs.items() if k not in results and q.val is not None}
 
 
@@ -177,6 +221,7 @@ def check_block(fs: list[quantities.Formula], estimate: bool, scope: Values, exp
         for s in parts or []:
             scope.faults = []
             scope.missing = []
+            scope.vec = False
             res = dims.read(s, scope)
             if not res:
                 if r"\qty" in s and re.search(r"=|\\approx|\\simeq|\\sim(?![a-z])", s):
@@ -213,6 +258,8 @@ def _result(r: dims.Result, estimate: bool, scope: Values) -> list[tuple[str, st
                 ref = q
             continue
         if ref is None:
+            if scope.vec:
+                continue                # a formula with a vector in components: phb does not compute it
             if i > first and not _equation(key, shown[i], r.side_tex):
                 miss = ", ".join(missing)
                 why = f"{miss} {'has' if len(missing) == 1 else 'have'} no value in the block" if miss else \
@@ -242,6 +289,9 @@ def _result(r: dims.Result, estimate: bool, scope: Values) -> list[tuple[str, st
         if ref is not None:
             scope.known[key] = dims.Q(ref.dims, ref.val)
             scope.results.add(key)
+        elif vector(r.side_tex[-1]) and r.rels[-1] in _EXACT | _ROUGH:
+            scope.vectors.add(key)                  # a vector: its unit, and no one value
+            scope.known[key] = dims.Q(r.sides[-1].dims, None)
         elif shown[-1] is not None and r.rels[-1] in _EXACT | _ROUGH:
             scope.known[key] = r.sides[-1]          # an input: its value as written
         else:
