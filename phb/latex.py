@@ -8,6 +8,7 @@ body.tex, and Tectonic makes the PDF.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -24,22 +25,139 @@ from .fonts import Fallback
 from .paths import asset
 from .util import book_accent, tex
 
+PANDOC_LATEX = ["-f", "markdown-auto_identifiers-raw_tex", "-t", "latex", "--columns=50",
+                "--top-level-division=chapter", "--wrap=preserve"]
+
 
 def pandoc_latex(md: str, log: list[str] | None = None) -> str:
-    """The LaTeX of the Markdown of a volume. The warnings of pandoc go to `log`, else to the standard output."""
-    cmd = [*nice(), "pandoc", "-f", "markdown-auto_identifiers-raw_tex", "-t", "latex", "--columns=50",
-           "--lua-filter", asset("filters", "phb.lua"),
-           "--top-level-division=chapter", "--wrap=preserve",
-           "--syntax-highlighting=" + codestyle.theme()]
-    r = subprocess.run(cmd, input=md, capture_output=True, text=True)
+    """The LaTeX of the Markdown of a volume. The warnings of pandoc go to `log`, else to the standard output.
+
+    Pandoc runs on each part of the volume (chapter_parts) at the same time, pandoc_jobs() at a time, and the parts
+    join to the same bytes as one run on the whole volume gives. Each part goes to a store (pandoc_part), so a
+    build after a change of one chapter runs pandoc on that chapter only."""
+    parts = chapter_parts(md)
+    if len(parts) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(min(len(parts), pandoc_jobs())) as pool:
+            got = list(pool.map(pandoc_part, parts))
+    else:
+        got = [pandoc_part(p) for p in parts]
+    warnings = "\n".join(w for _, w in got if w)
+    if warnings:
+        if log is None:
+            print(warnings[:2000])
+        else:
+            log.append(warnings[:2000])
+    tex_ = "\n\n".join(t for t, _ in got if t)     # pandoc puts a blank line between two blocks
+    return tex_ + "\n"
+
+
+def pandoc_jobs() -> int:
+    """The runs of pandoc at once for the parts of a volume: $PHB_PANDOC_JOBS, else $PHB_JOBS, else the cores."""
+    for name in ("PHB_PANDOC_JOBS", "PHB_JOBS"):
+        v = os.environ.get(name, "").strip()
+        if v.isdigit() and int(v) > 0:
+            return int(v)
+    return max(1, os.cpu_count() or 1)
+
+
+# A part starts at a heading of level 1 outside code and outside a div. What pandoc reads across the whole document
+# makes the volume one part: a reference link or a note defined apart from its use, an example list (@), and a
+# heading that a link names by its text (implicit_header_references).
+_FENCE_LINE = re.compile(r"^(`{3,}|~{3,})")
+_DIV_LINE = re.compile(r"^(:{3,})\s*(\S?)")
+_WHOLE = re.compile(r"^ {0,3}\[[^\]\n]+\]:|\(@[\w-]*\)", re.M)
+_HEADING_TEXT = re.compile(r"^#{1,6} +(.*?)(?: +\{[^{}]*\})? *$", re.M)
+
+
+# a text in brackets that is not a link with a target or a span: `[text]`, `[text][]`, and the label of `[words][text]`
+_BRACKETS = re.compile(r"\[([^\[\]\n]+)\](?:\[\])?(?![(\[{])")
+
+
+def _label(text: str) -> str:
+    """A text as pandoc matches a label: without emphasis and code marks, its spaces as one, in any case."""
+    return " ".join(re.sub(r"[*_`]", "", text).split()).casefold()
+
+
+def names_a_heading(md: str) -> bool:
+    """True if a link in `md` names a heading by its text only (implicit_header_references of pandoc): `[text]`,
+    `[text][]` or `[words][text]`. A link with a target, `[text](#id)`, and a span, `[text]{.c}`, do not."""
+    heads = {_label(t) for t in _HEADING_TEXT.findall(md) if t}
+    return any(_label(t) in heads for t in _BRACKETS.findall(md))
+
+
+def chapter_parts(md: str) -> list[str]:
+    """The Markdown of a volume cut before each heading of level 1 (a chapter, a file of the front or back matter or
+    an appendix) that is outside fenced code and outside a fenced div. The parts join to `md`. A volume with a
+    construct that pandoc reads across the document stays one part (_WHOLE)."""
+    if _WHOLE.search(md) or names_a_heading(md):
+        return [md]
+    return cut_parts(md)
+
+
+def cut_parts(md: str) -> list[str]:
+    """The Markdown of a volume cut before each heading of level 1 outside fenced code and outside a fenced div,
+    with no check of what pandoc reads across the document. The parts join to `md`."""
+    lines = md.splitlines(keepends=True)
+    cuts, fence, depth, blank = [], "", 0, True
+    for i, ln in enumerate(lines):
+        if fence:
+            if ln.startswith(fence[0] * len(fence)) and not ln.strip().strip(fence[0]):
+                fence = ""
+        elif m := _FENCE_LINE.match(ln):
+            fence = m.group(1)
+        elif m := _DIV_LINE.match(ln):
+            depth = depth + 1 if m.group(2) else max(0, depth - 1)
+        elif depth == 0 and blank and i and ln.startswith("# "):
+            cuts.append(i)
+        blank = not ln.strip()
+    bounds = [0, *cuts, len(lines)]
+    return ["".join(lines[a:b]) for a, b in zip(bounds, bounds[1:], strict=False) if a < b]
+
+
+def pandoc_store() -> str:
+    """The LaTeX of each part, in the store of the HTML of pandoc (reader.pandoc_store()), which all the clones on
+    the computer share."""
+    from .reader import pandoc_store as html_store
+    return os.path.join(html_store(), "latex")
+
+
+def pandoc_part(md: str) -> tuple[str, str]:
+    """The LaTeX of one part, without its last newline, and the warnings of pandoc. The key of the store is the
+    Markdown, the command, the filter, the theme of the code and the version of pandoc."""
+    from .reader import pandoc_version
+    lua = asset("filters", "phb.lua")
+    cmd = [*PANDOC_LATEX, "--lua-filter", lua, "--syntax-highlighting=" + codestyle.theme()]
+    h = hashlib.sha256(pandoc_version().encode() + b"\0" + "\0".join(PANDOC_LATEX).encode() + b"\0")
+    for f in (lua, codestyle.theme()):
+        h.update(open(f, "rb").read() + b"\0")
+    h.update(md.encode())
+    key = h.hexdigest()
+    path = os.path.join(pandoc_store(), key[:2], key[2:40])
+    try:
+        tex_ = open(path + ".tex", encoding="utf-8").read()
+        warn = open(path + ".log", encoding="utf-8").read() if os.path.exists(path + ".log") else ""
+        os.utime(path + ".tex")          # in use: the prune keeps it
+        return tex_, warn
+    except OSError:
+        pass
+    if not md.strip():
+        return "", ""
+    r = subprocess.run([*nice(), "pandoc", *cmd], input=md, capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError("pandoc failed:\n" + r.stderr[-4000:])
-    if r.stderr.strip():
-        if log is None:
-            print(r.stderr.strip()[:2000])
-        else:
-            log.append(r.stderr.strip()[:2000])
-    return r.stdout
+    tex_, warn = r.stdout.removesuffix("\n"), r.stderr.strip()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        for ext, text in ((".log", warn), (".tex", tex_)):      # the .tex last: it marks the entry as whole
+            if text or ext == ".tex":
+                tmp = f"{path}{ext}.{os.getpid()}.{threading.get_ident()}"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(text)
+                os.replace(tmp, path + ext)
+    except OSError:
+        pass                    # a full disk: the next build runs pandoc again
+    return tex_, warn
 
 
 def nice() -> list[str]:
