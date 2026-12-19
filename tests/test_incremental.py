@@ -325,6 +325,28 @@ def test_tectonic_starts_from_the_aux_files_of_the_last_build(tmp_path, monkeypa
     assert open(os.path.join(seed, "main.aux")).read() == "xxx"
 
 
+@pytest.mark.parametrize("flags", [[], ["--no-cache"], ["--formats", "tex,pdf"]])
+def test_each_build_of_a_pdf_starts_from_the_aux_files_of_its_volume(handbook, builds, monkeypatch, flags):
+    """The seed of tectonic is <store>/aux/<name of the folder of the volume>: <code> in English, <code>-<lang> in a
+    translation. A build uses it also with --no-cache and with the LaTeX sources."""
+    from phb import bookstore
+    from phb.__main__ import main
+    seeds: dict[str, str] = {}
+    inner = latex.compile_pdf
+
+    def seeded(book, v, outdir, seed=""):
+        seeds[v.code] = seed
+        open(os.path.join(outdir, "version"), "w").write("0.1.0")
+        return inner(book, v, outdir, seed)
+
+    monkeypatch.setattr(latex, "compile_pdf", seeded)
+    root = handbook()
+    out = os.path.join(root, "out")
+    assert main(["build", "--root", root, "--version", "0.1.0", "--out", out, *flags]) == 0
+    assert seeds == {c: os.path.join(bookstore.root(), "aux", c) for c in ("Y1", "Y2")}
+    assert bookstore.seed_dir(os.path.join(out, "Y1-vi")) == os.path.join(bookstore.root(), "aux", "Y1-vi")
+
+
 def test_a_release_prunes_what_the_last_two_releases_did_not_use(tmp_path, monkeypatch):
     state = tmp_path / "state"
     builds = state / "handbook" / ".cache" / "build"

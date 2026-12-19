@@ -398,7 +398,8 @@ def cmd_build(args) -> int:
             else:
                 steps = []
                 if "pdf" in fmts:
-                    steps.append(lambda: latex.compile_pdf(book, v, d, seed=bookstore.seed_dir(d) if use_store else ""))
+                    # the seed also with --no-cache: tectonic still runs until the aux files are stable
+                    steps.append(lambda: latex.compile_pdf(book, v, d, seed=bookstore.seed_dir(d)))
                 if "epub" in fmts:
                     steps.append(lambda: epub.compile_epub(book, v, d))
                 # tectonic and pandoc for the EPUB at the same time: both read the sources that prepare() wrote
@@ -471,7 +472,8 @@ def main(argv=None) -> int:
     b.add_argument("--out", default="build", help="the output folder, relative to the root (default build/)")
     b.add_argument("--date", default="", help="the date on the title page (default today)")
     b.add_argument("--version", dest="version", default="", help="the version in the file names (default git tag)")
-    b.add_argument("--no-cache", action="store_true", help="build again even when the cache has the volume")
+    b.add_argument("--no-cache", action="store_true", help="build again even when the cache has the volume "
+                   "(tectonic still starts from the aux files of the last build)")
     b.add_argument("--jobs", type=int, default=0,
                    help="the books built at once (default $PHB_JOBS, else the cores less two)")
     b.add_argument("--lang", default="en", help="build the volume in this language (as vi): the English volume with "
