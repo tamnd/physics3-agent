@@ -8,7 +8,7 @@
 .readout { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1.2rem; margin: .6rem 0 0; font-variant-numeric: lining-nums tabular-nums; }
 .ro-eq { white-space: nowrap; }
 .ro-say { flex-basis: 100%; color: var(--ink-2, #404040); }
-.fig-help { margin: .5rem 0 0; font-size: .95em; color: var(--ink-3, #6b6b6b); }
+.fig-help { margin: .5rem 0 0; font-size: .75em; color: var(--ink-3, #6b6b6b); }   /* the size of a caption: on a page of body text at 21px this is 16px, as the figcaption of physics3 */
 .fig-reset { margin-left: .3rem; padding: .05rem .55rem; font: inherit; color: var(--ink-2, #404040); background: none; border: 1px solid var(--rule, #d6d6d6); border-radius: 3px; cursor: pointer; }
 .fig-reset:hover { color: var(--ink, #1a1a1a); border-color: var(--ink-3, #6b6b6b); }
 @media print { .fig-controls, .fig-help { display: none; } }
