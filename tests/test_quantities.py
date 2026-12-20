@@ -654,3 +654,37 @@ def test_z0_has_the_table_of_its_quantities_in_english_and_vietnamese():
     md = vi.markdown(vi.volume("Z0"))[0]
     assert "| Ký hiệu | Tên | Đơn vị SI | Thứ nguyên |" in md and "### Chương 1: " in md
     assert "| $n$ | một số nguyên | $1$ | $1$ |" in md
+
+
+@pytest.mark.parametrize("tex, codes", [
+    (r"x = r\left( \frac{T}{\tau} \right)^{2/3}", []),
+    (r"x = r\left( \frac{T}{\tau} \right)^{2/3} t", ["U003"]),
+    (r"x^{2/3} = r(t)^{2/3}", []),
+    (r"x = r(t)", []),
+])
+def test_a_power_after_a_bracket_after_a_symbol(tex, codes):
+    """r(T'/T)^{2/3} is r(T'/T) to the power 2/3, or r times (T'/T)^{2/3}: the power of a product takes only the
+    bracket."""
+    assert faults(tex) == codes
+
+
+@pytest.mark.parametrize("tex, codes", [
+    (r"T = 365.256\ \mathrm{d} \times 1.880\,81", []),
+    (r"T = 2\ \mathrm{d}", []),
+    (r"v = 2\ \mathrm{d}", ["U003"]),
+    (r"x = \int v \, \mathrm{d}t", []),
+])
+def test_a_d_with_nothing_after_it_is_the_day(tex, codes):
+    """365.256\\ \\mathrm{d} is a time in days; \\mathrm{d}t is still a differential."""
+    assert faults(tex) == codes
+
+
+@pytest.mark.parametrize("tex, codes", [
+    (r"v_\perp = \omega r", []),
+    (r"v_\perp = \omega", ["U003"]),
+    (r"v_\parallel = v \cos\theta", []),
+])
+def test_a_perp_in_a_subscript_is_a_name(tex, codes):
+    """v_\\perp is a speed with a subscript, not a sign of geometry: phb reads the formula."""
+    assert faults(tex) == codes
+

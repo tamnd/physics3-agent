@@ -112,6 +112,18 @@ def test_a_product_of_brackets_and_a_quotient_of_values():
     assert run(md % "6.42 \\times 10^{11}") == [(3, "N002")]   # the line of the $$
 
 
+def test_a_perp_in_a_subscript_and_a_time_in_days():
+    """v_\\perp is a symbol, and 365.256\\ \\mathrm{d} is a time in days."""
+    md = ("::: example ex:perp (A part across)\nWith $\\omega = \\qty{20}{rad/s}$ and $r = \\qty{0.20}{m}$, "
+          "the part across is $v_\\perp = \\omega r = \\qty{%s}{m/s}$.\n:::\n")
+    assert run(md % "4.0") == []
+    assert run(md % "5.0") == [(2, "N002")]
+    md = ("::: example ex:mars (Mars)\nSo $T = 365.256\\ \\mathrm{d} \\times 1.880\\,81 = "
+          "\\qty{%s}{d}$.\n:::\n")
+    assert run(md % "686.98") == []
+    assert run(md % "668.98") == [(2, "N002")]
+
+
 def test_an_input_after_the_result():
     md = ("::: example ex:late (A stone)\nIt hits the water at $v = \\sqrt{2 g h} = \\qty{19.8}{m/s}$, with "
           "$h = \\qty{20}{m}$ and $g = \\qty{9.81}{m/s^2}$.\n:::\n")
