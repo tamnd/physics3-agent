@@ -120,15 +120,18 @@ class Values(quantities.Scope):
         return key in self.known or key in self.later or key in self.vectors or super().own(key)
 
     def symbol(self, key: str, base: str, text: str) -> dims.Q | None:
-        if key in self.vectors:
+        # a bold symbol takes its own value first (\boldsymbol{\ell} = \ell\hat{\mathbf{x}}), else that of its letter
+        bold = quantities.bold_key(key) if text in quantities.BOLD else None
+        mine = bold if bold is not None and (bold in self.known or bold in self.later or bold in self.vectors) else key
+        if mine in self.vectors:
             self.vec = True                 # phb does not compute with vectors: no value, and no N001
-            q = self.known.get(key) or super().symbol(key, base, text)
+            q = self.known.get(mine) or super().symbol(key, base, text)
             return None if q is None else dims.Q(q.dims, None)
-        if key in self.known:
-            return self.known[key]
+        if mine in self.known:
+            return self.known[mine]
         q = super().symbol(key, base, text)
-        if (q is None or q.val is None) and key in self.later:
-            return self.later[key]
+        if (q is None or q.val is None) and mine in self.later:
+            return self.later[mine]
         c = self.qs.constants.get(DEFAULTS.get(key, "")) or self._named(key, text)
         if (q is None or q.val is None) and c is not None:
             return dims.Q(c.q.dims, c.q.val)    # g or e with no input in the block: \const{g}, \const{e}
@@ -185,14 +188,16 @@ _CHANGE = re.compile(r"^\s*\\(Delta|delta)(?![a-zA-Z])\s*(.+)$", re.S)
 
 
 def _key(tex: str) -> str | None:
-    """The key of a left side that is one symbol, or a change of one symbol as \\Delta t (key `\\Delta t`)."""
+    """The key of a left side that is one symbol, or a change of one symbol as \\Delta t (key `\\Delta t`). A bold
+    symbol is not its plain letter: \\boldsymbol{\\ell} = \\ell\\hat{\\mathbf{x}} is not a result for \\ell."""
     m = _CHANGE.match(tex)
     try:
         if m:
             return f"\\{m.group(1)} {dims.symbol_key(m.group(2))[0]}"
-        return dims.symbol_key(tex)[0]
+        key = dims.symbol_key(tex)[0]
     except ValueError:
         return None
+    return quantities.bold_key(key) if quantities.is_bold(tex) else key
 
 
 _GM = re.compile(r"^\s*G\s*(.+)$", re.S)

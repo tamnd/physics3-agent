@@ -95,6 +95,11 @@ def shelf_of(code: str) -> str:
     return m.group(0) if m else ""
 
 
+def is_bold(latex: str) -> bool:
+    """Whether a symbol is bold: \\mathbf{m}, \\boldsymbol{\\ell}, \\vec{v}."""
+    return _BOLD.match(latex) is not None
+
+
 def bold_key(key: str) -> str:
     """The key of the notes of a bold symbol: \\mathbf{m} is not m."""
     return "\\mathbf " + key
@@ -139,7 +144,7 @@ def load_notes(root: str) -> dict[str, dict[str, list[Note]]]:
                     key = dims.symbol_key(sym)[0]
                 except ValueError:
                     continue
-                notes.setdefault(bold_key(key) if _BOLD.match(sym) else key, []).append(note)
+                notes.setdefault(bold_key(key) if is_bold(sym) else key, []).append(note)
     return out
 
 

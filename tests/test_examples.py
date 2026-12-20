@@ -109,6 +109,18 @@ def test_a_symbol_whose_entry_names_a_constant_is_the_constant(tmp_path):
     assert run_at(md % "3.2e-16", "Y2/01-bounce", {"Y2"}) == ["N001"]
 
 
+def test_a_bold_left_side_is_not_its_plain_letter():
+    """\\mathbf{v} = v\\hat{\\mathbf{y}} gives the vector, not a formula for the speed v: v stays the input of the
+    block, as \\ell of a span in E1/07 03-mag-force-on-wire."""
+    md = ("::: example ex:walk (A walk)\nA girl walks at $v = \\qty{1.5}{m/s}$ to the north, so "
+          "$\\mathbf{v} = v\\hat{\\mathbf{y}}$. In $t = \\qty{20}{s}$ she goes $x = v t = \\qty{%s}{m}$.\n:::\n")
+    assert run(md % "30") == []
+    assert run(md % "31") == [(2, "N002")]
+    # a plain left side with a formula is still a result, and the bold symbol takes the value of its letter
+    assert run(md.replace("$\\mathbf{v} = v\\hat{\\mathbf{y}}$", "$v = x/t$") % "30") == [(2, "N001")]
+    assert run(md.replace("v t =", "|\\mathbf{v}| t =") % "30") == []
+
+
 def test_g_with_no_input_is_the_constant_g():
     md = "::: example ex:fall (A fall)\nA ball falls for $t = \\qty{2.0}{s}$, so $v = g t = \\qty{%s}{m/s}$.\n:::\n"
     assert run(md % "19.6") == []
