@@ -130,6 +130,9 @@ def test_dimensions():
     1.602176634e-19), ("\\Omega", "M L^2 T^-3 I^-2", 1), ("kOhm", "M L^2 T^-3 I^-2", 1e3), ("1", "1", 1),
     ("", "1", 1), ("m^{1/2}", "L^1/2", 1), ("°", "1", 0.017453292519943295), ("GeV", "M L^2 T^-2",
     1.602176634e-10), ("mol^-1", "N^-1", 1), ("W/(m^2 K^4)", "M T^-3 Θ^-4", 1), ("au", "L", 149597870700),
+    ("\\micro T", "M T^-2 I^-1", 1e-6), ("\\micro{}s", "T", 1e-6), ("\\kilo\\ohm", "M L^2 T^-3 I^-2", 1e3),
+    ("\\milli m", "L", 1e-3), ("\\mega eV", "M L^2 T^-2", 1.602176634e-13), ("\\nano m", "L", 1e-9),
+    ("\\pico F", "M^-1 L^-2 T^4 I^2", 1e-12), ("\\deca m", "L", 10), ("\\quetta g", "M", 1e27),
 ])
 def test_units(unit, dim, factor):
     u = dims.parse_unit(unit)
@@ -138,9 +141,16 @@ def test_units(unit, dim, factor):
 
 
 def test_bad_units():
-    for bad in ("furlong", "m/", "(m", "kmin", "m^x", "m s)"):
+    for bad in ("furlong", "m/", "(m", "kmin", "m^x", "m s)", "\\micro", "\\kilo min", "\\microT", "\\micros"):
         with pytest.raises(ValueError):
             dims.parse_unit(bad)
+
+
+def test_the_prefix_macros_of_siunitx():
+    # \micro T is written as \mu T, so TeX and KaTeX need no siunitx
+    assert dims.qty_tex("20", "\\micro T") == dims.qty_tex("20", "\\mu T") == r"20\ \mu\mathrm{T}"
+    assert dims.qty_tex("3", "\\kilo m") == dims.qty_tex("3", "km")
+    assert set(dims.SI_PREFIX_MACROS.values()) == set(dims.PREFIXES)
 
 
 def test_numbers():
@@ -517,7 +527,8 @@ def test_a_d_alone_over_a_number_is_a_symbol(tmp_path):
 @pytest.mark.parametrize("fault", [False, True])
 def test_the_units_are_warnings_until_v0_2_0(tmp_path, monkeypatch, fault):
     """U001 to U008 and N001 to N003 are warnings while the writers convert the text; the commit of phb v0.2.0 sets
-    constants.UNITS_ARE_FAULTS and makes them faults."""
+    constants.UNITS_ARE_FAULTS and makes them faults. U005 and U007 are faults at all times: phb cannot write the
+    macro, and TeX stops on it."""
     from phb import constants
     monkeypatch.setenv("PHB_NO_CHECK_CACHE", "1")
     monkeypatch.setattr(constants, "UNITS_ARE_FAULTS", fault)
@@ -529,7 +540,8 @@ def test_the_units_are_warnings_until_v0_2_0(tmp_path, monkeypatch, fault):
                                 SETS: page(body)})
     got = sorted((d.code, d.level) for d in check(Book(root)) if d.code[0] in "NU")
     level = "fault" if fault else "warning"
-    assert got == [(c, level) for c in ("N002", "U001", "U003", "U005", "U006", "U007", "U008")]
+    assert got == [(c, "fault" if c in ("U005", "U007") else level)
+                   for c in ("N002", "U001", "U003", "U005", "U006", "U007", "U008")]
 
 
 @pytest.mark.parametrize("tex, codes", [

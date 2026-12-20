@@ -17,10 +17,12 @@ digits and `\\const[full]{G}` for all of them. The decimal mark is that of the l
   does not parse);
 - U007: a `\\const{}` that names no constant, or with an option that is not a number of digits or `full`;
 - U008: a number typed by hand that is the value of a constant at its printed digits, as 6.674e-11 or 299792458;
-- U005: a `\\qty{}{}` of the prose whose value or unit does not parse (the units check gives it in the formulas).
+- U005: a `\\qty{}{}` whose value or unit does not parse (the units check does not give it again in the formulas).
 
 `UNITS_ARE_FAULTS` is the one switch for the codes U001 to U008 and N001 to N003: they are warnings while the writers
-convert the text, and faults from phb v0.2.0 on. `say` gives the call for the state of the switch.
+convert the text, and faults from phb v0.2.0 on. `say` gives the call for the state of the switch. U005 and U007 are
+faults at all times: `expand` leaves such a macro as it is, and TeX stops on it ("Undefined control sequence"), so the
+PDF cannot be made.
 """
 
 from __future__ import annotations
@@ -381,7 +383,8 @@ def local_g(text: str, pos: int, value: float) -> bool:
 
 
 def check_volume(book, v, diags, consts: dict[str, Constant] | None) -> None:
-    """U007, U008 and the U005 of the prose in the Markdown files of `v`. Nothing without constants.yaml, but U005."""
+    """U007, U008 and U005 in the Markdown files of `v`. Without constants.yaml, U005 and U007 only. U005 and U007
+    are faults: `expand` cannot write the macro, so it breaks the PDF."""
     for f in v.files:
         if not f.rel.endswith(".md"):
             continue
@@ -394,28 +397,27 @@ def check_volume(book, v, diags, consts: dict[str, Constant] | None) -> None:
                 opt = (m.group(1) or "[]")[1:-1].strip()
                 key = (m.group(2) or "")[1:-1].strip()
                 if not m.group(2):
-                    say(diags)(f.rel, line, 1, "U007", "\\const needs the key of a constant in braces",
+                    diags.fault(f.rel, line, 1, "U007", "\\const needs the key of a constant in braces",
                                "write \\const{G}")
                 elif consts is None or key not in consts:
-                    say(diags)(f.rel, line, 1, "U007", f"\\const{{{key}}} names no constant of constants.yaml",
+                    diags.fault(f.rel, line, 1, "U007", f"\\const{{{key}}} names no constant of constants.yaml",
                                "use a key of constants.yaml, or add the constant there with its source")
                 elif not OPTION.match(opt):
-                    say(diags)(f.rel, line, 1, "U007", f"\\const[{opt}]{{{key}}}: the option is a number of digits "
+                    diags.fault(f.rel, line, 1, "U007", f"\\const[{opt}]{{{key}}}: the option is a number of digits "
                                "or full", "write \\const[4]{G} or \\const[full]{G}")
             for m in MACRO.finditer(part):
                 if m.group(3) is None:
                     continue
                 line = f.line0 + text.count("\n", 0, start + m.start())
-                for what, fn in (("value", dims.parse_values), ("unit", dims.parse_unit)):
-                    try:
-                        fn(m.group(3) if what == "value" else m.group(4))
-                    except ValueError as e:
-                        say(diags)(f.rel, line, 1, "U005", str(e),
-                                   "write \\qty{value}{unit} with a number and an SI unit, as \\qty{9.81}{m/s^2}")
+                try:        # as expand writes it
+                    dims.qty_tex(m.group(3), m.group(4))
+                except (ValueError, ZeroDivisionError) as e:
+                    diags.fault(f.rel, line, 1, "U005", str(e),
+                                "write \\qty{value}{unit} with a number and an SI unit, as \\qty{9.81}{m/s^2}")
             for m in re.finditer(r"\\qty(?![A-Za-z])(?!\{(?:[^{}]|\{[^{}]*\})*\}\{)", part):
                 line = f.line0 + text.count("\n", 0, start + m.start())
-                say(diags)(f.rel, line, 1, "U005", "\\qty needs a value and a unit in braces",
-                           "write \\qty{9.81}{m/s^2}")
+                diags.fault(f.rel, line, 1, "U005", "\\qty needs a value and a unit in braces",
+                            "write \\qty{9.81}{m/s^2}")
             if not consts:
                 continue
             clean = _SKIP.sub(lambda x: " " * len(x.group(0)), part)
