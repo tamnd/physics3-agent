@@ -17,7 +17,7 @@ import json
 import os
 import re
 
-from . import concepts, constants, content, index, notation, solutions
+from . import concepts, constants, content, index, notation, quantities, solutions
 from .content import Chapter, File, Volume
 from .diag import Diags
 from .md import Converter, State
@@ -48,6 +48,7 @@ class Book:
         self.concepts = concepts.load(self.root, self.content, self.diags)
         self.notation = notation.load_registry(self.root, self.codes, set(self.concepts.concepts), self.diags)
         self._collected = False
+        self._quantities: dict[str, str] = {}
 
     def _lean(self) -> dict[str, dict]:
         """The declarations of lean/book.json by the label they are tied to."""
@@ -78,7 +79,23 @@ class Book:
                          drafts={x.code for x in self.volumes if x.draft})
         if self.lang is not None:
             conv.fig_variant = "." + self.lang.folder
+        conv.quantities = lambda: self.quantities_table(v, conv)
         return conv
+
+    @functools.cached_property
+    def quantity_data(self) -> quantities.Quantities | None:
+        """quantities.yaml, for the table of a ::: quantities block; the check reports its faults (U001)."""
+        return quantities.load(self.root, Diags())
+
+    def quantities_table(self, v: Volume, conv: Converter) -> str:
+        """The Markdown of the table of the quantities of `v`, by chapter (quantities.py), in the language of the
+        book. It reads every formula of the volume, so the book keeps the table for the next format."""
+        if v.code not in self._quantities:
+            qs = self.quantity_data
+            table = quantities.names(self.root, self.lang.folder) if self.lang is not None else None
+            self._quantities[v.code] = "" if qs is None else quantities.appendix(
+                quantities.used(self, v, qs), self.s, lambda ch: conv.inline(ch.title, plain=True), table)
+        return self._quantities[v.code]
 
     def collect(self):
         """The first pass: the labels of the whole series."""

@@ -92,6 +92,11 @@ notation.chapter: Chương
 notation.latin: Chữ cái Latinh
 notation.greek: Chữ cái Hy Lạp
 notation.other: Ký hiệu khác
+quantities.chapter: "Chương {num}: {title}"
+quantities.symbol: Ký hiệu
+quantities.name: Tên
+quantities.unit: Đơn vị SI
+quantities.dimension: Thứ nguyên
 index.title: Chỉ mục
 index.intro: Mỗi thuật ngữ chỉ đến các trang có nó. Trang in đậm là nơi thuật ngữ được định nghĩa.
 index.intro_epub: Mỗi thuật ngữ liên kết đến các mục có nó. Mục in đậm là nơi thuật ngữ được định nghĩa.
