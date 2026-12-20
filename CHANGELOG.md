@@ -11,7 +11,9 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ### Changed
 
-- The Worker of the site (`site/worker.js`) gives a URL that is not a page of a pack to the static files (`env.ASSETS.fetch`), which give the file, the redirect or the 404 page. So the site can set `not_found_handling` to `"404-page"` with `run_worker_first` for the paths of the reader (`/read/*` and `/*/read/*`, without the paths with a dot): a page load (a navigation) of a URL with no file outside the reader then gets the nearest `404.html` and runs no Worker code, so it does not count against the 100,000 requests a day of Workers Free. Other requests with no file still come to the Worker, which gives them the 404 page. `site/pack.py` packs the pages with `"none"`, or with another `not_found_handling` when `run_worker_first` has `/read/*` and `/*/read/*`.
+- The packs of the reader are off by default (`PHB_PACK=1` asks for them). Each page is a static file, which runs no Worker code. On 2026-12-20 the packed pages used up the 100,000 Worker requests a day of Workers Free, and each of them gave 429. `site/pack.py`, `phb publish` (the Worker requests of today are read only with `PHB_PACK=1`) and the hourly run follow it: the hourly run packs again on a quiet day only with `PHB_PACK=1`. The pack code stays, for a site near the limit of 20,000 static files. With `PHB_PACK=1`, `pack.py` packs only when `wrangler.jsonc` names a Worker and its `not_found_handling` is `"none"`.
+- `site/pack.py`, which `deploy.sh` and `phb publish` run before wrangler, stops a deploy (exit 1) where a page load would run the Worker: a `wrangler.jsonc` with `run_worker_first`, or a `public/` with packed pages and no `PHB_PACK=1` or no Worker. A site with static assets only (no `main`, `not_found_handling` `"404-page"`) passes. A comment of `wrangler.jsonc` does not count.
+- The Worker of the site (`site/worker.js`), used only with `PHB_PACK=1`, gives a URL that is not a page of a pack to the static files (`env.ASSETS.fetch`), which give the file, the redirect or the 404 page.
 
 ### Fixed
 

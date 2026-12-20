@@ -22,11 +22,12 @@
 #   the release and is not one of phb check, a run of the site alone follows, which deploys if its own checks pass.
 #   A failed run writes its reason to status.tsv and opens (or adds to) one issue "Hourly release failing" in
 #   physics3-handbook; the next run that goes to the end closes it.
-# - The Worker: the pages of a chapter are in one pack, and each request for one of them runs Worker code, which
-#   Workers Free allows 100,000 times a day (from 00:00 UTC). phb publish deploys with each page as a file of its own
-#   (no Worker code) when the Worker ran more than PHB_WORKER_MAX (80000) requests today. A run with nothing new
-#   checks it too: over PHB_WORKER_MAX with packs live, it deploys the site of the last release with PHB_PACK=0;
-#   with no packs live and PHB_WORKER_WARN (50000) or fewer requests, it deploys it with packs again.
+# - The Worker: each page is a static file, which runs no Worker code. Only with PHB_PACK=1 are the pages of a chapter
+#   in one pack, and then each request for one of them runs Worker code, which Workers Free allows 100,000 times a
+#   day (from 00:00 UTC). phb publish then deploys with each page as a file of its own when the Worker ran more than
+#   PHB_WORKER_MAX (80000) requests today. A run with nothing new checks it too: over PHB_WORKER_MAX with packs live,
+#   it deploys the site of the last release with PHB_PACK=0; with no packs live, PHB_PACK=1 and PHB_WORKER_WARN
+#   (50000) or fewer requests, it deploys it with packs again.
 #   <state>/hourly.pack keeps the choice of the last deploy.
 # - The disk: with less than PHB_HOURLY_MIN_FREE_GB (6) GB free on /System/Volumes/Data, the run builds nothing,
 #   writes "skip: low disk" and opens (or adds to) one issue "Hourly release low disk"; a run with space closes it.
@@ -116,7 +117,7 @@ if [[ -z "$force" && "$done_line" == "$main $pin"* ]]; then
     switch=off
     export PHB_PACK=0
     echo "hourly: the Worker ran $requests requests today, over ${PHB_WORKER_MAX:-80000}; the site again with no packs"
-  elif [[ -n "$requests" && "$packs" == off* && "${PHB_PACK:-1}" != 0 &&
+  elif [[ -n "$requests" && "$packs" == off* && "${PHB_PACK:-}" =~ ^(1|yes|on|true)$ &&
           "$requests" -le "${PHB_WORKER_WARN:-50000}" ]]; then
     switch=on
     echo "hourly: the Worker ran $requests requests today, ${PHB_WORKER_WARN:-50000} or fewer; the site again with packs"

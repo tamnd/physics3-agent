@@ -738,11 +738,12 @@ def asset_count(public: str) -> int:
                if not (d == public and n in ("_headers", "_redirects", ".assetsignore", "_worker.js")))
 
 
-# The pages of a chapter go into one pack (site/pack.py), which the Worker of the site reads (site/worker.js). A
-# static file runs no Worker code, but each request for a page in a pack does, and Workers Free takes 100,000 such
-# requests a day (the day starts at 00:00 UTC): over that, the pages in packs fail until the next day, and the static
-# files still work. Over WORKER_WARN requests today the run warns. Over WORKER_MAX, the run deploys each page as a
-# file of its own (PHB_PACK=0), which runs no Worker code. PHB_WORKER_WARN and PHB_WORKER_MAX change them.
+# Each page is a static file, which runs no Worker code. With PHB_PACK=1 the pages of a chapter go into one pack
+# (site/pack.py), which a Worker of the site reads (site/worker.js): each request for a page in a pack then runs Worker
+# code, and Workers Free takes 100,000 such requests a day (the day starts at 00:00 UTC). Over that, the pages in packs
+# fail until the next day, as on 2026-12-20, and the static files still work. So packs are off unless PHB_PACK=1, and
+# then over WORKER_WARN requests today the run warns, and over WORKER_MAX it deploys each page as a file of its own
+# (PHB_PACK=0). PHB_WORKER_WARN and PHB_WORKER_MAX change them.
 WORKER_NAME = "physics3"
 WORKER_LIMIT = 100000
 WORKER_WARN = 50000
@@ -779,10 +780,16 @@ def worker_requests(script: str = WORKER_NAME, day: str = "", post=None) -> int 
         return None
 
 
+def pack_asked() -> bool:
+    """PHB_PACK is 1, yes, on or true. The default is no pack."""
+    return os.environ.get("PHB_PACK", "").strip().lower() in ("1", "yes", "on", "true")
+
+
 def pack_choice(run: Run, requests: int | None) -> bool:
-    """Whether this deploy packs the pages, from the Worker requests of today; warns as it goes."""
-    if os.environ.get("PHB_PACK", "1").strip().lower() in ("0", "no", "off", "false"):
-        run.data["pack"] = "off: PHB_PACK=0"
+    """Whether this deploy packs the pages: only with PHB_PACK=1, and then from the Worker requests of today; warns as
+    it goes."""
+    if not pack_asked():
+        run.data["pack"] = "off: PHB_PACK is not 1"
         return False
     warn = int(os.environ.get("PHB_WORKER_WARN") or WORKER_WARN)
     most = int(os.environ.get("PHB_WORKER_MAX") or WORKER_MAX)
@@ -835,7 +842,7 @@ def ship_step(args, run: Run, site_dir: str, ctx: dict, pages: list[str]) -> Non
     release)."""
     from . import website
     public = os.path.join(site_dir, "public")
-    pack = pack_choice(run, worker_requests())
+    pack = pack_choice(run, worker_requests() if pack_asked() else None)
     os.environ["PHB_PACK"] = "1" if pack else "0"            # deploy.sh runs pack.py again, with no change
     if website.pack(site_dir) != 0:
         raise Stop(DEPLOY, "the pack of the pages failed")

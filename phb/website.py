@@ -98,8 +98,9 @@ def gen(site: str, check_only: bool = False) -> int:
 
 
 def pack(site: str) -> int:
-    """Put the pages of each chapter of the reader in public/ into one pack (site/pack.py), unless PHB_PACK=0 or the
-    wrangler.jsonc of the site names no Worker. deploy.sh does it too, before wrangler."""
+    """Put the pages of each chapter of the reader in public/ into one pack (site/pack.py) when PHB_PACK=1 and the
+    wrangler.jsonc of the site names a Worker; the default is no pack. It fails when a deploy would make a page load
+    run the Worker (run_worker_first, or packed pages with no PHB_PACK=1). deploy.sh does it too, before wrangler."""
     return run([sys.executable, tool("pack.py"), os.path.join(site, "public")])
 
 
