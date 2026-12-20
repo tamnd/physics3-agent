@@ -489,6 +489,67 @@ def test_an_entry_of_the_chapter_comes_before_a_meaning_of_the_shelf(tmp_path):
     assert faults("k x = \\theta", place="Y1/02-other", root=root) == []
 
 
+LOCAL = QUANTITIES + """
+- {symbol: m, name: magnetic moment of a current loop, dim: L^2 I, unit: A m^2, home: Y1/08-sources}
+- {symbol: c, name: distance from the centre of an ellipse to a focus, dim: L, unit: m, home: Y1/12-orbits}
+"""
+
+
+def test_an_entry_of_a_chapter_holds_in_that_chapter_only(tmp_path):
+    """m is a mass in Y1 and a magnetic moment in Y1/08-sources only, as m of E1/08-sources-of-field: in the chapters
+    before and after it m is the mass. An entry of a chapter does not hide a constant elsewhere: c is the distance to a
+    focus in Y1/12-orbits and the speed of light in the other chapters."""
+    root = make(str(tmp_path), {"quantities.yaml": LOCAL, "constants.yaml": CONSTANTS})
+    for place in ("Y1/02-other", "Y1/07-field/01-x", "Y1/13-late/02-y", "Y1"):
+        assert faults("m = F/a", place=place, root=root) == [], place
+        assert faults("x = c t", place=place, root=root) == [], place
+    assert faults("m = F/a", place="Y1/08-sources/01-loop", root=root) == ["U003"]
+    assert faults("m = \\qty{2}{A m^2}", place="Y1/08-sources/01-loop", root=root) == []
+    assert faults("m = \\qty{2}{A m^2}", place="Y1/13-late", root=root) == ["U003"]
+    assert faults("x = c t", place="Y1/12-orbits/01-kepler", root=root) == ["U003"]
+    assert faults("x = c", place="Y1/12-orbits/01-kepler", root=root) == []
+
+
+def test_an_entry_of_a_chapter_can_name_other_chapters_or_be_global(tmp_path):
+    """`chapters` lists the other chapters where an entry of a chapter holds, and `global: true` makes it hold
+    everywhere, as an entry of a volume. With no entry that holds at the place, an entry of another chapter is the
+    last resort."""
+    named = LOCAL.replace("home: Y1/08-sources}", "home: Y1/08-sources, chapters: [Y1/09-matter]}")
+    root = make(str(tmp_path / "named"), {"quantities.yaml": named, "constants.yaml": CONSTANTS})
+    assert faults("m = \\qty{2}{A m^2}", place="Y1/09-matter/01-x", root=root) == []
+    assert faults("m = F/a", place="Y1/09-matter/01-x", root=root) == ["U003"]
+    assert faults("m = F/a", place="Y1/10-after", root=root) == []
+    # an entry of a volume of another shelf does not hide the entries of the shelf, as sigma of E1 in M1/01
+    other = named + "- {symbol: \\sigma, name: charge per unit area, dim: L^-2 T I, unit: C/m^2, home: X1}\n" \
+        "- {symbol: \\sigma, name: mass per unit area, dim: M L^-2, unit: kg/m^2, home: Y1/05-five}\n"
+    root = make(str(tmp_path / "other"), {"quantities.yaml": other, "constants.yaml": CONSTANTS})
+    assert faults("\\sigma = \\qty{2}{kg/m^2}", place="Y1/02-other", root=root) == []
+    assert faults("\\sigma = \\qty{2}{C/m^2}", place="Y1/02-other", root=root) == ["U003"]
+    wide = QUANTITIES + "- {symbol: H, name: height of a tower, dim: L, unit: m, home: Y1/03-more}\n"
+    root = make(str(tmp_path / "wide"), {"quantities.yaml": wide, "constants.yaml": CONSTANTS})
+    assert faults("H = \\qty{3}{m}", place="Y1/05-five", root=root) == []
+    glob = LOCAL.replace("home: Y1/12-orbits}", "home: Y1/12-orbits, global: true}")
+    root = make(str(tmp_path / "global"), {"quantities.yaml": glob, "constants.yaml": CONSTANTS})
+    assert faults("x = c", place="Y1/02-other", root=root) == []
+    assert faults("x = c t", place="Y1/02-other", root=root) == ["U003"]
+
+
+@pytest.mark.parametrize("extra, ok", [
+    ("chapters: [Y1/09-matter, Y1/10-after]", True),
+    ("global: true", True),
+    ("chapters: Y1/09-matter", False),
+    ("chapters: [Y1]", False),
+    ("global: maybe", False),
+    ("scope: Y1", False),
+])
+def test_the_fields_chapters_and_global(tmp_path, extra, ok):
+    root = make(str(tmp_path), {"quantities.yaml": QUANTITIES + "- {symbol: m, name: magnetic moment, dim: L^2 I, "
+                                f"unit: A m^2, home: Y1/08-sources, {extra}}}\n", "constants.yaml": CONSTANTS})
+    d = Book(root).diags
+    quantities.load(root, d)
+    assert [x.code for x in d if x.code == "U001"] == ([] if ok else ["U001"])
+
+
 MARKED = """
 - {symbol: '\\dot{q}', name: heat flux, dim: M T^-3, unit: W/m^2, home: Y1}
 - {symbol: '\\tilde{x}', name: position in units of the length, dim: 1, unit: '1', home: Y1}
@@ -676,6 +737,16 @@ def test_a_power_after_a_bracket_after_a_symbol(tex, codes):
 ])
 def test_a_d_with_nothing_after_it_is_the_day(tex, codes):
     """365.256\\ \\mathrm{d} is a time in days; \\mathrm{d}t is still a differential."""
+    assert faults(tex) == codes
+
+
+@pytest.mark.parametrize("tex, codes", [
+    (r"\mathbf{v} = v_1\mathbf{e}_1 + v_2\mathbf{e}'_2", []),
+    (r"\mathbf{x} = x\,\boldsymbol{e}_r", []),
+    (r"x = \mathbf{e}_1", ["U003"]),
+])
+def test_a_bold_e_is_a_unit_vector(tex, codes):
+    """\\mathbf{e}_1 and \\mathbf{e}'_2 are unit vectors with no dimension, not the elementary charge."""
     assert faults(tex) == codes
 
 

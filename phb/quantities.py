@@ -1,7 +1,9 @@
 """The units check: quantities.yaml and the dimensions of the mathematics of the text (docs/content-format.md of the
 handbook, section 6, and docs/plan/44-numbers-and-data.md).
 
-quantities.yaml is a list of entries with `symbol`, `name`, `dim`, `unit` and `home`. The check reads each labelled
+quantities.yaml is a list of entries with `symbol`, `name`, `dim`, `unit` and `home`, and maybe `chapters` and
+`global`. An entry whose home is a volume holds everywhere. An entry whose home is a chapter holds only in that chapter
+and in the chapters of its list `chapters`, unless it has `global: true`. The check reads each labelled
 display of a volume, and each display and each inline formula with a relation inside a block of the kinds of
 `CHECKED` (law, model, definition, derivation, example, estimate). It finds the dimension of each symbol (`Scope`) and
 checks each statement with dims.read: both sides of a relation and all the terms of a sum have one dimension, and the
@@ -21,7 +23,8 @@ either: its table puts the units back (a later check).
 The codes:
 
 - U001: an entry of quantities.yaml that is not right: a field is missing, the dimension or the unit does not parse,
-  the unit has another dimension, the home is not a volume or a chapter folder, or the entry is there twice;
+  the unit has another dimension, the home is not a volume or a chapter folder, `chapters` is not a list of
+  chapter folders, `global` is not true or false, or the entry is there twice;
 - U002 to U004: the faults of dims.py, at the line of the formula. constants.py gives U005 for each `\\qty` of the
   text.
 """
@@ -40,6 +43,7 @@ from .content import Volume
 from .diag import Diags
 
 FIELDS = ("symbol", "name", "dim", "unit", "home")
+OPTIONAL = ("chapters", "global")
 HOME = re.compile(r"^[A-Z][0-9]+(?:/[0-9]{2}-[a-z0-9-]+)?$")
 CHECKED = {"law", "model", "definition", "derivation", "example", "estimate"}
 _OPEN = re.compile(r"^(:{3,})\s*(\S.*?)\s*$")
@@ -61,6 +65,8 @@ class Entry:
     unit: str
     home: str
     line: int
+    chapters: tuple[str, ...] = ()  # other chapters where an entry of a chapter holds
+    is_global: bool = False         # an entry of a chapter that holds everywhere, as an entry of a volume
 
 
 @dataclass
@@ -170,13 +176,14 @@ def load(root: str, diags: Diags | None = None) -> Quantities | None:
             bad("an entry of quantities.yaml must be a mapping", f"give {', '.join(FIELDS)}")
             continue
         missing = [f for f in FIELDS if e.get(f) in (None, "")]
-        extra = sorted(set(map(str, e)) - set(FIELDS))
+        extra = sorted(set(map(str, e)) - set(FIELDS) - set(OPTIONAL))
         sym = str(e.get("symbol", ""))
         if missing:
             bad(f"the entry {sym or k + 1} has no {', no '.join(missing)}", f"each entry has {', '.join(FIELDS)}")
             continue
         if extra:
-            bad(f"the entry {sym} has the unknown field {', '.join(extra)}", f"the fields are {', '.join(FIELDS)}")
+            bad(f"the entry {sym} has the unknown field {', '.join(extra)}",
+                f"the fields are {', '.join(FIELDS)}, and maybe {' and '.join(OPTIONAL)}")
         try:
             key = dims.symbol_key(sym)[0]
         except ValueError:
@@ -204,7 +211,16 @@ def load(root: str, diags: Diags | None = None) -> Quantities | None:
                 "keep one entry for a symbol in a home")
             continue
         seen[key, home] = line
-        ent = Entry(sym, key, str(e["name"]), dim, unit, home, line)
+        chapters = e.get("chapters") or []
+        if not isinstance(chapters, list) or not all(isinstance(c, str) and "/" in c and HOME.match(c)
+                                                     for c in chapters):
+            bad(f"the field chapters of {sym} is not a list of chapter folders", "write [E1/09-magnetism-in-matter]")
+            chapters = []
+        is_global = e.get("global", False)
+        if not isinstance(is_global, bool):
+            bad(f"the field global of {sym} is not true or false")
+            is_global = False
+        ent = Entry(sym, key, str(e["name"]), dim, unit, home, line, tuple(chapters), is_global)
         out.entries.append(ent)
         out.by_key.setdefault(key, []).append(ent)
     return out
@@ -218,9 +234,12 @@ def _names(meaning: str, c: constants.Constant) -> bool:
 
 class Scope(dims.Ctx):
     """The symbols of one file. The notation of the shelf gives the meaning of a symbol at the place, and the entries of
-    quantities.yaml with that meaning give its dimension (all the entries when none has it). Of these, the entry of
-    the chapter comes first, then of the volume, then of a prerequisite volume, then of the shelf, then of any volume.
-    When the entries of the first of these that has one differ in dimension, a symbol has all their dimensions."""
+    quantities.yaml with that meaning give its dimension (all the entries when none has it). Of these, the entries of
+    the shelf and of the prerequisite volumes come first (the others only when there are none), and an entry of
+    another chapter does not hold here (unless it is global): it counts only when no other of them holds and the
+    symbol is not a constant. Then the entry of the chapter comes first, then of the volume, then of a prerequisite
+    volume, then of the shelf, then of any volume. When the entries of the first of these that has one differ in
+    dimension, a symbol has all their dimensions."""
 
     def __init__(self, qs: Quantities, place: str, volumes: set[str]):
         super().__init__()
@@ -231,6 +250,15 @@ class Scope(dims.Ctx):
 
     def _in(self, home: str) -> bool:
         return self.place == home or self.place.startswith(home + "/")
+
+    def _depth(self, e: Entry) -> int:
+        """The length of the home of `e`, or of a chapter that it names, that holds the place; 0 for none."""
+        return max((len(s) for s in (e.home, *e.chapters) if self._in(s)), default=0)
+
+    def _holds(self, e: Entry) -> bool:
+        """Whether `e` holds at the place: an entry of a volume, or with `global: true`, holds everywhere, and an
+        entry of a chapter only in that chapter and in the chapters of its field `chapters`."""
+        return "/" not in e.home or e.is_global or self._depth(e) > 0
 
     def _local(self, key: str) -> list[str]:
         ns = self.qs.notes.get(self.shelf, {}).get(key, [])
@@ -253,15 +281,20 @@ class Scope(dims.Ctx):
         es = self.qs.by_key.get(key)
         if not es:
             return []
-        chapter = [e for e in es if "/" in e.home and self._in(e.home)]
+        chapter = [e for e in es if any("/" in s and self._in(s) for s in (e.home, *e.chapters))]
         if meanings and chapter and not self._local(key):
             meanings = None
         if meanings:
             es = [e for e in es if any(notation.same_meaning(m, e.name) for m in meanings)] or es
-        here = [e for e in es if self._in(e.home)]
+        own = [e for e in es if e.home.split("/")[0] in self.volumes or shelf_of(e.home) == self.shelf] or es
+        held = [e for e in own if self._holds(e)]
+        if not held and key in self.qs.const_by_symbol:
+            return []       # c of another chapter does not hide the constant c here
+        es = held or own    # m of E1/08 is not the mass m of E1/02; with no other entry it is the last resort
+        here = [e for e in es if self._depth(e)]
         if here:
-            best = max(len(e.home) for e in here)
-            es = [e for e in here if len(e.home) == best]
+            best = max(self._depth(e) for e in here)
+            es = [e for e in here if self._depth(e) == best]
         else:
             es = ([e for e in es if e.home.split("/")[0] in self.volumes]
                   or [e for e in es if shelf_of(e.home) == self.shelf] or es)

@@ -124,6 +124,14 @@ def test_a_perp_in_a_subscript_and_a_time_in_days():
     assert run(md % "668.98") == [(2, "N002")]
 
 
+def test_a_mass_parameter_is_an_input_of_the_mass():
+    """$GM = \\qty{3.986e14}{m^3/s^2}$ gives M the value GM/G, so GM in a later formula is the value of the block."""
+    md = ("::: example ex:orbit (An orbit)\nTake $GM = \\qty{3.986e14}{m^3/s^2}$ and $r = \\qty{7000}{km}$. Then "
+          "$v = \\sqrt{GM/r} = \\qty{%s}{m/s}$.\n:::\n")
+    assert run(md % "7.55e3") == []
+    assert run(md % "7.65e3") == [(2, "N002")]
+
+
 def test_an_input_after_the_result():
     md = ("::: example ex:late (A stone)\nIt hits the water at $v = \\sqrt{2 g h} = \\qty{19.8}{m/s}$, with "
           "$h = \\qty{20}{m}$ and $g = \\qty{9.81}{m/s^2}$.\n:::\n")

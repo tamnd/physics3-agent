@@ -1167,6 +1167,8 @@ class _Reader:
                                   f"{mark} {base_key}{primes}" if mark else base_key + primes, t.text)
                     if q is not None:
                         return self._call(q)
+                if base_key == "e" and name in ("mathbf", "boldsymbol", "bm"):
+                    return self._call(Q.of(ONE))    # \mathbf{e}_1, \mathbf{e}'_r: a unit vector, not the charge e
                 q = self.ctx.symbol(key, base_key, t.text)
                 if q is None:
                     self.ctx.fault("U002", f"the symbol {key} is not in quantities.yaml")

@@ -191,6 +191,30 @@ def test_a_constant_matches_by_its_number_and_its_unit(tmp_path):
     assert u("$2.0 m$", 1, 4) is None and u("2.0 at noon", 0, 3) is None and u("2.0, m", 0, 3) is None
 
 
+AU = """
+au:
+  symbol: au
+  name: astronomical unit
+  value: "149597870700"
+  uncertainty: exact
+  unit: m
+  source: IAU
+  version: "2012"
+"""
+
+
+def test_one_in_the_unit_of_a_constant(tmp_path):
+    """1.000 00 au is one astronomical unit, not the value of au typed by hand; 1.496e11 m is."""
+    body = ("The Earth has $a = 1.000\\,00\\ \\mathrm{au}$, or \\qty{1.00000}{au}.\n\n"
+            "But $a = 1.496 \\times 10^{11}\\ \\mathrm{m}$ is typed by hand.\n")
+
+    def got(root):
+        return [(d.line, d.msg.split(" (")[0].split()[-1]) for d in check(Book(root)) if d.code == "U008"]
+
+    root = make(str(tmp_path), {"constants.yaml": CONSTANTS + AU, SETS: page(body)})
+    assert got(root) == [(21, "au")]
+
+
 def test_typed_numbers():
     got = [(shown, sig) for _, shown, _, sig, _, _ in constants.typed(
         r"It is 299\,792\,458 or 299 792 458, 6.674e-11, $6.674 \times 10^{-11}$ and 3.0e8, in 2019.")]

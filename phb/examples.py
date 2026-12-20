@@ -185,6 +185,23 @@ def _key(tex: str) -> str | None:
         return None
 
 
+_GM = re.compile(r"^\s*G\s*(.+)$", re.S)
+
+
+def _mass_parameter(r: dims.Result, scope: Values) -> tuple[str, dims.Q] | None:
+    """$GM_E = \\const{GM_E}$ or $GM = \\qty{3.986e14}{m^3/s^2}$: an input of the mass M_E, the value over the
+    constant G, so that GM_E in a later formula has the value of the block."""
+    m = _GM.match(r.side_tex[0])
+    side = r.side_tex[1].lstrip()
+    if not m or not (printed(side) is not None or side.startswith("\\const")):
+        return None
+    key = _key(m.group(1))
+    g, q = scope.const("G"), r.sides[1]
+    if key is None or g is None or not g.val or q.val is None or g.dims is None or q.dims is None:
+        return None
+    return key, dims.Q(frozenset(d / e for d in q.dims for e in g.dims), q.val / g.val)
+
+
 def _later(fs: list[quantities.Formula], scope: Values, expand) -> dict[str, dims.Q]:
     """The inputs of a block, as $g = \\qty{9.81}{m/s^2}$, by key: the first value that the block gives to each
     symbol. A symbol that is also the left side of a result of the block is not an input."""
@@ -196,6 +213,10 @@ def _later(fs: list[quantities.Formula], scope: Values, expand) -> dict[str, dim
             scope.faults, scope.missing = [], []
             for r in dims.read(s, scope) or []:
                 key = _key(r.side_tex[0]) if r.side_tex else None
+                if key is None and len(r.sides) == 2 and r.rels[0] in _EXACT | _ROUGH:
+                    mass = _mass_parameter(r, scope)
+                    if mass is not None:
+                        inputs.setdefault(*mass)
                 if key is None or len(r.sides) < 2:
                     continue
                 if len(r.sides) == 2 and vector(r.side_tex[1]) and r.rels[0] in _EXACT | _ROUGH:

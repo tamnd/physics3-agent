@@ -425,6 +425,8 @@ def check_volume(book, v, diags, consts: dict[str, Constant] | None) -> None:
                 if local_g(clean, pos, value):
                     continue
                 u = unit_of(clean, pos, pos + len(shown))
+                if u is not None and value == 1:
+                    continue        # 1.000\,00\ \mathrm{au}: one of a unit, which the unit itself defines
                 si = value * u.factor if u is not None and not u.offset else value    # 101.325 kPa is 101325 Pa
                 hits = [c for c in consts.values()
                         if same_unit(u, c) and matches(si, sig, exp_written, point, c)]
