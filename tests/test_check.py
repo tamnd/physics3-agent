@@ -243,6 +243,23 @@ def test_prose_rules():
     assert prose.check(page("T", "```text\nobviously\n```\n\n$$\nx = obviously\n$$"), w) == []
 
 
+def test_an_index_mark_adds_no_word_to_a_sentence():
+    w = prose.load_words()
+    words = ["word"] * 34
+
+    def long(text):
+        return [f.message for f in prose.check(page("T", text), w) if f.code == "W003"]
+
+    # 35 words with a mark: the attributes of the span are blank, as the words of the span are in the sentence
+    assert long(" ".join(words) + ' [force]{.idx sub="of a spring"}.') == []
+    assert long(" ".join(words) + " [force]{.idx}.") == []
+    assert prose.mask("a [force]{.idx} b") == "a [force]       b"
+    # 36 words with a mark is long, and other attributes still count as one word
+    assert long(" ".join(words) + " one [force]{.idx}.") == ["a sentence of 36 words; the limit is 35"]
+    assert long(" ".join(words) + " {.smallcaps}.") == []
+    assert long(" ".join(words) + " one {.smallcaps}.") == ["a sentence of 36 words; the limit is 35"]
+
+
 def test_the_banned_list_of_the_handbook(handbook):
     root = handbook({"style/banned.yaml": "- {word: distinct, reason: a test}\n",
                      PAIRS: page("Pairs", "Obviously, a pair has two things.")})
