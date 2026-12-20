@@ -239,7 +239,7 @@ def test_one_in_the_unit_of_a_constant(tmp_path):
     assert got(root) == [(21, "au")]
 
 
-R_E = """
+R_E = r"""
 R_E:
   symbol: 'R_\oplus'
   name: nominal equatorial radius of the Earth
@@ -255,8 +255,8 @@ def test_an_integer_with_the_unit_of_a_constant(tmp_path):
     """6378 km is R_E typed by hand: an integer of 3 or 4 significant digits is the value of a constant when the
     text gives it the unit of the constant. Its zeros at the end do not count, so 100 kPa and 6400 km pass, and a
     number with no unit, a pure number or another value passes too."""
-    body = ("The radius is $R = 6378\\ \\mathrm{km}$, \\qty{6378}{km}, 6378 km or \\qty{6380}{km}.\n\n"
-            "The air has \\qty{101}{kPa} at sea level.\n\n"
+    body = ("The radius is $R = 6378\\ \\mathrm{km}$.\n\nIt is \\qty{6378}{km}.\n\nIt is 6378 km.\n\n"
+            "It is \\qty{6380}{km}.\n\nThe air has \\qty{101}{kPa} at sea level.\n\n"
             "These pass: \\qty{100}{kPa}, \\qty{6400}{km}, the mean radius \\qty{6371}{km}, \\qty{6378}{}, "
             "\\qty{6378}{s}, 6378 people, the year 2019 and $\\const{R_E}$.\n\n"
             "<!-- phb:allow U008 the radius of a paper of 1900 -->\n"
@@ -266,7 +266,7 @@ def test_an_integer_with_the_unit_of_a_constant(tmp_path):
         return [(d.line, d.msg.split(" (")[0].split()[-1]) for d in check(Book(root)) if d.code == "U008"]
 
     root = make(str(tmp_path), {"constants.yaml": CONSTANTS + ATM + R_E, SETS: page(body)})
-    assert got(root) == [(19, "R_E")] * 4 + [(21, "atm")]
+    assert got(root) == [(19, "R_E"), (21, "R_E"), (23, "R_E"), (25, "R_E"), (27, "atm")]
     d = [x for x in check(Book(root)) if x.code == "U008"]
     assert d[0].msg.startswith("6378 is the value of the constant R_E") and "\\const{R_E}" in d[0].hint
     c = constants.load(root)[0]
