@@ -14,6 +14,8 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ### Fixed
 
+- A unit takes the prefix macros of siunitx, as `\micro` in `\qty{20}{\micro T}`, and `\kilo`, `\milli`, `\mega`, `\nano`, `\pico` and the others from `\quecto` to `\quetta` (#58). Before, phb could not read the unit, `expand` left the `\qty` as it was, and tectonic stopped on E1 chapter 8 with "Undefined control sequence".
+- U005 (a `\qty` that phb cannot write) and U007 (a `\const` that phb cannot write) are faults now, not warnings (#58). Such a macro stays in the text as it is and stops the PDF. The check of a `\qty` uses the code of `expand`, so the check and the book agree.
 - U008 matches a constant by its number and its unit. A number with a unit, in `\qty{1.0e5}{N/C}`, before `\ \mathrm{N/C}` or before `N/C` in the prose, is the value of a constant only when the constant has the dimension of that unit, and phb compares the number in SI units (`\qty{101.325}{kPa}` is atm). Before, \qty{1.0e5}{N/C} was the standard atmosphere. A number with no unit can be any constant, as before.
 - In an example or an estimate, the symbol g with no input in the block is the constant g of `constants.yaml` (9.81 m/s^2), as if the block gave $g = \const{g}$. An input of g in the block comes first.
 - U'(x) and U''(x), with no entry of their own in `quantities.yaml`, are the derivatives of U by x: the dimension of U over that of x, or of x^2. Before, U'(x) had the dimension of U, a false U003 in M1/06 05-energy-diagrams.
