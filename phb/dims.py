@@ -22,7 +22,7 @@ formula has the numbers of all its symbols. The faults go to `ctx.fault(code, me
 - U002: a symbol that `ctx.symbol` does not know;
 - U003: two sides of a relation, or two terms of a sum, with different dimensions;
 - U004: the argument of exp, log, sin or another function of analysis, or an exponent, with a dimension;
-- U005: a `\\qty{value}{unit}` whose value or unit does not parse.
+- U005: a `\\qty{value}{unit}` whose value or unit does not parse, or a `\\unit{unit}` whose unit does not parse.
 
 A form that the reader does not know stops the reading of its statement without a fault (`Unsupported`).
 """
@@ -600,6 +600,15 @@ class Ctx:
             self.saw_vector()
             return Q.of(u.dim)          # a vector in components: the dimension of the unit, and no one value
         return Q.of(u.dim, ns[0].value * u.factor + u.offset)
+
+    def unit(self, unit: str) -> Q:
+        """\\unit{unit}: one of the unit, as \\unit{1/s} in (-0.5 \\pm 3i)\\,\\unit{1/s} or \\ln(A/\\unit{mm})."""
+        try:
+            u = parse_unit(unit)
+        except ValueError as e:
+            self.fault("U005", str(e))
+            return ANY
+        return Q.of(u.dim, u.factor)
 
 
 def symbol_key(tex: str) -> tuple[str, str]:
@@ -1295,6 +1304,9 @@ class _Reader:
             value = self._raw_group()
             unit = self._raw_group()
             return self.ctx.qty(value, unit)
+        if name == "unit":
+            self.k += 1
+            return self.ctx.unit(self._raw_group())
         if name in ("hbar", "ell"):
             self.k += 1
             return self.lookup("\\" + name, "", t)

@@ -367,6 +367,7 @@ KATEX_TEX = {"\u00b5": "\\mu", "\u2126": "\\Omega", "\u212b": "\\text{Å}", "Å"
              "\u2013": "-", "\u2014": "-", "’": "'", "\u00a0": "~", "∶": ":"}
 _TEXT_ARG = re.compile(r"\\(?:text(?:rm|it|bf|sf|tt|normal|up|md)?|mbox|hbox)(?![A-Za-z])\s*(?=\{)")
 _QTY_ARGS = re.compile(r"\\qty(?![A-Za-z])\s*(?=\{)")
+_UNIT_ARG = re.compile(r"\\(?:unit|const)(?![A-Za-z])(?:\[[^\]]*\])?\s*(?=\{)")
 
 
 def _group_end(tex: str, k: int) -> int:
@@ -385,8 +386,9 @@ def _group_end(tex: str, k: int) -> int:
 
 
 def _blank_text(tex: str) -> str:
-    """The TeX with the body of each \\text{...} (and \\textrm, \\mbox and their kin) and the unit of each
-    \\qty{value}{unit} as spaces: KaTeX sets a body as text, and phb writes the unit as TeX."""
+    """The TeX with the body of each \\text{...} (and \\textrm, \\mbox and their kin), the unit of each
+    \\qty{value}{unit}, and the argument of each \\unit{unit} and \\const{key} as spaces: KaTeX sets a body as text,
+    and phb writes the unit and the constant as TeX."""
     keep = list(tex)
     spans = []
     for m in _TEXT_ARG.finditer(tex):
@@ -397,31 +399,128 @@ def _blank_text(tex: str) -> str:
             k += 1
         if k < len(tex) and tex[k] == "{":
             spans.append((k, _group_end(tex, k)))
+    for m in _UNIT_ARG.finditer(tex):
+        spans.append((m.end(), _group_end(tex, m.end())))
     for a, b in spans:
         keep[a:b] = " " * (b - a)
     return "".join(keep)
 
 
-def unkatex(md: str) -> list[tuple[int, int, str]]:
-    """(line from 0, column from 1, characters) of each formula of a Markdown text that has a character past ASCII
-    that KaTeX does not take in math mode with the strict settings of the site, as the µ of $\\mathrm{µF}$. Code,
-    comments, the body of \\text{...} and the unit of \\qty{value}{unit} are left alone."""
+def _masked(md: str) -> str:
+    """The Markdown with code, fenced blocks and comments as spaces, so that the math of what is left keeps its
+    place."""
     blank = lambda m: re.sub(r"[^\n]", " ", m.group(0))  # noqa: E731
     out, fence = [], None
     for ln in md.split("\n"):
         was = fence
         fence = _flip(fence, ln)
         out.append(" " * len(ln) if was or fence else _CODE.sub(blank, ln))
-    text = re.sub(r"<!--.*?-->", blank, "\n".join(out), flags=re.S)
+    return re.sub(r"<!--.*?-->", blank, "\n".join(out), flags=re.S)
+
+
+def _place(text: str, at: int) -> tuple[int, int]:
+    """(line from 0, column from 1) of the index `at` of a text."""
+    return text.count("\n", 0, at), at - text.rfind("\n", 0, at)
+
+
+def unkatex(md: str) -> list[tuple[int, int, str]]:
+    """(line from 0, column from 1, characters) of each formula of a Markdown text that has a character past ASCII
+    that KaTeX does not take in math mode with the strict settings of the site, as the µ of $\\mathrm{µF}$. Code,
+    comments, the body of \\text{...}, the unit of \\qty{value}{unit} and the argument of \\unit and \\const are left
+    alone."""
+    text = _masked(md)
     found = []
     for m in _MATH.finditer(text):
         tex = _blank_text(m.group(0))
         bad = [k for k, c in enumerate(tex) if ord(c) > 127 and ord(c) not in KATEX_MATH]
         if bad:
-            at = m.start() + bad[0]
-            line = text.count("\n", 0, at)
-            col = at - text.rfind("\n", 0, at)
-            found.append((line, col, "".join(dict.fromkeys(tex[k] for k in bad))))
+            found.append((*_place(text, m.start() + bad[0]), "".join(dict.fromkeys(tex[k] for k in bad))))
+    return found
+
+
+# ------------------------------------------------------------------ commands of math that a build does not know (S013)
+# The control words of math that both the site and the PDF know: KaTeX of KATEX_VERSION in math mode (site/tex.mjs),
+# and the LaTeX of the PDF (the book class with tex/physics3.sty, through Tectonic). Any other control word stops the
+# site build or the PDF build, or both, with "Undefined control sequence". The macros of phb (\const, \qty, \unit) and
+# of the notation registry are not in the list: phb writes them as LaTeX before KaTeX and LaTeX see them. A test checks
+# the list with node and KaTeX (PHB_NODE_DIR) and with tectonic.
+MATH_WORDS = frozenset("""
+AA Alpha And Bbb Bbbk Beta Big Bigg Biggl Biggm Biggr Bigl Bigm Bigr Box Bumpeq Cap Chi Colonapprox Coloneq Coloneqq
+Colonsim Cup DOTSB DOTSI DOTSX Delta Diamond Doteq Downarrow Epsilon Eqcolon Eqqcolon Eta Finv Game Gamma H Huge Im
+Iota Join Kappa LARGE LaTeX Lambda Large Leftarrow Leftrightarrow Lleftarrow Longleftarrow Longleftrightarrow
+Longrightarrow Lsh Mu N Nu Omega Omicron P Phi Pi Pr Psi R Re Rho Rightarrow Rrightarrow Rsh S Set Sigma Subset
+Supset Tau TeX TextOrMath Theta Uparrow Updownarrow Upsilon Vdash Vert Vvdash Xi Z Zeta aa above acute aleph
+allowbreak alpha amalg angle approx approxeq arccos arcsin arctan arg argmax argmin ast asymp atop backepsilon
+backprime backsim backsimeq backslash bar barwedge because begin begingroup beta beth between bf bgroup big bigcap
+bigcirc bigcup bigg biggl biggm biggr bigl bigm bigodot bigoplus bigotimes bigr bigsqcup bigstar bigtriangledown
+bigtriangleup biguplus bigvee bigwedge binom blacklozenge blacksquare blacktriangle blacktriangledown
+blacktriangleleft blacktriangleright bm bmod bold boldsymbol bot bowtie boxdot boxed boxminus boxplus boxtimes brace
+brack breve bullet bumpeq c cal cap cdot cdotp cdots centerdot cfrac char check checkmark chi choose circ circeq
+circlearrowleft circlearrowright circledR circledS circledast circledcirc circleddash clap clubsuit colon
+colonapprox coloneq coloneqq colonsim color colorbox complement cong coprod copyright cos cosh cot coth csc cup
+curlyeqprec curlyeqsucc curlyvee curlywedge curvearrowleft curvearrowright dag dagger daleth dashleftarrow
+dashrightarrow dashv dbinom dblcolon ddag ddagger ddddot dddot ddot ddots def deg delta det dfrac diagdown diagup
+diamond diamondsuit digamma dim displaystyle div divideontimes dot doteq doteqdot dotplus dots dotsb dotsc dotsi
+dotsm dotso doublebarwedge doublecap doublecup downarrow downdownarrows downharpoonleft downharpoonright edef egroup
+ell emph empty emptyset end endgroup enskip enspace epsilon eqcirc eqcolon eqqcolon eqsim eqslantgtr eqslantless
+equiv errmessage eta eth exists exp expandafter fallingdotseq fbox fcolorbox flat footnotesize forall frac frak
+frown futurelet gamma gcd gdef ge genfrac geq geqq geqslant gets gg ggg gggtr gimel global gnapprox gneq gneqq gnsim
+grave gt gtrapprox gtrdot gtreqless gtreqqless gtrless gtrsim gvertneqq hat hbar hbox heartsuit hline hom
+hookleftarrow hookrightarrow hphantom href hskip hslash hspace huge iff iiint iint imageof imath impliedby implies
+in includegraphics inf infty injlim int intercal intop iota it jmath kappa ker kern lBrace lVert lambda land langle
+large lbrace lbrack lceil ldotp ldots le leadsto left leftarrow leftarrowtail leftharpoondown leftharpoonup
+leftleftarrows leftrightarrow leftrightarrows leftrightharpoons leftrightsquigarrow leftthreetimes leq leqq leqslant
+lessapprox lessdot lesseqgtr lesseqqgtr lessgtr lesssim let lfloor lg lgroup lhd lim liminf limits limsup ll llap
+llbracket llcorner lll llless lmoustache ln lnapprox lneq lneqq lnot lnsim log long longleftarrow longleftrightarrow
+longmapsto longrightarrow looparrowleft looparrowright lor lozenge lparen lq lrcorner lt ltimes lvert lvertneqq
+maltese mapsfrom mapsto mathbb mathbf mathbin mathcal mathchoice mathclap mathclose mathellipsis mathfrak mathinner
+mathit mathllap mathnormal mathop mathopen mathord mathpunct mathrel mathring mathrlap mathrm mathscr mathsf
+mathsfit mathsterling mathstrut mathtt max measuredangle medspace message mho mid middle min mkern mod models mp
+mskip mu multimap nLeftarrow nLeftrightarrow nRightarrow nVDash nVdash nabla natural ncong ne nearrow neg
+negmedspace negthickspace negthinspace neq newcommand newline nexists ngeq ngeqq ngeqslant ngtr ni nleftarrow
+nleftrightarrow nleq nleqq nleqslant nless nmid nobreak nobreakspace noexpand nolimits nonumber normalsize not notag
+notin nparallel nprec npreceq nrightarrow nshortmid nshortparallel nsim nsubseteq nsubseteqq nsucc nsucceq nsupseteq
+nsupseteqq ntriangleleft ntrianglelefteq ntriangleright ntrianglerighteq nu nvDash nvdash nwarrow odot oiiint oiint
+oint omega omicron ominus operatorname operatornamewithlimits oplus ordinarycolon origof oslash otimes over
+overbrace overbracket overleftarrow overleftharpoon overleftrightarrow overline overrightarrow overrightharpoon
+overset owns parallel partial perp phantom phi pi pitchfork pm pmb pmod pod pounds prec precapprox preccurlyeq
+preceq precnapprox precneqq precnsim precsim prime prod projlim propto providecommand psi qquad quad r rBrace rVert
+raisebox rangle ratio rbrace rbrack rceil real reflectbox relax renewcommand restriction rfloor rgroup rhd rho right
+rightarrow rightarrowtail rightharpoondown rightharpoonup rightleftarrows rightleftharpoons rightrightarrows
+rightsquigarrow rightthreetimes risingdotseq rlap rm rmoustache rparen rq rrbracket rtimes rule rvert
+scriptscriptstyle scriptsize scriptstyle searrow sec setminus sf sharp shortmid shortparallel show sigma sim simeq
+sin sinh small smallfrown smallint smallsetminus smallsmile smash smile space spadesuit sphericalangle sqcap sqcup
+sqrt sqsubset sqsubseteq sqsupset sqsupseteq square stackrel star subset subseteq subseteqq subsetneq subsetneqq
+substack succ succapprox succcurlyeq succeq succnapprox succneqq succnsim succsim sum sup supset supseteq supseteqq
+supsetneq supsetneqq surd swarrow tag tan tanh tau tbinom text textbf textcircled textcolor textcopyright textit
+textmd textnormal textregistered textrm textsf textstyle texttt textup tfrac th therefore theta thickapprox thicksim
+thickspace thinspace tilde times tiny tmspace to top triangle triangledown triangleleft trianglelefteq triangleq
+triangleright trianglerighteq tt twoheadleftarrow twoheadrightarrow u ulcorner underbar underbrace underbracket
+underleftarrow underleftrightarrow underline underrightarrow underset unlhd unrhd uparrow updownarrow upharpoonleft
+upharpoonright uplus upsilon upuparrows urcorner url v vDash varDelta varGamma varLambda varOmega varPhi varPi
+varPsi varSigma varTheta varUpsilon varXi varepsilon varinjlim varkappa varliminf varlimsup varnothing varphi varpi
+varprojlim varpropto varrho varsigma varsubsetneq varsubsetneqq varsupsetneq varsupsetneqq vartheta vartriangle
+vartriangleleft vartriangleright vcentcolon vcenter vdash vdots vec vee veebar verb vert vphantom wedge widecheck
+widehat widetilde wp wr xLeftarrow xLeftrightarrow xRightarrow xdef xhookleftarrow xhookrightarrow xi xleftarrow
+xleftharpoondown xleftharpoonup xleftrightarrow xleftrightharpoons xmapsto xrightarrow xrightharpoondown
+xrightharpoonup xrightleftharpoons yen zeta
+""".split())
+PHB_WORDS = frozenset({"const", "qty", "unit"})
+_CONTROL = re.compile(r"\\(?:([A-Za-z]+)|.)", re.S)
+
+
+def unknown_words(md: str, known: set[str] | frozenset[str] = frozenset()) -> list[tuple[int, int, str]]:
+    """(line from 0, column from 1, word) of each control word in the math of a Markdown text that is not in
+    MATH_WORDS, not a macro of phb and not in `known` (the macros of the notation registry, with no backslash), as
+    \\foo in $\\foo{x}$. Code, comments, the body of \\text{...}, the unit of \\qty{value}{unit} and the argument of
+    \\unit and \\const are left alone."""
+    text = _masked(md)
+    found = []
+    for m in _MATH.finditer(text):
+        for w in _CONTROL.finditer(_blank_text(m.group(0))):
+            word = w.group(1)
+            if word and word not in MATH_WORDS and word not in PHB_WORDS and word not in known:
+                found.append((*_place(text, m.start() + w.start()), word))
     return found
 
 
@@ -459,6 +558,7 @@ class Converter:
         self.scope = ""
         self.cited: list[str] = []      # the works cited by the chapter, in order
         self.cited_all: set[str] = set()   # by the volume
+        self.macros: set[str] = set()   # the macros of the notation registry, with no backslash (S013)
         self.concepts = concepts        # concepts.Registry, or None for no concept checks
         self.quantities = None          # gives the Markdown of the table of a ::: quantities block (book.py)
         self.allowed = allowed if allowed is not None else {volume.code}   # the volume and its prerequisites
@@ -550,8 +650,16 @@ class Converter:
 
     def _katex(self, md: str, i: int):
         """S012: a character in math that KaTeX does not take with the strict settings of the site, which then
-        stops the build of the site at the end."""
-        for line, col, chars in ([] if self.collect else unkatex(md)):
+        stops the build of the site at the end. S013: a control word in math that KaTeX or the LaTeX of the PDF does
+        not know, which stops the build of the site or of the PDF."""
+        if self.collect:
+            return
+        for line, col, word in unknown_words(md, self.macros):
+            self.fault(i + line, "S013", f"\\{word} is not a command of the math of the site (KaTeX) and of the PDF "
+                       "(LaTeX), and the build stops there",
+                       "use a command of KaTeX that LaTeX also knows, a macro of phb (\\qty, \\unit, \\const) or a "
+                       "macro of the notation registry", col=col)
+        for line, col, chars in unkatex(md):
             fix = ", ".join(f"{c} as {KATEX_TEX[c]}" for c in chars if c in KATEX_TEX)
             self.fault(i + line, "S012", f"KaTeX does not take {', '.join(repr(c) for c in chars)} in math, and the "
                        "build of the site stops there",

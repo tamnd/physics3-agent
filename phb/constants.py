@@ -1,15 +1,17 @@
-"""The constants of constants.yaml, `\\const{}` and `\\qty{}{}` (docs/content-format.md of the handbook, section 6,
-and docs/plan/44-numbers-and-data.md).
+"""The constants of constants.yaml, `\\const{}`, `\\qty{}{}` and `\\unit{}` (docs/content-format.md of the handbook,
+section 6, and docs/plan/44-numbers-and-data.md).
 
 constants.yaml is a mapping from the key that `\\const{key}` takes to an entry with `symbol`, `name`, `value`,
 `uncertainty`, `unit`, `source` and `version`, and two optional fields: `digits`, the significant digits that
 `\\const{key}` prints at every level, and `note`. `load` reads it; the units check (quantities.py) takes the dimension
 and the value of a constant from it, by its key in `\\const{}` and by its symbol in the mathematics of the text.
 
-`expand` writes each `\\const{key}` and `\\qty{value}{unit}` of a Markdown text as LaTeX, in the mathematics and in
-the prose (where it is put between dollars). A constant has the significant digits of the level of the volume
-(`DIGITS`); from the undergraduate level on it has all its digits and its uncertainty. `\\const[4]{G}` asks for 4
-digits and `\\const[full]{G}` for all of them. The decimal mark is that of the language (`DECIMAL`).
+`expand` writes each `\\const{key}`, `\\qty{value}{unit}` and `\\unit{unit}` of a Markdown text as LaTeX, in the
+mathematics and in the prose (where it is put between dollars). `\\unit{unit}` is the unit of `\\qty` with no number,
+as $\\unit{1/s}$ or $\\unit{N}/(\\unit{m/s})$, in the same LaTeX as the unit part of `\\qty`. A constant has the
+significant digits of the level of the volume (`DIGITS`); from the undergraduate level on it has all its digits and
+its uncertainty. `\\const[4]{G}` asks for 4 digits and `\\const[full]{G}` for all of them. The decimal mark is
+that of the language (`DECIMAL`).
 
 `check_volume` gives the faults of the constants:
 
@@ -17,7 +19,8 @@ digits and `\\const[full]{G}` for all of them. The decimal mark is that of the l
   does not parse);
 - U007: a `\\const{}` that names no constant, or with an option that is not a number of digits or `full`;
 - U008: a number typed by hand that is the value of a constant at its printed digits, as 6.674e-11 or 299792458;
-- U005: a `\\qty{}{}` whose value or unit does not parse (the units check does not give it again in the formulas).
+- U005: a `\\qty{}{}` whose value or unit does not parse, or a `\\unit{}` whose unit does not parse (the units check
+  does not give it again in the formulas).
 
 `UNITS_ARE_FAULTS` is the one switch for the codes U001 to U008 and N001 to N003: they are warnings while the writers
 convert the text, and faults from phb v0.2.0 on. `say` gives the call for the state of the switch. U005 and U007 are
@@ -152,7 +155,8 @@ def load(root: str) -> tuple[dict[str, Constant], list[tuple[int, str]]] | None:
 DIGITS = {"elementary": 2, "middle": 3, "high": 4}      # the significant digits of a constant; above: all
 DECIMAL = {"vi": ","}                                  # the decimal mark of a language that does not use a point
 OPTION = re.compile(r"^(?:|full|[1-9][0-9]?)$")
-MACRO = re.compile(r"\\const(?:\[([^\]]*)\])?\{([^{}]*)\}|\\qty\{((?:[^{}]|\{[^{}]*\})*)\}\{((?:[^{}]|\{[^{}]*\})*)\}")
+MACRO = re.compile(r"\\const(?:\[([^\]]*)\])?\{([^{}]*)\}|\\qty\{((?:[^{}]|\{[^{}]*\})*)\}\{((?:[^{}]|\{[^{}]*\})*)\}"
+                   r"|\\unit\{((?:[^{}]|\{[^{}]*\})*)\}")
 _CODE_SPAN = re.compile(r"(`+)[^`\n].*?\1")
 _MATH = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$[^$\n]+\$", re.S)
 
@@ -213,10 +217,10 @@ def const_tex(c: Constant, level: str, lang: str = "en", option: str | None = No
 
 
 def expand(md: str, consts: dict[str, Constant], level: str, lang: str = "en") -> str:
-    """Write each `\\const{}` and `\\qty{}{}` of the Markdown `md` as LaTeX: in the mathematics as it is, in the
-    prose between dollars. Code keeps its text. A macro that does not parse stays as it is (the check gives its
+    """Write each `\\const{}`, `\\qty{}{}` and `\\unit{}` of the Markdown `md` as LaTeX: in the mathematics as it is,
+    in the prose between dollars. Code keeps its text. A macro that does not parse stays as it is (the check gives its
     fault)."""
-    if "\\const" not in md and "\\qty" not in md:
+    if "\\const" not in md and "\\qty" not in md and "\\unit" not in md:
         return md
     dec = decimal_of(lang)
 
@@ -228,6 +232,8 @@ def expand(md: str, consts: dict[str, Constant], level: str, lang: str = "en") -
                 if c is None or not OPTION.match(opt or ""):
                     return None
                 return const_tex(c, level, lang, opt)
+            if m.group(5) is not None:
+                return unit_tex(m.group(5))
             return dims.qty_tex(m.group(3), m.group(4), dec)
         except (ValueError, ZeroDivisionError):
             return None
@@ -246,6 +252,12 @@ def expand(md: str, consts: dict[str, Constant], level: str, lang: str = "en") -
             pos = m.end()
         out.append(prose(part[pos:]))
     return "".join(out)
+
+
+def unit_tex(unit: str) -> str:
+    """The LaTeX of \\unit{unit}: the unit part of \\qty{value}{unit}, as 1/\\mathrm{s} for \\unit{1/s}. A pure number
+    is 1."""
+    return dims.parse_unit(unit).tex or "1"
 
 
 def segments(md: str) -> list[tuple[bool, str]]:
@@ -406,18 +418,25 @@ def check_volume(book, v, diags, consts: dict[str, Constant] | None) -> None:
                     diags.fault(f.rel, line, 1, "U007", f"\\const[{opt}]{{{key}}}: the option is a number of digits "
                                "or full", "write \\const[4]{G} or \\const[full]{G}")
             for m in MACRO.finditer(part):
-                if m.group(3) is None:
+                if m.group(3) is None and m.group(5) is None:
                     continue
                 line = f.line0 + text.count("\n", 0, start + m.start())
                 try:        # as expand writes it
-                    dims.qty_tex(m.group(3), m.group(4))
+                    if m.group(5) is not None:
+                        unit_tex(m.group(5))
+                    else:
+                        dims.qty_tex(m.group(3), m.group(4))
                 except (ValueError, ZeroDivisionError) as e:
                     diags.fault(f.rel, line, 1, "U005", str(e),
+                                "write \\unit{unit} with an SI unit, as \\unit{m/s^2}" if m.group(5) is not None else
                                 "write \\qty{value}{unit} with a number and an SI unit, as \\qty{9.81}{m/s^2}")
             for m in re.finditer(r"\\qty(?![A-Za-z])(?!\{(?:[^{}]|\{[^{}]*\})*\}\{)", part):
                 line = f.line0 + text.count("\n", 0, start + m.start())
                 diags.fault(f.rel, line, 1, "U005", "\\qty needs a value and a unit in braces",
                             "write \\qty{9.81}{m/s^2}")
+            for m in re.finditer(r"\\unit(?![A-Za-z])(?!\{(?:[^{}]|\{[^{}]*\})*\})", part):
+                line = f.line0 + text.count("\n", 0, start + m.start())
+                diags.fault(f.rel, line, 1, "U005", "\\unit needs a unit in braces", "write \\unit{m/s^2}")
             if not consts:
                 continue
             clean = _SKIP.sub(lambda x: " " * len(x.group(0)), part)

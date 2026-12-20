@@ -118,6 +118,30 @@ def test_expand_in_prose_math_and_code(consts):
         r"A field of $10^{4}\ \mathrm{N}/\mathrm{C}$, $E \sim 10^{4}\ \mathrm{N}/\mathrm{C}$."
 
 
+
+def test_expand_a_unit(consts):
+    """\\unit{unit} is the unit of \\qty with no number, in the same LaTeX: the forms of M2 ch2 that stopped the PDF."""
+    for src, tex in [("$\\unit{1/s}$", "$1/\\mathrm{s}$"),
+                     ("$\\unit{N}/(\\unit{m/s})$", "$\\mathrm{N}/(\\mathrm{m}/\\mathrm{s})$"),
+                     ("$\\sqrt{2}\\,\\unit{rad/s}$", "$\\sqrt{2}\\,\\mathrm{rad}/\\mathrm{s}$"),
+                     ("$\\ln(A/\\unit{mm})$", "$\\ln(A/\\mathrm{mm})$"),
+                     ("a rate in \\unit{1/s}, `\\unit{s}` stays", "a rate in $1/\\mathrm{s}$, `\\unit{s}` stays"),
+                     ("$\\unit{kg\\,m\\,s^{-2}}$", "$\\mathrm{kg}\\,\\mathrm{m}\\,\\mathrm{s}^{-2}$")]:
+        assert constants.expand(src, consts, "high") == tex, src
+    # the unit part of \qty, written by the same code
+    unit = constants.expand("$\\qty{2}{N s/m}$", consts, "high")[1:-1].split("\\ ", 1)[1]
+    assert constants.expand("$\\unit{N s/m}$", consts, "high") == f"${unit}$"
+    assert constants.expand("$\\unit{furlongs}$", consts, "high") == "$\\unit{furlongs}$"   # U005 tells
+
+
+def test_the_faults_of_unit(tmp_path):
+    body = "A rate in $\\unit{1/s}$ and $\\unit{N}/(\\unit{m/s})$.\n\nA rate in $\\unit{furlongs}$ and $\\unit$.\n"
+    root = make(str(tmp_path), {"constants.yaml": CONSTANTS, SETS: page(body)})
+    got = [d for d in check(Book(root)) if d.code in ("U005", "S013")]
+    assert [(d.code, d.level, d.line) for d in got] == [("U005", "fault", 21), ("U005", "fault", 21)]
+    assert "\\unit needs a unit in braces" in [d.msg for d in got]
+
+
 LOCAL_G = """
 g:
   symbol: g
