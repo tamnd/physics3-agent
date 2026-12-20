@@ -276,6 +276,27 @@ def test_stamp_marks_each_page(tmp_path):
     assert data["build"].endswith("-3fa7d463bce1")
     p = stamp.write_version(str(tmp_path), data)
     assert json.load(open(p))["handbook"].startswith("3fa7d46")
+    assert data["handbook_ref"] == "3fa7d463bce1658b1a67f4cb5a5eca54ad525dc4"      # not "main"
+
+
+def test_handbook_ref_is_the_release_tag_else_the_commit(tmp_path):
+    def git(*a):
+        r = subprocess.run(["git", "-C", str(tmp_path), *a], capture_output=True, text=True, check=True)
+        return r.stdout.strip()
+    git("init", "-q")
+    for n in ("1", "2"):
+        (tmp_path / "f").write_text(n)
+        git("add", "f")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", n)
+    head, first = git("rev-parse", "HEAD"), git("rev-parse", "HEAD~1")
+    assert stamp.release_ref(str(tmp_path)) == head
+    git("tag", "v0.1.9", head)
+    git("tag", "v0.1.10", head)
+    git("tag", "v0.1.3", first)
+    assert stamp.release_ref(str(tmp_path)) == "v0.1.10"
+    assert stamp.release_ref(str(tmp_path), first) == "v0.1.3"
+    assert stamp.release_ref(str(tmp_path / "none"), "abc") == "abc"
+    assert stamp.info(head, "s", stamp.release_ref(str(tmp_path)))["handbook_ref"] == "v0.1.10"
 
 
 CSP_OK = "default-src 'none'; script-src 'self'"

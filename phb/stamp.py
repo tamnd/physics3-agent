@@ -3,8 +3,9 @@
 `phb site sync` and `phb publish` write it in two places, so that a check after a deploy can see that the server
 gives the new build and not an old one from a cache:
 
-- site/version.json, which the build copies to /version.json: the build id, both commits, the version of phb and
-  the time of the build;
+- site/version.json, which the build copies to /version.json: the build id, both commits, handbook_ref (the release
+  tag on the handbook commit, else the commit; not the branch that the fetch took), the version of phb and the
+  time of the build;
 - a tag <meta name="physics3-build" content="BUILD"> in the head of the few pages that the check after a deploy
   fetches (the home page and some pages of the reader), and in no other page. A page whose text did not change
   keeps the same bytes from run to run, so the deploy uploads only the pages that changed: with the stamp in each
@@ -27,8 +28,22 @@ def build_id(handbook_commit: str, when: datetime.datetime | None = None) -> str
     return f"{when.strftime('%Y%m%dT%H%M%SZ')}-{(handbook_commit or 'local')[:12]}"
 
 
-def info(handbook_commit: str, site_commit: str = "", ref: str = "main", **extra) -> dict:
+def release_ref(folder: str, commit: str = "") -> str:
+    """The name of the handbook commit for version.json: the release tag (vX.Y.Z) on the commit, the highest one when
+    the commit has more than one, else the full commit. Never a branch name, as main, which moves after the build."""
+    from . import gitsync
+    try:
+        commit = commit or gitsync.git(folder, "rev-parse", "HEAD")
+        tag = gitsync.latest(gitsync.git(folder, "tag", "--list", "v*", "--points-at", commit).split())
+    except gitsync.GitError:
+        tag = ""
+    return tag or commit
+
+
+def info(handbook_commit: str, site_commit: str = "", ref: str = "", **extra) -> dict:
+    """The data of version.json. handbook_ref is `ref` (release_ref gives it), else the commit."""
     from . import __version__
+    ref = ref or handbook_commit
     now = datetime.datetime.now(datetime.UTC)
     return {"build": build_id(handbook_commit, now), "handbook": handbook_commit, "handbook_ref": ref,
             "site": site_commit, "phb": __version__, "built": now.strftime("%Y-%m-%dT%H:%M:%SZ"), **extra}

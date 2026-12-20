@@ -76,8 +76,9 @@ if [[ ! -d "$node_dir/node_modules/katex" ]] || ! cmp -s "$tools/package-lock.js
 fi
 PHB_NODE_DIR="$node_dir" node "$tools/tex.mjs" "$out"
 
-# The Worker, for the URLs with no static file: the pages that pack.py puts into the pack of their chapter (deploy.sh
-# packs them), and the 404 page. .assetsignore keeps the code of the Worker out of the static files.
+# The Worker, for the paths of the reader (run_worker_first in wrangler.jsonc) and the other requests with no static
+# file: the pages that pack.py puts into the pack of their chapter (deploy.sh packs them), else the static files with
+# their 404 page. .assetsignore keeps the code of the Worker out of the static files.
 cp "$tools/worker.js" "$out/_worker.js"
 printf '_worker.js\n' >"$out/.assetsignore"
 

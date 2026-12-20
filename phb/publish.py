@@ -712,8 +712,9 @@ def release_step(args, run: Run, ctx: dict, files: list[str], notes: str) -> Non
 
 def site_step(args, run: Run, ctx: dict) -> None:
     from . import stamp, website
-    data = stamp.info(ctx["hb"], ctx["site"], args.ref, run=run.id, release=run.data.get("release", ""),
-                      languages=ctx["langs"])
+    tag = run.data.get("release", "")      # a release of this run: its tag is not in the clone yet
+    data = stamp.info(ctx["hb"], ctx["site"], tag or stamp.release_ref(ctx["hb_dir"], ctx["hb"]), run=run.id,
+                      release=tag, languages=ctx["langs"])
     run.data["build"] = ctx["build"] = data["build"]
     site_dir = ctx["site_dir"]
     if website.sync(site_dir, ctx["hb_dir"], data=data) != 0:
