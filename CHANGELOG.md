@@ -10,6 +10,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ### Fixed
 
+- The table of the quantities no longer stops on a volume with a function of a variable, as $x(t)$, and the symbol again later. The scope of the table kept its entries in `used`, the list where the units check keeps the variables of the functions (#69), so the table met a frozenset (`AttributeError: 'frozenset' object has no attribute 'key'`) in `phb check` and in the build, on M1 of the handbook. The scope of the table keeps them in `picked` now.
 - The message of U008 gave the value of a `\qty` with the brace that closes it, as `8.85e-12} is the value of the constant epsilon_0`. Now it is `8.85e-12 is the value`. (#73)
 
 ## [0.1.4] - 2026-12-20

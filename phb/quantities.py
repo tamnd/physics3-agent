@@ -483,16 +483,17 @@ def check_volume(book, v: Volume, diags: Diags, qs: Quantities | None = None) ->
 # does for a term with no word in the language.
 
 class _Uses(Scope):
-    """A scope that keeps the entries of a volume home that it gives, when a symbol has one entry at the place."""
+    """A scope that keeps the entries of a volume home that it gives, when a symbol has one entry at the place. It keeps
+    them in `picked`: `used` is the list of the variables of the functions that dims.py reads (#69)."""
 
     def __init__(self, qs: Quantities, place: str, volumes: set[str]):
         super().__init__(qs, place, volumes)
-        self.used: list[Entry] = []
+        self.picked: list[Entry] = []
 
     def pick(self, key: str, meanings: list[str] | None = None, bold: bool = False) -> list[Entry]:
         es = super().pick(key, meanings, bold)
         if len(es) == 1 and "/" not in es[0].home and es[0].home in self.volumes:
-            self.used += es
+            self.picked += es
         return es
 
 
@@ -512,7 +513,7 @@ def used(book, v: Volume, qs: Quantities) -> list[tuple[object, list[Entry]]]:
         for tex in texs:
             scope.faults = []
             dims.read(expand(f"$${tex}$$")[2:-2], scope)
-        got += scope.used
+        got += scope.picked
         new = {}
         for e in got:
             if (e.key, e.home) not in seen:
