@@ -121,6 +121,15 @@ def test_a_bold_left_side_is_not_its_plain_letter():
     assert run(md.replace("v t =", "|\\mathbf{v}| t =") % "30") == []
 
 
+def test_a_symbol_at_a_quantity_is_its_value_there():
+    """v(\\qty{20}{s}) is the value of v at 20 s, not v times 20 s, as v_g of a period in M2/10 05-dsp-swell-wake."""
+    md = ("::: example ex:swell (Swell)\nThe period is $T = \\qty{20}{s}$. "
+          "As an estimate, $v \\approx \\qty{16}{m/s}$. "
+          "Then $v(\\qty{20}{s}) = \\frac{gT}{4\\pi} = \\qty{%s}{m/s}$.\n:::\n")
+    assert run(md % "15.61") == []
+    assert run(md % "16.61") == [(2, "N002")]
+
+
 def test_g_with_no_input_is_the_constant_g():
     md = "::: example ex:fall (A fall)\nA ball falls for $t = \\qty{2.0}{s}$, so $v = g t = \\qty{%s}{m/s}$.\n:::\n"
     assert run(md % "19.6") == []

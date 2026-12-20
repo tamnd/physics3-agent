@@ -1101,6 +1101,8 @@ class _Reader:
         a = self.whole(inner)
         if key and _variable(inner) and a.dims is not None:
             self.ctx.args[key] = a.dims
+        if inner and inner[0].text in (r"\qty", r"\SI"):
+            return Q(q.dims, None)          # v_g(\qty{20}{s}): the value at that point, not v_g times 20 s
         val = q
         if self.at("^"):
             self.k += 1                     # r(T'/T)^{2/3}: (r(T'/T))^{2/3}, or r times (T'/T)^{2/3}
