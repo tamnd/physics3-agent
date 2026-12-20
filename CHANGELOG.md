@@ -6,25 +6,36 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ### Added
 
-- A bare power of ten in `\qty`: `\qty{10^4}{N/C}` and `\qty{10^{-3}}{m}` print 10^{4} N/C and 10^{-3} m, with no 1 \times. The value has one significant digit, so an example that prints it agrees with a result from 5\times 10^{3} to 1.5\times 10^{4}. The value of a `\qty` can now hold one level of braces, as `10^{-3}`.
 - A generated table of the quantities in the back matter: a block `::: quantities` and `:::`, with no title, no attributes and an empty body, in a file of `99-back/`. The build fills it from `quantities.yaml` with the entries that the volume uses, grouped by chapter, with the columns symbol, name, SI unit and dimension. An entry whose home is a chapter is in that chapter; an entry whose home is the volume or a prerequisite is in the first chapter whose formulas use it, when the symbol has only that entry there. In a translated book the name comes from `i18n/<folder>/quantities.yaml` (the English name, then the name in the language), else from the glossary of the language, else it is the English name in italics. A `::: quantities` block outside `99-back/`, with a title or attributes, or with a body is an S004 fault.
 
 ### Changed
 
 - The Worker of the site (`site/worker.js`) gives a URL that is not a page of a pack to the static files (`env.ASSETS.fetch`), which give the file, the redirect or the 404 page. So the site can set `not_found_handling` to `"404-page"` with `run_worker_first` for the paths of the reader (`/read/*` and `/*/read/*`, without the paths with a dot): a page load (a navigation) of a URL with no file outside the reader then gets the nearest `404.html` and runs no Worker code, so it does not count against the 100,000 requests a day of Workers Free. Other requests with no file still come to the Worker, which gives them the 404 page. `site/pack.py` packs the pages with `"none"`, or with another `not_found_handling` when `run_worker_first` has `/read/*` and `/*/read/*`.
-- The figure store (`$PHB_FIG_DIR`, else `$XDG_CACHE_HOME/phb/figs`) keeps the alt text of each figure, `alt.txt` beside the drawing. A figure from the store then runs no program: in a new clone of the handbook at a103b59 on server3, `phb figs` of M1 and E1 with a full store ran the programs for their alt text only, 315 s of 418 s. Now `phb figs` of a new clone with a full store takes 118 s for en and vi together, and a cold `scripts/prebuild.sh` (a new clone, a full figure store) takes 262 s for en and 389 s for vi. An entry of an older phb runs its program once and gets its `alt.txt`. A store entry with an empty alt text runs no program either.
 
 ### Fixed
 
 - `handbook_ref` in `/version.json` is the release tag on the handbook commit (the highest one), else the full commit, and not the branch that the fetch took (`main`). `phb publish --release` gives the tag of its release. Before, the site of v0.1.4 said `"handbook_ref": "main"`.
+- W003 does not count the attributes of an index mark as a word. In `[force]{.idx}` the attributes are blank, as the word of the span is in the sentence already, so a sentence of 35 words with a mark has 35 words, not 36. Other attributes still count as one word.
+
+## [0.1.3] - 2026-12-20
+
+### Added
+
+- A bare power of ten in `\qty`: `\qty{10^4}{N/C}` and `\qty{10^{-3}}{m}` print 10^{4} N/C and 10^{-3} m, with no 1 \times. The value has one significant digit, so an example that prints it agrees with a result from 5\times 10^{3} to 1.5\times 10^{4}. The value of a `\qty` can now hold one level of braces, as `10^{-3}`. (#57)
+
+### Changed
+
+- The figure store (`$PHB_FIG_DIR`, else `$XDG_CACHE_HOME/phb/figs`) keeps the alt text of each figure, `alt.txt` beside the drawing. A figure from the store then runs no program: in a new clone of the handbook at a103b59 on server3, `phb figs` of M1 and E1 with a full store ran the programs for their alt text only, 315 s of 418 s. Now `phb figs` of a new clone with a full store takes 118 s for en and vi together, and a cold `scripts/prebuild.sh` (a new clone, a full figure store) takes 262 s for en and 389 s for vi. An entry of an older phb runs its program once and gets its `alt.txt`. A store entry with an empty alt text runs no program either. (#56)
+
+### Fixed
+
 - A unit takes the prefix macros of siunitx, as `\micro` in `\qty{20}{\micro T}`, and `\kilo`, `\milli`, `\mega`, `\nano`, `\pico` and the others from `\quecto` to `\quetta` (#58). Before, phb could not read the unit, `expand` left the `\qty` as it was, and tectonic stopped on E1 chapter 8 with "Undefined control sequence".
 - U005 (a `\qty` that phb cannot write) and U007 (a `\const` that phb cannot write) are faults now, not warnings (#58). Such a macro stays in the text as it is and stops the PDF. The check of a `\qty` uses the code of `expand`, so the check and the book agree.
-- U008 matches a constant by its number and its unit. A number with a unit, in `\qty{1.0e5}{N/C}`, before `\ \mathrm{N/C}` or before `N/C` in the prose, is the value of a constant only when the constant has the dimension of that unit, and phb compares the number in SI units (`\qty{101.325}{kPa}` is atm). Before, \qty{1.0e5}{N/C} was the standard atmosphere. A number with no unit can be any constant, as before.
-- In an example or an estimate, the symbol g with no input in the block is the constant g of `constants.yaml` (9.81 m/s^2), as if the block gave $g = \const{g}$. An input of g in the block comes first.
-- U'(x) and U''(x), with no entry of their own in `quantities.yaml`, are the derivatives of U by x: the dimension of U over that of x, or of x^2. Before, U'(x) had the dimension of U, a false U003 in M1/06 05-energy-diagrams.
-- dV and d\tau can be an element of volume, and dA and dS an element of area, whatever the letter stands for. So $\mathrm{d}q = \rho\,\mathrm{d}V$ passes in E1, where V is the electric potential.
-- The limits of an evaluation bracket are not an exponent: in `\left[\frac{x^3}{3}\right]_{-L/2}^{L/2}` and `\left[-\frac{1}{r}\right]_0^R` the bracket has the dimension of its content, and L/2 and R gave a false U004. A bracket with an exponent and no lower limit, `[v t]^2`, is still a power.
-- W003 does not count the attributes of an index mark as a word. In `[force]{.idx}` the attributes are blank, as the word of the span is in the sentence already, so a sentence of 35 words with a mark has 35 words, not 36. Other attributes still count as one word.
+- U008 matches a constant by its number and its unit. A number with a unit, in `\qty{1.0e5}{N/C}`, before `\ \mathrm{N/C}` or before `N/C` in the prose, is the value of a constant only when the constant has the dimension of that unit, and phb compares the number in SI units (`\qty{101.325}{kPa}` is atm). Before, \qty{1.0e5}{N/C} was the standard atmosphere. A number with no unit can be any constant, as before. (#51)
+- In an example or an estimate, the symbol g with no input in the block is the constant g of `constants.yaml` (9.81 m/s^2), as if the block gave $g = \const{g}$. An input of g in the block comes first. (#54)
+- U'(x) and U''(x), with no entry of their own in `quantities.yaml`, are the derivatives of U by x: the dimension of U over that of x, or of x^2. Before, U'(x) had the dimension of U, a false U003 in M1/06 05-energy-diagrams. (#54)
+- dV and d\tau can be an element of volume, and dA and dS an element of area, whatever the letter stands for. So $\mathrm{d}q = \rho\,\mathrm{d}V$ passes in E1, where V is the electric potential. (#54)
+- The limits of an evaluation bracket are not an exponent: in `\left[\frac{x^3}{3}\right]_{-L/2}^{L/2}` and `\left[-\frac{1}{r}\right]_0^R` the bracket has the dimension of its content, and L/2 and R gave a false U004. A bracket with an exponent and no lower limit, `[v t]^2`, is still a power. (#53)
 
 ## [0.1.2] - 2026-12-20
 

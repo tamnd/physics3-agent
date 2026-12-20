@@ -1,3 +1,3 @@
 """phb: the builder of Physics 3.0."""
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
