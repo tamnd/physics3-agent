@@ -796,6 +796,20 @@ def test_a_quantities_block_in_the_back_matter(tmp_path):
     assert "| Symbol |" not in book.markdown(book.volume("Y1"))[0]
 
 
+def test_a_quantities_block_with_a_function_of_a_variable(tmp_path):
+    """The check and the book read x(t) and then x: dims.py keeps the variable t of x in the scope (#69), and the
+    table keeps its entries apart from it. Before, the two shared the attribute used, and the table met a frozenset."""
+    qs = APPENDIX_QUANTITIES + "- {symbol: t, name: time, dim: T, unit: s, home: Y1}\n"
+    back = "---\ntitle: Quantities\n---\n\nThe quantities of the volume.\n\n::: quantities\n:::\n"
+    body = "The position is $x(t)$ at the time $t$.\n\n$$\nv = \\frac{x}{t}\n$$ {#eq:v}\n"
+    root = make(str(tmp_path), {"quantities.yaml": qs, SETS: page(body), BACK: back})
+    # the check runs to the end; the base tree of conftest has its own faults (C002, R002), none of the units
+    assert not [d for d in check(Book(root)) if d.code.startswith("U") or d.code == "S004"]
+    book = Book(root)
+    md = book.markdown(book.volume("Y1"))[0]
+    assert "| $x$ | position |" in md and "| $v$ | speed |" in md and "| $t$ | time |" in md
+
+
 def test_z0_has_the_table_of_its_quantities_in_english_and_vietnamese():
     book = Book(Z0)
     md = book.markdown(book.volume("Z0"))[0]
