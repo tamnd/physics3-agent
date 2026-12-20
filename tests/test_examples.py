@@ -88,6 +88,47 @@ def test_a_new_input_holds_from_where_it_is():
     assert run(md) == []        # g with no input is the constant g
 
 
+def test_a_second_value_holds_from_where_it_is():
+    """A block that gives a symbol a second value: the later results use the value in force there, the last one
+    given before them. A printed value with = in the unit of the last value, after a result of the symbol, is a new
+    value when it is not that result, as B of another string in M2/10 03-dsp-stiff-string."""
+    # an input given again
+    md = ("::: example ex:two (Two bridges)\nFrom $h = \\qty{20}{m}$ a stone hits the water at "
+          "$v = \\sqrt{2 g h} = \\qty{19.8}{m/s}$. From $h = \\qty{40}{m}$ it hits at "
+          "$v = \\sqrt{2 g h} = \\qty{%s}{m/s}$.\n:::\n")
+    assert run(md % "28.0") == []
+    assert run(md % "19.8") == [(2, "N002")]
+    # a result given a new value: the later result uses it, not the computed one
+    md = ("::: example ex:fast (A faster stone)\nFrom $h = \\qty{20}{m}$ a stone hits the water at "
+          "$v = \\sqrt{2 g h} = \\qty{19.8}{m/s}$. A stone thrown down hits at $v = \\qty{25.0}{m/s}$, "
+          "after $t = v / g = \\qty{%s}{s}$ of a fall from rest at that speed.\n:::\n")
+    assert run(md % "2.55") == []
+    assert run(md % "2.02") == [(2, "N002")]
+    # a value with no unit, as B of a string
+    md = ("::: example ex:b (Two strings)\nWith $v = \\qty{2.0}{m/s}$ and $t = \\qty{3.0}{s}$, "
+          "$x = v t = \\qty{6.0}{m}$, and $\\theta = x / h = 0.30$ with $h = \\qty{20}{m}$. "
+          "Another string has $\\theta = 0.50$, so $x = \\theta h = \\qty{%s}{m}$.\n:::\n")
+    assert run(md % "10.0") == []
+    assert run(md % "6.0") == [(2, "N002")]
+    # the same number again, with = or \\approx, is the result again and is checked
+    assert run(DROP.replace("So $v \\approx", "So $v =") % ("19.8", "71.3", "2.02", "19.81")) == []
+    assert run(DROP % ("19.8", "71.3", "2.02", "25")) == [(6, "N002")]
+    # with =, in another unit than the last value of v (km/h), it is still the result again
+    assert run(DROP.replace("So $v \\approx", "So $v =") % ("19.8", "71.3", "2.02", "25.0")) == [(6, "N002")]
+
+
+def test_a_value_given_again_in_a_later_block():
+    """Each block has its own values: a later block that gives v again uses its own value, and a later block that
+    does not give v has none."""
+    first = DROP % ("19.8", "71.3", "2.02", "20")
+    md = first + ("\n::: example ex:faster (A faster stone)\nA stone hits the water at $v = \\qty{25.0}{m/s}$, after "
+                  "$t = v / g = \\qty{%s}{s}$.\n:::\n")
+    assert run(md % "2.55") == []
+    assert run(md % "2.02") == [(10, "N002")]
+    md = first + "\n::: example ex:time (The time)\nThe stone falls for $t = v / g = \\qty{2.02}{s}$.\n:::\n"
+    assert run(md) == [(10, "N001")]
+
+
 def test_a_symbol_whose_entry_names_a_constant_is_the_constant(tmp_path):
     """e has the entry "elementary charge" in Y1, as in E1: with no input in the block it is the constant e. Where its
     entry is another quantity (the coefficient of restitution of Y2), it has no value."""

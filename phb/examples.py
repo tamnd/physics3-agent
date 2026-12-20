@@ -112,6 +112,7 @@ class Values(quantities.Scope):
         self.later: dict[str, dims.Q] = {}  # the inputs that the block gives after their first use
         self.vectors: set[str] = set()      # the symbols whose value is a vector in components
         self.vec = False                    # the statement reads a vector
+        self.units: dict[str, str] = {}     # the unit of the last printed value of each symbol, as `\mathrm{m}`
 
     def saw_vector(self) -> None:
         self.vec = True
@@ -282,6 +283,28 @@ def _equation(key: str | None, p: Printed, sides: list[str]) -> bool:
     return key is None and not any(t.lstrip().startswith("\\qty") for t in sides)
 
 
+def _in_unit(ref: dims.Q, p: Printed) -> float:
+    """The computed value `ref` in the unit of the printed value `p`."""
+    return (ref.val - p.unit.offset) / p.unit.factor
+
+
+def _matches(ref: dims.Q, p: Printed) -> bool:
+    """Whether the printed value `p` is the computed value `ref` at the printed precision."""
+    return abs(_in_unit(ref, p) - p.number.value) <= p.tolerance() * (1 + 1e-9) + 1e-300
+
+
+def _new_value(r: dims.Result, shown: list[Printed], ref: dims.Q, unit: str | None) -> bool:
+    """Whether a printed value of a symbol that the block computed before is a new value of the symbol, which holds
+    from here: $B = 3.5 \\times 10^{-4}$ for another string after $B = ... = 7.2 \\times 10^{-4}$, or the landing point
+    $x = \\qty{141}{m}$ after the top $x = \\qty{70.6}{m}$. It is one when it is given with =, in the unit of the last
+    printed value of the symbol, and is not that value at the printed precision. In another unit it is the result
+    again, as $v = \\qty{71.3}{km/h}$ after $v = \\qty{19.8}{m/s}$, and with \\approx or ~ it is the result
+    rounded: phb checks both."""
+    if ref.val is None or any(rel != "=" for rel in r.rels) or any(p.unit.tex != unit for p in shown):
+        return False
+    return not all(_matches(ref, p) for p in shown)
+
+
 def _result(r: dims.Result, estimate: bool, scope: Values) -> list[tuple[str, str]]:
     if len(r.sides) < 2:
         return []
@@ -291,6 +314,8 @@ def _result(r: dims.Result, estimate: bool, scope: Values) -> list[tuple[str, st
     ref: dims.Q | None = None
     if key is not None and key in scope.results and all(p is not None for p in shown[1:]):
         ref = scope.known[key]          # v \approx \qty{20}{m/s} after the result v = ...: the result again
+        if not estimate and _new_value(r, shown[1:], ref, scope.units.get(key)):
+            ref = None                  # B = 3.5 \times 10^{-4} after B = ... = 7.2 \times 10^{-4}: a new value
     missing = [k for k in scope.missing if k != key]
     faults: list[tuple[str, str]] = []
     for i in range(first, len(r.sides)):
@@ -315,7 +340,7 @@ def _result(r: dims.Result, estimate: bool, scope: Values) -> list[tuple[str, st
         if ref.dims is not None and p.unit.dim not in ref.dims:
             continue                    # the units check gives U003
         rel = r.rels[i - 1]
-        x = (ref.val - p.unit.offset) / p.unit.factor
+        x = _in_unit(ref, p)
         if estimate or rel in _ROUGH:
             ok = ref.val != 0 and 1 / FACTOR <= p.si / ref.val <= FACTOR
             if not ok:
@@ -323,9 +348,11 @@ def _result(r: dims.Result, estimate: bool, scope: Values) -> list[tuple[str, st
                                f"of 3 of the computed {_show(x, p)}"))
         elif rel in _EXACT:
             tol = p.tolerance()
-            if not abs(x - p.number.value) <= tol * (1 + 1e-9) + 1e-300:
+            if not _matches(ref, p):
                 faults.append(("N002", f"the printed result {p.text} is not the computed {_show(x, p)} at the "
                                f"printed precision (±{tol:.2g})"))
+    if key is not None and shown[-1] is not None:
+        scope.units[key] = shown[-1].unit.tex
     if key is not None and not (key in scope.results and ref is scope.known.get(key)):
         scope.results.discard(key)
         if ref is not None:

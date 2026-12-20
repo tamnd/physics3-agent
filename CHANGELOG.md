@@ -40,6 +40,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 - Such a letter with a prime before a bracket that is not one symbol, as $\psi'\left(\frac{1}{r} - \frac{x^2}{r^3}\right)$, can also be psi' times the bracket. A prime after a bracket with such a letter in it, as $(r\psi)''$, can be a derivative by that variable (M2/11).
 - Two or three capital letters with no space between them, one of which has no entry, as OB, are the length of a line between two points: $OB = Ut$ passes (M2/10 05-dsp-swell-wake). Before, phb gave U002 for the point O.
 - A symbol before a bracket that begins with a `\qty`, as `v_\mathrm{g}(\qty{20}{s})`, is the value of the symbol there, not a product. Before, in an example with an input of v_g, phb computed v_g times 20 s and gave a false N002 (M2/10 05-dsp-swell-wake).
+- A second value of a symbol in an example: a printed value with = after a result of the symbol, in the unit of its last printed value, that is not that result is a new value, which holds from there. So $B = 3.5 \times 10^{-4}$ for another string after $B = \dots = 7.2 \times 10^{-4}$ passes, and the later results use it (M2/10 03-dsp-stiff-string, M1/05 03-centre-of-mass). Before, phb read it as the result again and gave a false N002. In another unit, or with \approx or ~, it is still the result again, and phb checks it.
 
 ## [0.1.3] - 2026-12-20
 
