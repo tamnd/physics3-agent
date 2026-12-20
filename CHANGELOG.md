@@ -14,6 +14,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 - In an example or an estimate, the symbol g with no input in the block is the constant g of `constants.yaml` (9.81 m/s^2), as if the block gave $g = \const{g}$. An input of g in the block comes first.
 - U'(x) and U''(x), with no entry of their own in `quantities.yaml`, are the derivatives of U by x: the dimension of U over that of x, or of x^2. Before, U'(x) had the dimension of U, a false U003 in M1/06 05-energy-diagrams.
 - dV and d\tau can be an element of volume, and dA and dS an element of area, whatever the letter stands for. So $\mathrm{d}q = \rho\,\mathrm{d}V$ passes in E1, where V is the electric potential.
+- The limits of an evaluation bracket are not an exponent: in `\left[\frac{x^3}{3}\right]_{-L/2}^{L/2}` and `\left[-\frac{1}{r}\right]_0^R` the bracket has the dimension of its content, and L/2 and R gave a false U004. A bracket with an exponent and no lower limit, `[v t]^2`, is still a power.
 
 ## [0.1.2] - 2026-12-20
 
