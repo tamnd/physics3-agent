@@ -165,7 +165,8 @@ def sync(site: str, root: str, volume: str = "all", split: str = "auto", downloa
     rc = write_pages(root, site, volume=volume, split=split, downloads=downloads, draw=True, lang=lang)
     if rc or not build_site:
         return rc
-    data = data or stamp.info(_head(root), _head(site))
+    hb = _head(root)
+    data = data or stamp.info(hb, _head(site), stamp.release_ref(root, hb) if hb else "")
     stamp.write_version(site, data)
     return build(site, check=True, build_id=data["build"], root=root)
 

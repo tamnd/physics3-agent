@@ -1,11 +1,16 @@
 // The Worker of the site of Physics 3.0 (made by site/worker.js of tamnd/physics3-agent; build.sh copies it to
 // public/_worker.js, and public/.assetsignore keeps it out of the static files).
 //
-// Cloudflare gives each URL that names a static file from the static files, and runs no Worker code for it. Only a
-// URL with no file comes here. pack.py puts the pages of a chapter of the reader into one file,
-// <chapter>/pack.txt, so the page of a chapter (/read/a1/ch/) and the page of each of its sections
-// (/read/a1/ch/sec/) have no file of their own. This Worker reads the pack of the chapter and gives the page with the
-// same bytes and headers as the file had. Any other URL gets the 404 page.
+// pack.py puts the pages of a chapter of the reader into one file, <chapter>/pack.txt, so the page of a chapter
+// (/read/a1/ch/) and the page of each of its sections (/read/a1/ch/sec/) have no file of their own. This Worker reads
+// the pack of the chapter and gives the page with the same bytes and headers as the file had.
+//
+// The wrangler.jsonc of the site sets not_found_handling "404-page" and run_worker_first for the paths of the reader
+// with no dot (/read/* and /*/read/*, but not /read/*.* and /*/read/*.*). So Cloudflare gives each other URL from the
+// static files and runs no Worker code for it: a page load of a URL with no file gets the nearest 404.html, and does
+// not count as a request of the Worker. Other requests with no file still come here. A URL that is not a page of a
+// pack (/read/a1/, a chapter with one page, a redirect, a URL with no file) goes on to the static files with
+// env.ASSETS.fetch, which gives the file, the redirect or the 404 page.
 //
 // The pack: a first line "PHBPACK 1 <n>", then n bytes of JSON {"headers": {...}, "pages": {key: [offset, length,
 // sha, full]}}, then the pages one after the other. headers are those of _headers for each URL: the security headers
@@ -33,11 +38,9 @@ export function locate(path) {
   return {pack: chapter + "pack.txt", key: rest.length === 3 ? rest[2] : ""};
 }
 
-async function notFound(request, env) {
-  const url = new URL(request.url);
-  url.pathname = "/404.html";
-  const r = await env.ASSETS.fetch(new Request(url, {method: "GET"}));
-  return new Response(request.method === "HEAD" ? null : r.body, {status: 404, headers: r.headers});
+// A URL that is not a page of a pack: the static files give it as they give each URL that does not come here.
+function assets(request, env) {
+  return env.ASSETS.fetch(request);
 }
 
 // The first bytes of a stream in one buffer, read in few steps: the CPU time of a Worker goes up with each chunk that
@@ -123,7 +126,7 @@ export async function handle(request, env) {
     redirect = true;
   }
   const where = locate(path);
-  if (!where) return notFound(request, env);
+  if (!where) return assets(request, env);
 
   const packUrl = new URL(url);
   packUrl.pathname = where.pack;
@@ -131,7 +134,7 @@ export async function handle(request, env) {
   const r = await env.ASSETS.fetch(new Request(packUrl, {method: "GET"}));
   if (r.status !== 200 || !r.body) {
     if (r.body) r.body.cancel().catch(() => {});
-    return notFound(request, env);
+    return assets(request, env);
   }
   const reader = new Prefix(r.body);
   let head;
@@ -144,7 +147,7 @@ export async function handle(request, env) {
   const page = Object.prototype.hasOwnProperty.call(head.pages, where.key) ? head.pages[where.key] : null;
   if (!page) {
     reader.cancel();
-    return notFound(request, env);
+    return assets(request, env);
   }
   if (redirect) {
     reader.cancel();

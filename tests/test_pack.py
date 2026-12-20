@@ -95,13 +95,25 @@ def test_no_pack_without_a_worker_or_with_phb_pack_0(tmp_path, monkeypatch):
     pub, _ = site(tmp_path / "c")           # Cloudflare would give each packed page the 404 page
     conf = tmp_path / "c" / "wrangler.jsonc"
     conf.write_text(conf.read_text().replace('"none"', '"404-page"'))
-    assert "needs \"none\"" in PACK.wanted(pub)
+    assert "needs \"none\" or \"run_worker_first\" with /read/*, /*/read/*" in PACK.wanted(pub)
     PACK.main([str(pub)])
     assert not (pub / "read/a1/ch/pack.txt").exists()
+    conf.write_text(conf.read_text().replace('"404-page"', '"404-page", "run_worker_first": ["/read/*"]'))
+    assert PACK.wanted(pub).endswith("with /*/read/*")
     monkeypatch.setenv("PHB_PACK", "0")
     pub, _ = site(tmp_path / "b")
     PACK.main([str(pub)])
     assert not (pub / "read/a1/ch/pack.txt").exists()
+
+
+def test_a_404_page_packs_when_the_reader_runs_the_worker_first(tmp_path):
+    pub, _ = site(tmp_path)
+    conf = tmp_path / "wrangler.jsonc"
+    conf.write_text(conf.read_text().replace(
+        '"none"', '"404-page", "run_worker_first": ["/read/*", "/*/read/*", "!/read/*.*", "!/*/read/*.*"]'))
+    assert PACK.wanted(pub) == ""
+    PACK.main([str(pub)])
+    assert (pub / "read/a1/ch/pack.txt").exists()
 
 
 NODE_TEST = r"""
@@ -109,15 +121,19 @@ import {handle, locate} from %s;
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 const root = process.argv[2];
+// The static files as Cloudflare gives them with html_handling auto-trailing-slash and not_found_handling 404-page.
 const env = {ASSETS: {async fetch(req) {
   const p = new URL(req.url).pathname;
-  try {
-    const body = readFileSync(join(root, p));
+  const file = (rel) => { try { return readFileSync(join(root, rel)); } catch (e) { return null; } };
+  const body = p.endsWith("/") ? file(p + "index.html") : file(p);
+  if (body) {
     return new Response(body, {status: 200, headers: {"content-security-policy": "default-src 'none'",
       "x-robots-tag": "noindex", "content-type": "text/plain"}});
-  } catch (e) {
-    return new Response("not found page", {status: 404, headers: {"content-type": "text/html"}});
   }
+  if (!p.endsWith("/") && file(p + "/index.html")) {
+    return new Response(null, {status: 307, headers: {location: p + "/"}});
+  }
+  return new Response("not found page", {status: 404, headers: {"content-type": "text/html"}});
 }}};
 const out = {};
 for (const [name, url, opts] of JSON.parse(process.argv[3])) {
@@ -131,7 +147,7 @@ console.log(JSON.stringify(out));
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 def test_the_worker_gives_each_page_from_its_pack(tmp_path):
-    pub, _ = site(tmp_path)
+    pub, files = site(tmp_path)
     PACK.main([str(pub)])
     pages = PACK.read((pub / "read/a1/ch/pack.txt").read_bytes())
     sha = PACK.index((pub / "read/a1/ch/pack.txt").read_bytes())["two"][2]
@@ -141,7 +157,7 @@ def test_the_worker_gives_each_page_from_its_pack(tmp_path):
             ["slash", "/read/a1/ch/one?q=1"], ["index", "/read/a1/ch/one/index.html"], ["none", "/read/a1/ch/three/"],
             ["nopack", "/read/a1/short/x/"], ["etag", "/read/a1/ch/two/", {"headers": {"if-none-match": f'"{sha}"'}}],
             ["head", "/read/a1/ch/two/", {"method": "HEAD"}], ["post", "/read/a1/ch/two/", {"method": "POST"}],
-            ["other", "/nothing/"]]
+            ["other", "/nothing/"], ["volume", "/read/a1/"], ["short", "/read/a1/short/"], ["bare", "/read/a1"]]
     r = subprocess.run(["node", str(script), str(pub), json.dumps(asks)], capture_output=True, text=True, check=True)
     out = json.loads(r.stdout)
     assert out["chapter"]["status"] == 200 and out["chapter"]["body"] == pages[""].decode()
@@ -155,6 +171,10 @@ def test_the_worker_gives_each_page_from_its_pack(tmp_path):
     assert out["index"]["status"] == 307 and out["index"]["headers"]["location"] == "/read/a1/ch/one/"
     for name in ("none", "nopack", "other"):
         assert out[name]["status"] == 404 and out[name]["body"] == "not found page"
+    # run_worker_first sends each path of the reader here: what is not a page of a pack goes on to the static files
+    assert out["volume"]["status"] == 200 and out["volume"]["body"] == files["read/a1/index.html"]
+    assert out["short"]["status"] == 200 and out["short"]["body"] == files["read/a1/short/index.html"]
+    assert out["bare"]["status"] == 307 and out["bare"]["headers"]["location"] == "/read/a1/"
     assert out["etag"]["status"] == 304 and out["etag"]["body"] == ""
     assert out["head"]["status"] == 200 and out["head"]["body"] == ""
     assert out["post"]["status"] == 405

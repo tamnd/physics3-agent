@@ -20,7 +20,9 @@ that the page is in a pack. The same pages give the same bytes, so a deploy uplo
 that changed.
 
 The pages are not packed when PHB_PACK=0, or when wrangler.jsonc next to public/ names no Worker ("main"): with no
-Worker, the URL of a packed page would give 404. --force packs with no check of wrangler.jsonc. A chapter whose pack
+Worker, the URL of a packed page would give 404. With a not_found_handling other than "none", wrangler.jsonc must also
+have "/read/*" and "/*/read/*" in run_worker_first, else Cloudflare gives a packed page the 404 page and runs no
+Worker. --force packs with no check of wrangler.jsonc. A chapter whose pack
 would be over MOST bytes stays as it is. A chapter that is already packed (no index.html) stays as it is.
 
 Only the Python standard library.
@@ -38,6 +40,8 @@ from pathlib import Path
 MAGIC = b"PHBPACK 1 "
 MOST = 20 * 1024 * 1024      # Cloudflare takes static files of at most 25 MiB
 NAME = "pack.txt"
+# The patterns of run_worker_first in wrangler.jsonc that send the pages of the reader to the Worker (worker.js)
+RUN_FIRST = ("/read/*", "/*/read/*")
 LANG = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]+)?$")
 BODY_SCRIPT = re.compile(rb"<body\b.*<script\b", re.S | re.I)
 MOVING = re.compile(rb"<figure\b[^>]*\sdata-figure=", re.I)    # a moving figure: its scripts are in the head
@@ -162,8 +166,16 @@ def wanted(public: Path, force: bool = False) -> str:
     if not re.search(r'"main"\s*:', text):
         return f"{conf} names no Worker (main)"
     m = re.search(r'"not_found_handling"\s*:\s*"([^"]*)"', text)
-    if m and m.group(1) != "none":     # Cloudflare gives a navigation with no file the 404 page, not the Worker
-        return f'{conf} has "not_found_handling": "{m.group(1)}", and a packed page needs "none"'
+    if not m or m.group(1) == "none":
+        return ""
+    # With a 404 page, Cloudflare gives a navigation to a URL with no file the 404 page and runs no Worker, unless
+    # run_worker_first names the path: the paths of the reader must go to the Worker first.
+    first = re.search(r'"run_worker_first"\s*:\s*\[([^\]]*)\]', text)
+    names = set(re.findall(r'"([^"]*)"', first.group(1))) if first else set()
+    lack = [p for p in RUN_FIRST if p not in names]
+    if lack:
+        return (f'{conf} has "not_found_handling": "{m.group(1)}", and a packed page needs "none" or '
+                f'"run_worker_first" with {", ".join(lack)}')
     return ""
 
 
