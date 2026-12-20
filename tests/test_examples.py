@@ -216,6 +216,7 @@ def test_numbers_and_their_precision():
     assert examples.printed("3.00e2").tolerance() == pytest.approx(0.5)
     assert examples.printed("\\qty{9.81(2)}{m/s^2}").tolerance() == pytest.approx(0.02)
     assert examples.printed("6.0\\times 10^{23}").number.value == 6.0e23
+    assert examples.printed("\\qty{10^4}{N/C}").tolerance() == 5000     # a bare power of ten has one digit
     assert examples.printed("\\sqrt{2}") is None
     # a pure number: the number of moles in 18 g of water
     md = ("::: example ex:moles (Moles)\nWith $m = \\qty{18}{g}$ and $M = \\qty{0.018}{kg}$, $N = m / M = 1.0$, "

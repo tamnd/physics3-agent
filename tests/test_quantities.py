@@ -154,6 +154,23 @@ def test_numbers():
         dims.parse_number("abc")
 
 
+def test_a_bare_power_of_ten():
+    """\\qty{10^4}{N/C} is 10^{4} N/C, with one significant digit and no 1 \\times."""
+    n = dims.parse_number("10^4")
+    assert n.value == 1e4 and n.bare and n.sig == 1 and n.ulp == 1e4
+    assert dims.parse_number("10^{-3}").value == 1e-3 and dims.parse_number("-10^{5}").value == -1e5
+    assert not dims.parse_number("1e4").bare
+    assert dims.qty_tex("10^4", "N/C") == "10^{4}\\ \\mathrm{N}/\\mathrm{C}"
+    assert dims.qty_tex("10^{-3}", "m", ",") == "10^{-3}\\ \\mathrm{m}"
+    assert dims.qty_tex("-10^{5}", "") == "-10^{5}"
+    assert dims.qty_tex("1e4", "N/C") == "1\\times 10^{4}\\ \\mathrm{N}/\\mathrm{C}"
+    assert dims.format_number("1", 4, bare=True) == "10^{4}"
+    for bad in ("10^x", "100^2", "10^{4", "10^4.5"):
+        with pytest.raises(ValueError):
+            dims.parse_number(bad)
+    assert faults("x = \\qty{10^{-3}}{m}") == [] and faults("x = \\qty{10^3}{s}") == ["U003"]
+
+
 def test_a_vector_in_components():
     assert [n.value for n in dims.parse_values("(3, -2)")] == [3, -2]
     assert [n.value for n in dims.parse_values("(3{,}5, 4, 0)")] == [3.5, 4, 0]
