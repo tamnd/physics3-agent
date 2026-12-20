@@ -69,6 +69,7 @@ KINDS = {
     "solution": Kind("exr", "", refers=True),
     "hint": Kind("exr", "", refers=True),
     "lean": Kind("", "", "phbleanbox", refers=True),
+    "quantities": Kind("", ""),     # the table of quantities.yaml in a file of 99-back/, which the build fills
 }
 # the kind of each label prefix, for the text of a reference
 PREFIXES = {k.prefix: name for name, k in KINDS.items() if k.prefix and not k.refers}
@@ -98,7 +99,7 @@ ANSWER_IS_FAULT = False
 # K006 for interactive= with a name that is not in the registry yet: a warning while the moving figures of M1 are
 # written (the page shows the still picture), a fault when M1 is released (phb v0.5.0)
 PLANNED_MOVING_IS_FAULT = False
-CAPTURED = OUT_OF_TEXT + ("algorithm",)                       # blocks whose body the converter reads as a whole
+CAPTURED = OUT_OF_TEXT + ("algorithm", "quantities")         # blocks whose body the converter reads as a whole
 
 LABEL = r"[a-z]+:[a-z0-9]+(?:-[a-z0-9]+)*"
 _FENCE = re.compile(r"^(`{3,}|~{3,})")
@@ -374,6 +375,7 @@ class Converter:
         self.cited: list[str] = []      # the works cited by the chapter, in order
         self.cited_all: set[str] = set()   # by the volume
         self.concepts = concepts        # concepts.Registry, or None for no concept checks
+        self.quantities = None          # gives the Markdown of the table of a ::: quantities block (book.py)
         self.allowed = allowed if allowed is not None else {volume.code}   # the volume and its prerequisites
         self.codes = codes or set()     # the volume codes of the series
         # the volume codes that are drafts (`status: draft`, or with no status a chapter not written yet)
@@ -1365,6 +1367,9 @@ class Converter:
         if o.kind == "algorithm":
             self._algorithm(o)
             return
+        if o.kind == "quantities":
+            self._quantities(o)
+            return
         if o.kind in OUT_OF_TEXT:
             self._take_out(o, i)
             return
@@ -1400,6 +1405,22 @@ class Converter:
             self._out.append(f"[{num}]{{.ln depth=\"{bars.count('|')}\"}}{self.inline(text, o.start + 1 + j)}{cm}")
             self._out.append("")
         self._out.append(o.close)
+
+    def _open_quantities(self, o: _Open, name, k, i):
+        if self.role != "back":
+            self.fault(i, "S004", "a quantities block belongs in a file of 99-back/")
+        if name or o.attrs:
+            self.fault(i, "S004", "a quantities block has no title and no attributes: write ::: quantities")
+
+    def _quantities(self, o: _Open):
+        """The table of the quantities of the volume, in place of the empty block."""
+        if any(ln.strip() for ln in o.body):
+            self.fault(o.start, "S004", "a quantities block is empty: phb fills it from quantities.yaml")
+        if self.collect or self.role != "back":
+            return
+        got = self.quantities() if self.quantities is not None else ""
+        if got:
+            self._out += ["", got]
 
     def _take_out(self, o: _Open, i: int):
         """Convert a solution, a hint or an answer for the appendix or the end of the chapter."""

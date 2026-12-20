@@ -243,11 +243,16 @@ class Scope(dims.Ctx):
         return self._local(key) or [n.meaning for n in ns if not n.local]
 
     def _entries(self, key: str, meanings: list[str] | None = None) -> dims.Q | None:
+        """The dimensions of `key` at the place (`pick`)."""
+        es = self.pick(key, meanings)
+        return dims.Q(frozenset(e.dim for e in es)) if es else None
+
+    def pick(self, key: str, meanings: list[str] | None = None) -> list[Entry]:
         """The entries of `key` at the place. A meaning local to the chapter in the notation comes first, then an
         entry of quantities.yaml whose home is the chapter, then a meaning of the whole shelf."""
         es = self.qs.by_key.get(key)
         if not es:
-            return None
+            return []
         chapter = [e for e in es if "/" in e.home and self._in(e.home)]
         if meanings and chapter and not self._local(key):
             meanings = None
@@ -260,7 +265,7 @@ class Scope(dims.Ctx):
         else:
             es = ([e for e in es if e.home.split("/")[0] in self.volumes]
                   or [e for e in es if shelf_of(e.home) == self.shelf] or es)
-        return dims.Q(frozenset(e.dim for e in es))
+        return es
 
     def symbol(self, key: str, base: str, text: str) -> dims.Q | None:
         """The symbol `key` first, then its letter `base`: an entry of quantities.yaml, else a constant. A letter of the
@@ -406,3 +411,131 @@ def check_volume(book, v: Volume, diags: Diags, qs: Quantities | None = None) ->
                         "U003": "each side of a relation and each term of a sum has one dimension",
                         "U004": "the argument of a function, and an exponent, are pure numbers"}[code]
                 constants.say(diags)(f.rel, fm.line, 1, code, msg, hint)
+
+
+# ------------------------------------------------------------------ the appendix of the quantities
+# A file of 99-back/ asks for the table with an empty block:
+#
+#     ::: quantities
+#     :::
+#
+# The build fills it with the entries of quantities.yaml that the volume uses, grouped by chapter. An entry whose home
+# is a chapter of the volume is in that chapter. An entry whose home is a volume is in the chapter whose formulas use
+# it first, where the symbol has that one entry (a symbol with more than one entry at the place picks none), when
+# the home is the volume or one of its prerequisites. In a
+# chapter the entries keep the order of quantities.yaml. The columns are the symbol, the name, the SI unit
+# and the dimension. In a translated book the name comes from i18n/<folder>/quantities.yaml, a map from the English
+# name to the name in the language; else from the glossary of the language (i18n/<folder>/glossary.yaml), for the
+# whole name or for each of its parts between semicolons; else it is the English name in italics, as the glossary
+# does for a term with no word in the language.
+
+class _Uses(Scope):
+    """A scope that keeps the entries of a volume home that it gives, when a symbol has one entry at the place."""
+
+    def __init__(self, qs: Quantities, place: str, volumes: set[str]):
+        super().__init__(qs, place, volumes)
+        self.used: list[Entry] = []
+
+    def pick(self, key: str, meanings: list[str] | None = None) -> list[Entry]:
+        es = super().pick(key, meanings)
+        if len(es) == 1 and "/" not in es[0].home and es[0].home in self.volumes:
+            self.used += es
+        return es
+
+
+def used(book, v: Volume, qs: Quantities) -> list[tuple[object, list[Entry]]]:
+    """The chapters of `v` with the entries of quantities.yaml that each one brings in."""
+    vols = closure(book.volumes, v.code)
+    expand = book.notation.expand
+    order = {(e.key, e.home): k for k, e in enumerate(qs.entries)}
+    seen: set[tuple[str, str]] = set()
+    out = []
+    for ch in v.chapters:
+        place = f"{v.code}/{ch.folder}"
+        got: list[Entry] = [e for e in qs.entries if e.home == place]
+        scope = _Uses(qs, place, vols)
+        texs = dict.fromkeys(fm.tex.strip() for f in ch.files + ([ch.solutions] if ch.solutions else [])
+                             for fm in formulas(f.body, f.line0))
+        for tex in texs:
+            scope.faults = []
+            dims.read(expand(f"$${tex}$$")[2:-2], scope)
+        got += scope.used
+        new = {}
+        for e in got:
+            if (e.key, e.home) not in seen:
+                new[e.key, e.home] = e
+        seen |= set(new)
+        if new:
+            out.append((ch, sorted(new.values(), key=lambda e: order[e.key, e.home])))
+    return out
+
+
+def _yaml(path: str):
+    try:
+        return yaml.safe_load(open(path, encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return None
+
+
+def names(root: str, folder: str) -> dict[str, str]:
+    """The names of the quantities in a language, by the English name: i18n/<folder>/quantities.yaml first, then
+    the terms of i18n/<folder>/glossary.yaml, both by the English name in lower case."""
+    out: dict[str, str] = {}
+    data = _yaml(os.path.join(root, "i18n", folder, "glossary.yaml"))
+    items = data.get("entries") if isinstance(data, dict) else data
+    for e in items if isinstance(items, list) else []:
+        if isinstance(e, dict) and e.get("en") and e.get(folder):
+            out[str(e["en"]).strip().lower()] = str(e[folder]).strip()
+    own = _yaml(os.path.join(root, "i18n", folder, "quantities.yaml"))
+    for k, val in (own.items() if isinstance(own, dict) else []):
+        if val not in (None, ""):
+            out[str(k).strip().lower()] = str(val).strip()
+    return out
+
+
+def name_in(name: str, table: dict[str, str] | None) -> str:
+    """The name of a quantity in the language of `table` (None for English): the whole name, else each part between
+    semicolons, else the English name in italics."""
+    if table is None:
+        return name
+    got = table.get(name.strip().lower())
+    if got:
+        return got
+    parts = [p.strip() for p in name.split(";")]
+    if len(parts) > 1 and all(p.lower() in table for p in parts):
+        return "; ".join(table[p.lower()] for p in parts)
+    return f"*{name}*"
+
+
+def dim_tex(d: dims.Dim) -> str:
+    """The LaTeX of a dimension, in the sans serif letters of ISO 80000: \\mathsf{M}\\,\\mathsf{L}^{2}... 1 for a pure
+    number."""
+    parts = []
+    for name, e in zip(dims.BASE, d, strict=True):
+        if not e:
+            continue
+        sym = r"\mathsf{\Theta}" if name == "Θ" else rf"\mathsf{{{name}}}"
+        parts.append(sym if e == 1 else f"{sym}^{{{e}}}")
+    return r"\,".join(parts) or "1"
+
+
+def unit_tex(unit: str) -> str:
+    """The LaTeX of the SI unit of an entry; 1 for a pure number."""
+    try:
+        return dims.parse_unit(unit).tex or "1"
+    except ValueError:
+        return rf"\text{{{unit}}}"
+
+
+def appendix(groups: list[tuple[object, list[Entry]]], s, title, table: dict[str, str] | None) -> str:
+    """The Markdown of the table of the quantities: one heading and one table for each chapter. `title(ch)` gives the
+    title of a chapter, `s` the fixed words, and `table` the names in the language (None for English)."""
+    out = []
+    for ch, es in groups:
+        out.append(f"### {s('quantities.chapter', num=ch.num, title=title(ch))} {{.unnumbered}}\n")
+        rows = [f"| {s('quantities.symbol')} | {s('quantities.name')} | {s('quantities.unit')} | "
+                f"{s('quantities.dimension')} |", "| :--- | :------------ | :--- | :--- |"]
+        for e in es:
+            rows.append(f"| ${e.symbol}$ | {name_in(e.name, table)} | ${unit_tex(e.unit)}$ | ${dim_tex(e.dim)}$ |")
+        out.append("\n".join(rows) + "\n")
+    return "\n".join(out)

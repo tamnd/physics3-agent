@@ -556,3 +556,89 @@ def test_dv_is_an_element_of_volume(tex, codes):
     """dV is an element of volume also when V is the electric potential: dm = \\rho\\,dV."""
     assert faults(tex) == codes
 
+
+
+# ------------------------------------------------------------------ the appendix of the quantities
+BACK = "content/Y1-counting/99-back/quantities.md"
+APPENDIX_QUANTITIES = """
+- {symbol: x, name: position, dim: L, unit: m, home: Y1}
+- {symbol: v, name: speed, dim: L T^-1, unit: m/s, home: Y1}
+- {symbol: m, name: mass, dim: M, unit: kg, home: Y1}
+- {symbol: k, name: spring constant, dim: M T^-2, unit: N/m, home: Y1/01-small-numbers}
+- {symbol: \\theta, name: angle; phase, dim: 1, unit: rad, home: Y1}
+- {symbol: T, name: temperature, dim: Theta, unit: K, home: Y1}
+"""
+
+
+def test_the_cells_of_the_table():
+    assert quantities.dim_tex(dims.parse_dim("M L^2 T^-2")) == r"\mathsf{L}^{2}\,\mathsf{M}\,\mathsf{T}^{-2}"
+    assert quantities.dim_tex(dims.parse_dim("Theta")) == r"\mathsf{\Theta}"
+    assert quantities.dim_tex(dims.parse_dim("L^1/2")) == r"\mathsf{L}^{1/2}"
+    assert quantities.dim_tex(dims.ONE) == "1"
+    assert quantities.unit_tex("m/s") == dims.parse_unit("m/s").tex
+    assert quantities.unit_tex("1") == "1"
+    table = {"speed": "tốc độ", "angle": "góc", "phase": "pha"}
+    assert quantities.name_in("speed", None) == "speed"
+    assert quantities.name_in("Speed", table) == "tốc độ"
+    assert quantities.name_in("angle; phase", table) == "góc; pha"
+    # a name with no word in the language stays English, in italics (the rule of the glossary)
+    assert quantities.name_in("angle; mass", table) == "*angle; mass*"
+    assert quantities.name_in("mass", table) == "*mass*"
+
+
+def test_the_names_in_a_language(tmp_path):
+    root = make(str(tmp_path), {
+        "i18n/vi/glossary.yaml": "entries:\n  - {en: speed, vi: tốc độ, home: M1, source: GDPT 2018}\n"
+                                 "  - {en: Mass, vi: khối lượng, home: M1, source: GDPT 2018}\n",
+        "i18n/vi/quantities.yaml": "speed: tốc độ (của vật)\nangle: góc\nphase:\n"})
+    # the names of the language come first, then the glossary; an empty name counts for nothing
+    assert quantities.names(root, "vi") == {"speed": "tốc độ (của vật)", "mass": "khối lượng", "angle": "góc"}
+    assert quantities.names(root, "fr") == {}
+
+
+def test_the_entries_that_a_volume_uses(tmp_path):
+    body = "The speed is $v = x / t$, and $m$ is a mass.\n\n$$\nv = 2 x\n$$ {#eq:v}\n"
+    root = make(str(tmp_path), {"quantities.yaml": APPENDIX_QUANTITIES, SETS: page(body)})
+    book = Book(root)
+    v = book.volume("Y1")
+    got = quantities.used(book, v, quantities.load(root))
+    # the order of quantities.yaml; k has its home in the chapter, and T is not used
+    assert [(ch.num, [e.symbol for e in es]) for ch, es in got] == [(1, ["x", "v", "m", "k"])]
+    md = quantities.appendix(got, book.s, lambda ch: ch.title, None)
+    assert md.startswith("### Chapter 1: Small numbers {.unnumbered}\n\n| Symbol | Name | SI unit | Dimension |\n")
+    assert "| $v$ | speed | $" + dims.parse_unit("m/s").tex + r"$ | $\mathsf{L}\,\mathsf{T}^{-1}$ |" in md
+    assert quantities.appendix([], book.s, lambda ch: ch.title, None) == ""
+
+
+def test_a_quantities_block_in_the_back_matter(tmp_path):
+    back = "---\ntitle: Quantities\n---\n\nThe quantities of the volume.\n\n::: quantities\n:::\n"
+    root = make(str(tmp_path), {"quantities.yaml": APPENDIX_QUANTITIES, SETS: page("A speed $v$ and $x$."),
+                                BACK: back})
+    book = Book(root)
+    md = book.markdown(book.volume("Y1"))[0]
+    assert "| Symbol | Name | SI unit | Dimension |" in md and "| $v$ | speed |" in md
+    assert "::: quantities" not in md and "{.quantities" not in md
+    assert not [d for d in check(Book(root)) if d.code == "S004"]
+    # the block is empty, has no title, and belongs in a file of 99-back/
+    bad = {BACK: back.replace("::: quantities\n:::", "::: quantities (All)\nSome text.\n:::"),
+           SETS: page("A speed $v$.\n\n::: quantities\n:::\n")}
+    root = make(str(tmp_path / "bad"), {"quantities.yaml": APPENDIX_QUANTITIES, **bad})
+    got = sorted((d.path, d.msg) for d in check(Book(root)) if d.code == "S004")
+    assert got == [(SETS, "a quantities block belongs in a file of 99-back/"),
+                   (BACK, "a quantities block has no title and no attributes: write ::: quantities"),
+                   (BACK, "a quantities block is empty: phb fills it from quantities.yaml")]
+    # without quantities.yaml the block gives nothing
+    root = make(str(tmp_path / "none"), {SETS: page("A speed $v$."), BACK: back})
+    book = Book(root)
+    assert "| Symbol |" not in book.markdown(book.volume("Y1"))[0]
+
+
+def test_z0_has_the_table_of_its_quantities_in_english_and_vietnamese():
+    book = Book(Z0)
+    md = book.markdown(book.volume("Z0"))[0]
+    assert "| Symbol | Name | SI unit | Dimension |" in md
+    assert "| $n$ | an integer | $1$ | $1$ |" in md
+    vi = Book(Z0, "vi")
+    md = vi.markdown(vi.volume("Z0"))[0]
+    assert "| Ký hiệu | Tên | Đơn vị SI | Thứ nguyên |" in md and "### Chương 1: " in md
+    assert "| $n$ | một số nguyên | $1$ | $1$ |" in md

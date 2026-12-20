@@ -18,3 +18,8 @@ The squares of the whole numbers from $1$ to $12$, with the odd number that each
 | 10 | 100 | 19 |
 | 11 | 121 | 21 |
 | 12 | 144 | 23 |
+
+The quantities of the volume, from `quantities.yaml`, by the chapter that uses each one first:
+
+::: quantities
+:::
