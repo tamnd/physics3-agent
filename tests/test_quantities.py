@@ -662,10 +662,17 @@ def faults_in_order(*texs: str, place: str = "Y1/02-other") -> list[list[str]]:
     ((r"U = U(2x)", r"F = -U'"), [[], ["U003"]]),
     ((r"U = U(t)", r"F = -U'"), [[], ["U003"]]),
     ((r"v = v(t)", r"v' = v", r"a = v'"), [[], [], []]),
+    ((r"F = -U'\left(1 + \frac{x}{x}\right)",), [["U003"]]),
+    ((r"U = U(x)", r"F = -U'\left(1 + \frac{x}{x}\right)"), [[], []]),
+    ((r"U = U(x)", r"F = -U'(t)"), [[], ["U003"]]),
+    ((r"F = (x U)''",), [["U003"]]),
+    ((r"U = U(x)", r"F = (x U)''"), [[], []]),
+    ((r"U = U(x)", r"F = (x v)''"), [[], ["U003"]]),
 ])
 def test_a_prime_after_a_function_of_one_variable(texs, codes):
     """When the file used U before as U(x), or U(x, t), U' and U'' with no argument can be its derivatives by x. They
-    can still be a value of U, as v' is a value of v."""
+    can still be a value of U, as v' is a value of v. U' before a bracket that is not one symbol can also be U' times
+    the bracket, and a prime after a bracket with U in it, as (x U)'', can be a derivative by x."""
     assert faults_in_order(*texs) == codes
 
 
@@ -680,6 +687,22 @@ def test_a_prime_after_a_function_of_one_variable(texs, codes):
 def test_the_real_and_the_imaginary_part(tex, codes):
     """\\mathrm{Re} and \\operatorname{Im} before a factor are the real and the imaginary part, with the dimension of
     the factor. \\mathrm{Re} with no factor after it is a symbol, as the Reynolds number."""
+    assert faults(tex) == codes
+
+
+@pytest.mark.parametrize("tex, codes", [
+    (r"OB = v t", []),
+    (r"OP = OB\cos\theta", []),
+    (r"OB^2 = x^2 + h^2", []),
+    (r"OB = t", ["U003"]),
+    (r"FT = x", ["U003"]),
+    (r"O = x", ["U002"]),
+    (r"O B = x", ["U002", "U002"]),
+    (r"OB_1 = x", ["U002", "U002"]),
+])
+def test_a_segment_between_two_points(tex, codes):
+    """OB in a figure: two or three capital letters with no space, one of which has no entry, are a length. FT, with
+    an entry for each letter, is still a product."""
     assert faults(tex) == codes
 
 

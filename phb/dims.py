@@ -565,6 +565,7 @@ class Ctx:
     faults: list = field(default_factory=list)        # (code, message)
     values: bool = False                              # read the numbers too
     args: dict = field(default_factory=dict)          # the variable of a function, by key: x of X(x), r of psi(r, t)
+    used: list = field(default_factory=list)          # the variables of the functions read, for a prime: (r\psi)''
 
     def symbol(self, key: str, base: str, text: str) -> Q | None:
         return None
@@ -811,6 +812,7 @@ class _Reader:
 
     def factor(self, stop: tuple[str, ...] = ()) -> Q:
         first = self.peek()
+        used = len(self.ctx.used)
         q = self.primary(stop)
         if first is not None and first.text == "[":
             self._limits()
@@ -825,7 +827,10 @@ class _Reader:
                 self.k += 1
                 self.group_tokens()           # a subscript of a bracket or a function: a name, no value
             elif t.text == "'":
-                self.k += 1
+                n = self._modifiers()
+                if first is not None and first.text == "(" and q.dims is not None:
+                    # (r\psi)'': the derivative of the bracket by the variable of a function in it, as r of psi(r, t)
+                    q = Q(q.dims | frozenset(d / x**n for d in q.dims for v in self.ctx.used[used:] for x in v), None)
             elif t.text == "!":
                 self.k += 1
                 self._need_pure(q, "the factorial")
@@ -1014,7 +1019,22 @@ class _Reader:
                 return Q.of(ONE, math.e)            # e^{-t/\tau}: the number e
         if name == "d" and self._differential(t):
             return self.differential(element=True)
+        if (n := self._segment(name)) > 1:
+            self.k += n - 1
+            return Q.of(L)
         return self.lookup(name, "", t)
+
+    def _segment(self, name: str) -> int:
+        """OB, OP and OE in a figure: two or three capital letters with no space between them, one of which has no
+        entry, are the length of a line between two points, as O and B. The number of letters, 0 if they are not."""
+        run = [name]
+        while len(run) < 4 and (t := self.peek(len(run) - 1)) is not None and not t.space and t.kind == "ch" and \
+                _CAPITAL.fullmatch(t.text):
+            run.append(t.text)
+        nxt = self.peek(len(run) - 1)
+        if not 1 < len(run) < 4 or not _CAPITAL.fullmatch(name) or (nxt is not None and nxt.text in ("_", "'")):
+            return 0
+        return len(run) if not all(self.ctx.own(x) for x in run) else 0
 
     def _differential(self, t: Tok) -> bool:
         """A bare d is a differential before a symbol in an integral, after a space: \\int f\\,dx."""
@@ -1053,6 +1073,8 @@ class _Reader:
         if q is not None:
             return self._call(q)
         q = self.ctx.symbol(key, base_key, t.text)
+        if key in self.ctx.args:
+            self.ctx.used.append(self.ctx.args[key])
         if q is None:
             shown = key if not wrap else f"{wrap}{{{name}}}" + (f"_{sub}" if sub else "")
             self.ctx.fault("U002", f"the symbol {shown} is not in quantities.yaml")
@@ -1079,7 +1101,12 @@ class _Reader:
         a = self.whole(inner)
         if q.dims is None or a.dims is None:
             return ANY
-        return Q(frozenset(d / x**n for d in q.dims for x in a.dims), None)
+        dims = frozenset(d / x**n for d in q.dims for x in a.dims)
+        var = self.ctx.args.get(key) if key else None
+        if var is not None and not _variable(inner):
+            # \psi'\left(\frac{1}{r} - \frac{x^2}{r^3}\right): psi' by its variable r, times the bracket
+            dims |= frozenset(d / x**n * b for d in q.dims for x in var for b in a.dims)
+        return Q(dims, None)
 
     def _call(self, q: Q, key: str = "") -> Q:
         """x(t): the value of x at t, or x times (t). Both dimensions stay possible. When the first argument is one
@@ -1519,6 +1546,7 @@ def _split_commas(toks: list[Tok]) -> list[list[Tok]]:
     return out
 
 
+_CAPITAL = re.compile(r"[A-Z]")
 _VAR = re.compile(r"(?:\\(?:mathbf|boldsymbol|bm|vec)\{)?(?:[A-Za-z]|\\(?:" + "|".join(sorted(GREEK)) + r"))\}?")
 
 
