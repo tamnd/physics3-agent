@@ -153,8 +153,17 @@ _UNIT_TOKEN = re.compile(r"\s*(?:(\()|(\))|(/)|(\^\s*(?:\{\s*[+-]?\d+(?:/\d+)?\s
                          r"(°C|°|′|″|%|M_⊙|[A-Za-zµΩÅ]+|1(?![0-9])))")
 
 
+# the prefix macros of siunitx, as \micro in \qty{20}{\micro T}: each is the symbol of its prefix
+SI_PREFIX_MACROS = {"quetta": "Q", "ronna": "R", "yotta": "Y", "zetta": "Z", "exa": "E", "peta": "P", "tera": "T",
+                    "giga": "G", "mega": "M", "kilo": "k", "hecto": "h", "deca": "da", "deka": "da", "deci": "d",
+                    "centi": "c", "milli": "m", "micro": "µ", "nano": "n", "pico": "p", "femto": "f", "atto": "a",
+                    "zepto": "z", "yocto": "y", "ronto": "r", "quecto": "q"}
+_PREFIX_MACRO = re.compile(r"\\(" + "|".join(SI_PREFIX_MACROS) + r")(?![A-Za-z])\s*(?:\{\s*\}\s*)?")
+
+
 def _unit_text(s: str) -> str:
-    """The unit as plain symbols: \\mu is µ, \\Omega is Ω, a dot or \\cdot is a space."""
+    """The unit as plain symbols: \\mu and \\micro are µ, \\kilo is k, \\Omega is Ω, a dot or \\cdot is a space."""
+    s = _PREFIX_MACRO.sub(lambda m: SI_PREFIX_MACROS[m.group(1)], s)        # \micro T and \kilo{}m are µT and km
     s = re.sub(r"\\mu\s*(?:\{\s*\}\s*)?", "µ", s)        # \mu s and \mu{}s are µs
     for a, b in ((r"\cdot", " "), (r"\,", " "), (r"\;", " "), ("~", " "), ("*", " "), (r"\mu", "µ"), ("μ", "µ"),
                  (r"\Omega", "Ω"), (r"\ohm", "Ω"), ("ohm", "Ω"), ("Ohm", "Ω"), (r"^\circ", "°"), (r"^{\circ}", "°"),

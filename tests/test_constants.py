@@ -238,6 +238,14 @@ def test_the_faults_of_const_and_qty(tmp_path):
     # without constants.yaml each \const is a fault
     root = make(str(tmp_path / "b"), {SETS: page("Light runs at \\const{c}.")})
     assert faults(root) == [("U007", 19)]
+    # U005 and U007 are faults while the other units codes are warnings: expand leaves the macro, and TeX stops
+    assert {d.level for d in check(Book(root)) if d.code == "U007"} == {"fault"}
+    body = "A field of \\qty{20}{\\micro T}, \\qty{20}{\\micro X} and $B = \\qty{5}{\\milli\\tesla}$.\n"
+    root = make(str(tmp_path / "c"), {"constants.yaml": CONSTANTS, SETS: page(body)})
+    got = [d for d in check(Book(root)) if d.code == "U005"]
+    assert [(d.level, d.line) for d in got] == [("fault", 19), ("fault", 19)]
+    md = Book(root).markdown(Book(root).volume("Y1"))[0]
+    assert r"$20\ \mu\mathrm{T}$" in md and r"\qty{20}{\micro X}" in md
 
 
 def test_the_faults_of_constants_yaml(tmp_path):
