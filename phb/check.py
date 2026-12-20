@@ -24,7 +24,7 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
    the program of a simulation, the link of a misconception, and the date and the sources of a state; and
    the units check of quantities.py (U001 for quantities.yaml, U002 to U004 for the formulas), and the checks of
    constants.py (U005 for \\qty, U006 for constants.yaml, U007 for \\const, U008 for a constant typed by hand),
-   the check of the examples and estimates of examples.py (N001 to N003), and the safety check of the labs of
+   the check of the examples and estimates of examples.py (N001 to N004), and the safety check of the labs of
    safety.py (H001 to H003): a safety block in each home lab, an adult where the lab needs one, and nothing from the
    never list.
 5. A dry run of the web reader of reader.py on the same volumes, in English and in each language of the site, as

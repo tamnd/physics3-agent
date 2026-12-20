@@ -109,6 +109,8 @@ RULES = (
          "block"),
     Rule("N002", FAULT, "Each printed result of an example is the computed one at the printed precision"),
     Rule("N003", FAULT, "Each printed result of an estimate is within a factor of 3 of the computed one"),
+    Rule("N004", WARNING, "A printed value with = of a symbol that the block computed, in the same unit, that is not "
+         "the computed value is a new value of the symbol, marked with an allow, and not a wrong restatement"),
 
     Rule("L001", "fault, warning", "Each formal statement has a tie in `book.json` or a reason `lean=\"none: ...\"`: "
          "a warning when there is neither, a fault for an empty reason or for a tie and a reason"),

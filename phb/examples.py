@@ -40,7 +40,11 @@ The codes:
   for an unknown: phb does not check them, because their symbols are the unknowns, as s in
   $s^3 - 3s = 0$, and not the values that the block gave them before;
 - N002: a printed result of an example that is not the computed one at the printed precision;
-- N003: a printed result of an estimate that is not within a factor of 3 of the computed one.
+- N003: a printed result of an estimate that is not within a factor of 3 of the computed one;
+- N004, a warning at all times: a new value of a symbol, a printed value with = after a result of the symbol, in the
+  unit of its last printed value, that is not that value. phb takes it as a new value, which holds from there, as B
+  of another string. A wrong restatement of the result looks the same, so phb says so, and the writer marks a true
+  new value with `phb:allow N004` and a reason.
 """
 
 from __future__ import annotations
@@ -62,7 +66,9 @@ _QTY = re.compile(r"^\\qty\s*\{((?:[^{}]|\{[^{}]*\})*)\}\s*\{(.*)\}$", re.S)
 _HINTS = {"N001": "give each input in the block as $x = \\qty{value}{unit}$, or write the formula in a form that phb "
                   "reads",
           "N002": "compute the result again from the inputs of the block, and round it only at the end",
-          "N003": "an estimate is within a factor of 3 of the value that its inputs give"}
+          "N003": "an estimate is within a factor of 3 of the value that its inputs give",
+          "N004": "if this is the result again, compute it again; if it is a new value of the symbol, say so with "
+                  "`<!-- phb:allow N004 reason -->`"}
 
 
 @dataclass
@@ -302,6 +308,8 @@ def _new_value(r: dims.Result, shown: list[Printed], ref: dims.Q, unit: str | No
     rounded: phb checks both."""
     if ref.val is None or any(rel != "=" for rel in r.rels) or any(p.unit.tex != unit for p in shown):
         return False
+    if ref.dims is not None and any(p.unit.dim not in ref.dims for p in shown):
+        return False                    # another dimension: the business of the units check (U003)
     return not all(_matches(ref, p) for p in shown)
 
 
@@ -312,12 +320,16 @@ def _result(r: dims.Result, estimate: bool, scope: Values) -> list[tuple[str, st
     first = 1 if key is not None else 0
     shown = [printed(t) for t in r.side_tex]
     ref: dims.Q | None = None
+    faults: list[tuple[str, str]] = []
     if key is not None and key in scope.results and all(p is not None for p in shown[1:]):
         ref = scope.known[key]          # v \approx \qty{20}{m/s} after the result v = ...: the result again
         if not estimate and _new_value(r, shown[1:], ref, scope.units.get(key)):
-            ref = None                  # B = 3.5 \times 10^{-4} after B = ... = 7.2 \times 10^{-4}: a new value
+            # B = 3.5 \times 10^{-4} after B = ... = 7.2 \times 10^{-4}: a new value, or a wrong restatement
+            p = shown[-1]
+            faults.append(("N004", f"{r.side_tex[0].strip()} gets a new value here: {p.text} after "
+                                   f"{_show(_in_unit(ref, p), p)}"))
+            ref = None
     missing = [k for k in scope.missing if k != key]
-    faults: list[tuple[str, str]] = []
     for i in range(first, len(r.sides)):
         q = r.sides[i]
         if shown[i] is None:
@@ -380,7 +392,8 @@ def blocks(fs: list[quantities.Formula]) -> list[tuple[str, list[quantities.Form
 
 
 def check_volume(book, v: Volume, diags: Diags, qs: quantities.Quantities | None = None) -> None:
-    """N001 to N003 at the line of each result of the example and estimate blocks of `v`."""
+    """N001 to N004 at the line of each result of the example and estimate blocks of `v`. N004 is a warning at all
+    times."""
     if qs is None or quantities.natural(book.root, v):
         return
     vols = closure(book.volumes, v.code)
@@ -392,5 +405,5 @@ def check_volume(book, v: Volume, diags: Diags, qs: quantities.Quantities | None
         for kind, fs in blocks(quantities.formulas(f.body, f.line0)):
             scope = Values(qs, place, vols)
             for line, code, msg in check_block(fs, kind == "estimate", scope, expand):
-                constants.say(diags)(f.rel, line, 1, code, msg, _HINTS[code])
+                (diags.warn if code == "N004" else constants.say(diags))(f.rel, line, 1, code, msg, _HINTS[code])
 
