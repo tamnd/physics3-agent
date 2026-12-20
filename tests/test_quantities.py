@@ -616,20 +616,21 @@ def test_a_d_alone_over_a_number_is_a_symbol(tmp_path):
 def test_the_units_are_warnings_until_v0_2_0(tmp_path, monkeypatch, fault):
     """U001 to U008 and N001 to N003 are warnings while the writers convert the text; the commit of phb v0.2.0 sets
     constants.UNITS_ARE_FAULTS and makes them faults. U005 and U007 are faults at all times: phb cannot write the
-    macro, and TeX stops on it."""
+    macro, and TeX stops on it. N004, a new value of a symbol, is a warning at all times."""
     from phb import constants
     monkeypatch.setenv("PHB_NO_CHECK_CACHE", "1")
     monkeypatch.setattr(constants, "UNITS_ARE_FAULTS", fault)
     body = ("::: example ex:drop (A drop)\nA stone falls through $h = \\qty{20.0}{m}$, with $g = \\qty{9.81}{m/s^2}$."
-            "\n$$\nv = \\sqrt{2 g h} = \\qty{19.0}{m/s}\n$$\n:::\n\n$$\nE = m c\n$$ {#eq:wrong}\n\n"
+            "\n$$\nv = \\sqrt{2 g h} = \\qty{19.0}{m/s}\n$$\nA new value is "
+            "$v = \\qty{25.0}{m/s}$.\n:::\n\n$$\nE = m c\n$$ {#eq:wrong}\n\n"
             "Here \\const{nothing}, \\qty{3}{furlongs} and $G = 6.674\\times 10^{-11}$.\n")
     consts = CONSTANTS + "bad:\n  symbol: b\n"
     root = make(str(tmp_path), {"quantities.yaml": QUANTITIES + "- {symbol: q}\n", "constants.yaml": consts,
                                 SETS: page(body)})
     got = sorted((d.code, d.level) for d in check(Book(root)) if d.code[0] in "NU")
     level = "fault" if fault else "warning"
-    assert got == [(c, "fault" if c in ("U005", "U007") else level)
-                   for c in ("N002", "U001", "U003", "U005", "U006", "U007", "U008")]
+    assert got == [(c, "fault" if c in ("U005", "U007") else "warning" if c == "N004" else level)
+                   for c in ("N002", "N004", "U001", "U003", "U005", "U006", "U007", "U008")]
 
 
 @pytest.mark.parametrize("tex, codes", [
