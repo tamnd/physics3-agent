@@ -48,7 +48,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from . import constants, dims, quantities
+from . import constants, dims, notation, quantities
 from .concepts import closure
 from .content import Volume
 from .diag import Diags
@@ -120,21 +120,34 @@ class Values(quantities.Scope):
         return key in self.known or key in self.later or key in self.vectors or super().own(key)
 
     def symbol(self, key: str, base: str, text: str) -> dims.Q | None:
-        if key in self.vectors:
+        # a bold symbol takes its own value first (\boldsymbol{\ell} = \ell\hat{\mathbf{x}}), else that of its letter
+        bold = quantities.bold_key(key) if text in quantities.BOLD else None
+        mine = bold if bold is not None and (bold in self.known or bold in self.later or bold in self.vectors) else key
+        if mine in self.vectors:
             self.vec = True                 # phb does not compute with vectors: no value, and no N001
-            q = self.known.get(key) or super().symbol(key, base, text)
+            q = self.known.get(mine) or super().symbol(key, base, text)
             return None if q is None else dims.Q(q.dims, None)
-        if key in self.known:
-            return self.known[key]
+        if mine in self.known:
+            return self.known[mine]
         q = super().symbol(key, base, text)
-        if (q is None or q.val is None) and key in self.later:
-            return self.later[key]
-        c = self.qs.constants.get(DEFAULTS.get(key, ""))
+        if (q is None or q.val is None) and mine in self.later:
+            return self.later[mine]
+        c = self.qs.constants.get(DEFAULTS.get(key, "")) or self._named(key, text)
         if (q is None or q.val is None) and c is not None:
-            return dims.Q(c.q.dims, c.q.val)    # g with no input in the block: \const{g}
+            return dims.Q(c.q.dims, c.q.val)    # g or e with no input in the block: \const{g}, \const{e}
         if (q is None or q.val is None) and key not in self.missing:
             self.missing.append(key)
         return q
+
+    def _named(self, key: str, text: str) -> constants.Constant | None:
+        """The constant with the symbol `key` when each entry of `key` at the place names it: e, the entry "elementary
+        charge" of E1, is the constant e."""
+        c = self.qs.const_by_symbol.get(key)
+        if c is None:
+            return None
+        bold = text in quantities.BOLD
+        es = self.pick(key, self.meanings(key, bold), bold)
+        return c if es and all(notation.same_meaning(e.name, c.name) for e in es) else None
 
     def change(self, key: str, base: str) -> float | None:
         """The value of a change as \\Delta t, when the block gives it: $\\Delta t = \\qty{2.5}{s}$."""
@@ -175,14 +188,33 @@ _CHANGE = re.compile(r"^\s*\\(Delta|delta)(?![a-zA-Z])\s*(.+)$", re.S)
 
 
 def _key(tex: str) -> str | None:
-    """The key of a left side that is one symbol, or a change of one symbol as \\Delta t (key `\\Delta t`)."""
+    """The key of a left side that is one symbol, or a change of one symbol as \\Delta t (key `\\Delta t`). A bold
+    symbol is not its plain letter: \\boldsymbol{\\ell} = \\ell\\hat{\\mathbf{x}} is not a result for \\ell."""
     m = _CHANGE.match(tex)
     try:
         if m:
             return f"\\{m.group(1)} {dims.symbol_key(m.group(2))[0]}"
-        return dims.symbol_key(tex)[0]
+        key = dims.symbol_key(tex)[0]
     except ValueError:
         return None
+    return quantities.bold_key(key) if quantities.is_bold(tex) else key
+
+
+_GM = re.compile(r"^\s*G\s*(.+)$", re.S)
+
+
+def _mass_parameter(r: dims.Result, scope: Values) -> tuple[str, dims.Q] | None:
+    """$GM_E = \\const{GM_E}$ or $GM = \\qty{3.986e14}{m^3/s^2}$: an input of the mass M_E, the value over the
+    constant G, so that GM_E in a later formula has the value of the block."""
+    m = _GM.match(r.side_tex[0])
+    side = r.side_tex[1].lstrip()
+    if not m or not (printed(side) is not None or side.startswith("\\const")):
+        return None
+    key = _key(m.group(1))
+    g, q = scope.const("G"), r.sides[1]
+    if key is None or g is None or not g.val or q.val is None or g.dims is None or q.dims is None:
+        return None
+    return key, dims.Q(frozenset(d / e for d in q.dims for e in g.dims), q.val / g.val)
 
 
 def _later(fs: list[quantities.Formula], scope: Values, expand) -> dict[str, dims.Q]:
@@ -196,6 +228,10 @@ def _later(fs: list[quantities.Formula], scope: Values, expand) -> dict[str, dim
             scope.faults, scope.missing = [], []
             for r in dims.read(s, scope) or []:
                 key = _key(r.side_tex[0]) if r.side_tex else None
+                if key is None and len(r.sides) == 2 and r.rels[0] in _EXACT | _ROUGH:
+                    mass = _mass_parameter(r, scope)
+                    if mass is not None:
+                        inputs.setdefault(*mass)
                 if key is None or len(r.sides) < 2:
                     continue
                 if len(r.sides) == 2 and vector(r.side_tex[1]) and r.rels[0] in _EXACT | _ROUGH:

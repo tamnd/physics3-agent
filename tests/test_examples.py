@@ -88,6 +88,39 @@ def test_a_new_input_holds_from_where_it_is():
     assert run(md) == []        # g with no input is the constant g
 
 
+def test_a_symbol_whose_entry_names_a_constant_is_the_constant(tmp_path):
+    """e has the entry "elementary charge" in Y1, as in E1: with no input in the block it is the constant e. Where its
+    entry is another quantity (the coefficient of restitution of Y2), it has no value."""
+    entries = QUANTITIES + "- {symbol: e, name: elementary charge, dim: T I, unit: C, home: Y1}\n" \
+        "- {symbol: e, name: coefficient of restitution, dim: 1, unit: 1, home: Y2}\n"
+    q = quantities.load(make(str(tmp_path), {"quantities.yaml": entries, "constants.yaml": CONSTANTS}))
+    md = ("::: example ex:push (A push)\nA field of $\\qty{2.0e3}{V/m}$ pushes an electron with "
+          "$F = e \\times \\qty{2.0e3}{V/m} = \\qty{%s}{N}$.\n:::\n")
+
+    def run_at(text: str, place: str, volumes: set[str]) -> list[str]:
+        out = []
+        for _, fs in examples.blocks(quantities.formulas(text, 1)):
+            scope = examples.Values(q, place, volumes)
+            out += [code for _, code, _ in examples.check_block(fs, False, scope, lambda s: s)]
+        return out
+
+    assert run_at(md % "3.2e-16", "Y1/02-other", {"Y1"}) == []
+    assert run_at(md % "3.0e-16", "Y1/02-other", {"Y1"}) == ["N002"]
+    assert run_at(md % "3.2e-16", "Y2/01-bounce", {"Y2"}) == ["N001"]
+
+
+def test_a_bold_left_side_is_not_its_plain_letter():
+    """\\mathbf{v} = v\\hat{\\mathbf{y}} gives the vector, not a formula for the speed v: v stays the input of the
+    block, as \\ell of a span in E1/07 03-mag-force-on-wire."""
+    md = ("::: example ex:walk (A walk)\nA girl walks at $v = \\qty{1.5}{m/s}$ to the north, so "
+          "$\\mathbf{v} = v\\hat{\\mathbf{y}}$. In $t = \\qty{20}{s}$ she goes $x = v t = \\qty{%s}{m}$.\n:::\n")
+    assert run(md % "30") == []
+    assert run(md % "31") == [(2, "N002")]
+    # a plain left side with a formula is still a result, and the bold symbol takes the value of its letter
+    assert run(md.replace("$\\mathbf{v} = v\\hat{\\mathbf{y}}$", "$v = x/t$") % "30") == [(2, "N001")]
+    assert run(md.replace("v t =", "|\\mathbf{v}| t =") % "30") == []
+
+
 def test_g_with_no_input_is_the_constant_g():
     md = "::: example ex:fall (A fall)\nA ball falls for $t = \\qty{2.0}{s}$, so $v = g t = \\qty{%s}{m/s}$.\n:::\n"
     assert run(md % "19.6") == []
@@ -110,6 +143,26 @@ def test_a_product_of_brackets_and_a_quotient_of_values():
     assert run(md % "6.24 \\times 10^{11}") == []
     assert run(md % "\\qty{6.24e11}{}") == []
     assert run(md % "6.42 \\times 10^{11}") == [(3, "N002")]   # the line of the $$
+
+
+def test_a_perp_in_a_subscript_and_a_time_in_days():
+    """v_\\perp is a symbol, and 365.256\\ \\mathrm{d} is a time in days."""
+    md = ("::: example ex:perp (A part across)\nWith $\\omega = \\qty{20}{rad/s}$ and $r = \\qty{0.20}{m}$, "
+          "the part across is $v_\\perp = \\omega r = \\qty{%s}{m/s}$.\n:::\n")
+    assert run(md % "4.0") == []
+    assert run(md % "5.0") == [(2, "N002")]
+    md = ("::: example ex:mars (Mars)\nSo $T = 365.256\\ \\mathrm{d} \\times 1.880\\,81 = "
+          "\\qty{%s}{d}$.\n:::\n")
+    assert run(md % "686.98") == []
+    assert run(md % "668.98") == [(2, "N002")]
+
+
+def test_a_mass_parameter_is_an_input_of_the_mass():
+    """$GM = \\qty{3.986e14}{m^3/s^2}$ gives M the value GM/G, so GM in a later formula is the value of the block."""
+    md = ("::: example ex:orbit (An orbit)\nTake $GM = \\qty{3.986e14}{m^3/s^2}$ and $r = \\qty{7000}{km}$. Then "
+          "$v = \\sqrt{GM/r} = \\qty{%s}{m/s}$.\n:::\n")
+    assert run(md % "7.55e3") == []
+    assert run(md % "7.65e3") == [(2, "N002")]
 
 
 def test_an_input_after_the_result():

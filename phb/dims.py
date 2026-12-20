@@ -1077,10 +1077,15 @@ class _Reader:
                     self.whole(p)
             return Q(q.dims, None)
         a = self.whole(inner)
+        val = q
+        if self.at("^"):
+            self.k += 1                     # r(T'/T)^{2/3}: (r(T'/T))^{2/3}, or r times (T'/T)^{2/3}
+            exp = self.group_tokens()
+            val, a = self.power(q, exp), self.power(a, exp)
         prod = self._mul(q, a)
-        if q.dims is None or prod.dims is None:
+        if val.dims is None or prod.dims is None:
             return Q(None, prod.val)
-        return Q(q.dims | prod.dims, prod.val)
+        return Q(val.dims | prod.dims, prod.val)
 
     def symbol_only(self, marks: bool = True) -> tuple[str, str] | None:
         """For symbol_key: the key of the one symbol of the tokens, and the key of its letter. A dot, a bar, a hat, a
@@ -1162,6 +1167,8 @@ class _Reader:
                                   f"{mark} {base_key}{primes}" if mark else base_key + primes, t.text)
                     if q is not None:
                         return self._call(q)
+                if base_key == "e" and name in ("mathbf", "boldsymbol", "bm"):
+                    return self._call(Q.of(ONE))    # \mathbf{e}_1, \mathbf{e}'_r: a unit vector, not the charge e
                 q = self.ctx.symbol(key, base_key, t.text)
                 if q is None:
                     self.ctx.fault("U002", f"the symbol {key} is not in quantities.yaml")
@@ -1322,6 +1329,8 @@ class _Reader:
                     raw += "^{" + self._raw_group() + "}"
                 else:
                     self.k = k
+            if raw.strip() == "d" and t.text == r"\mathrm" and not self._starts_factor(()):
+                return parse_unit("d")      # 365.256\ \mathrm{d} \times 1.88: a d with nothing after it is the day
             if not is_unit_text(raw, t.text):
                 raise ValueError(raw)
             return parse_unit(raw)
@@ -1480,13 +1489,16 @@ class Result:
 
 
 def _has_sets(toks: list[Tok]) -> bool:
+    """Whether the statement has a sign of sets or logic at depth 0. A sign right after _ is a name, as L_\\perp and
+    F_\\parallel."""
     depth = 0
-    for x in toks:
+    for i, x in enumerate(toks):
         if x.text in ("{",):
             depth += 1
         elif x.text in ("}",):
             depth -= 1
-        elif depth == 0 and x.text in _SETS and x.text not in (r"\times",):
+        elif depth == 0 and x.text in _SETS and x.text not in (r"\times",) and \
+                not (i > 0 and toks[i - 1].text == "_"):
             return True
     return False
 

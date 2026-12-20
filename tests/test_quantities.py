@@ -463,10 +463,12 @@ def test_the_notation_of_the_shelf_comes_first(tmp_path):
     root = make(str(tmp_path / "shelf"), {**files, "notation/Y.yaml": NOTATION})
     q = quantities.load(root)
     assert [n.meaning for n in q.notes["Y"]["M"]] == ["mass; M for a large body"]
-    # a_0 is the Bohr radius without the notation, and an initial acceleration where the notation gives a
-    assert faults("v = a_0 t", root=bare) == ["U003"]
-    assert faults("v = a_0 t", root=root) == []
-    assert faults("x = a_0", root=root) == ["U003"]
+    # a_0 is the Bohr radius without the notation, and \mathbf{a}_0 an initial acceleration where the notation gives
+    # \mathbf{a}; the bold a of the notation does not give its meaning to the plain a
+    assert faults("\\mathbf{v} = \\mathbf{a}_0 t", root=bare) == ["U003"]
+    assert faults("\\mathbf{v} = \\mathbf{a}_0 t", root=root) == []
+    assert faults("\\mathbf{x} = \\mathbf{a}_0", root=root) == ["U003"]
+    assert faults("v = a_0 t", root=root) == ["U003"]
     # the meaning that the notation gives in the chapter picks the entry of k
     assert faults("k x = \\theta", root=bare) == ["U003"]
     assert faults("k x = \\theta", root=root) == []
@@ -487,6 +489,87 @@ def test_an_entry_of_the_chapter_comes_before_a_meaning_of_the_shelf(tmp_path):
     assert faults("\\omega = \\sqrt{k/m}", place="Y1/03-more", root=root) == []
     # the meaning local to Y1/02-other comes first
     assert faults("k x = \\theta", place="Y1/02-other", root=root) == []
+
+
+LOCAL = QUANTITIES + """
+- {symbol: m, name: magnetic moment of a current loop, dim: L^2 I, unit: A m^2, home: Y1/08-sources}
+- {symbol: c, name: distance from the centre of an ellipse to a focus, dim: L, unit: m, home: Y1/12-orbits}
+"""
+
+
+def test_an_entry_of_a_chapter_holds_in_that_chapter_only(tmp_path):
+    """m is a mass in Y1 and a magnetic moment in Y1/08-sources only, as m of E1/08-sources-of-field: in the chapters
+    before and after it m is the mass. An entry of a chapter does not hide a constant elsewhere: c is the distance to a
+    focus in Y1/12-orbits and the speed of light in the other chapters."""
+    root = make(str(tmp_path), {"quantities.yaml": LOCAL, "constants.yaml": CONSTANTS})
+    for place in ("Y1/02-other", "Y1/07-field/01-x", "Y1/13-late/02-y", "Y1"):
+        assert faults("m = F/a", place=place, root=root) == [], place
+        assert faults("x = c t", place=place, root=root) == [], place
+    assert faults("m = F/a", place="Y1/08-sources/01-loop", root=root) == ["U003"]
+    assert faults("m = \\qty{2}{A m^2}", place="Y1/08-sources/01-loop", root=root) == []
+    assert faults("m = \\qty{2}{A m^2}", place="Y1/13-late", root=root) == ["U003"]
+    assert faults("x = c t", place="Y1/12-orbits/01-kepler", root=root) == ["U003"]
+    assert faults("x = c", place="Y1/12-orbits/01-kepler", root=root) == []
+
+
+def test_a_bold_symbol_is_not_its_plain_letter(tmp_path):
+    """The notation of E gives \\mathbf{m} as the magnetic dipole moment in the whole shelf: that is not a meaning of
+    the plain m, which stays the mass in E1/07, as \\mathbf{m} stays a moment in E1/08 and in the other chapters. A
+    bold symbol with no meaning of its own takes those of its plain letter, as \\mathbf{B} of B (here the surface
+    tension of another shelf, not the bulk modulus of the shelf)."""
+    moment = "symbols:\n  - {latex: '\\mathbf{m}', meaning: magnetic moment, volume: Y1/08-sources, local: false}\n" \
+        "  - {latex: B, meaning: surface tension, volume: Y1, local: false}\n"
+    root = make(str(tmp_path), {"quantities.yaml": LOCAL + OTHER_SHELF, "constants.yaml": CONSTANTS,
+                                "notation/Y.yaml": moment})
+    q = quantities.load(root)
+    assert "m" not in q.notes["Y"] and [n.meaning for n in q.notes["Y"]["\\mathbf m"]] == ["magnetic moment"]
+    assert faults("m = F/a", place="Y1/07-field/02-motion", root=root) == []
+    assert faults("m = \\qty{2}{A m^2}", place="Y1/07-field/02-motion", root=root) == ["U003"]
+    assert faults("\\mathbf{m} = \\qty{2}{A m^2}", place="Y1/08-sources/01-loop", root=root) == []
+    assert faults("\\boldsymbol{m} = \\qty{2}{A m^2}", place="Y1/07-field/02-motion", root=root) == []
+    assert faults("\\mathbf{m} = F/a", place="Y1/08-sources/01-loop", root=root) == ["U003"]
+    assert faults("\\mathbf{B} = \\qty{2}{N/m}", place="Y1/07-field", root=root) == []
+    assert faults("\\mathbf{B} = p", place="Y1/07-field", root=root) == ["U003"]
+
+
+def test_an_entry_of_a_chapter_can_name_other_chapters_or_be_global(tmp_path):
+    """`chapters` lists the other chapters where an entry of a chapter holds, and `global: true` makes it hold
+    everywhere, as an entry of a volume. With no entry that holds at the place, an entry of another chapter is the
+    last resort."""
+    named = LOCAL.replace("home: Y1/08-sources}", "home: Y1/08-sources, chapters: [Y1/09-matter]}")
+    root = make(str(tmp_path / "named"), {"quantities.yaml": named, "constants.yaml": CONSTANTS})
+    assert faults("m = \\qty{2}{A m^2}", place="Y1/09-matter/01-x", root=root) == []
+    assert faults("m = F/a", place="Y1/09-matter/01-x", root=root) == ["U003"]
+    assert faults("m = F/a", place="Y1/10-after", root=root) == []
+    # an entry of a volume of another shelf does not hide the entries of the shelf, as sigma of E1 in M1/01
+    other = named + "- {symbol: \\sigma, name: charge per unit area, dim: L^-2 T I, unit: C/m^2, home: X1}\n" \
+        "- {symbol: \\sigma, name: mass per unit area, dim: M L^-2, unit: kg/m^2, home: Y1/05-five}\n"
+    root = make(str(tmp_path / "other"), {"quantities.yaml": other, "constants.yaml": CONSTANTS})
+    assert faults("\\sigma = \\qty{2}{kg/m^2}", place="Y1/02-other", root=root) == []
+    assert faults("\\sigma = \\qty{2}{C/m^2}", place="Y1/02-other", root=root) == ["U003"]
+    wide = QUANTITIES + "- {symbol: H, name: height of a tower, dim: L, unit: m, home: Y1/03-more}\n"
+    root = make(str(tmp_path / "wide"), {"quantities.yaml": wide, "constants.yaml": CONSTANTS})
+    assert faults("H = \\qty{3}{m}", place="Y1/05-five", root=root) == []
+    glob = LOCAL.replace("home: Y1/12-orbits}", "home: Y1/12-orbits, global: true}")
+    root = make(str(tmp_path / "global"), {"quantities.yaml": glob, "constants.yaml": CONSTANTS})
+    assert faults("x = c", place="Y1/02-other", root=root) == []
+    assert faults("x = c t", place="Y1/02-other", root=root) == ["U003"]
+
+
+@pytest.mark.parametrize("extra, ok", [
+    ("chapters: [Y1/09-matter, Y1/10-after]", True),
+    ("global: true", True),
+    ("chapters: Y1/09-matter", False),
+    ("chapters: [Y1]", False),
+    ("global: maybe", False),
+    ("scope: Y1", False),
+])
+def test_the_fields_chapters_and_global(tmp_path, extra, ok):
+    root = make(str(tmp_path), {"quantities.yaml": QUANTITIES + "- {symbol: m, name: magnetic moment, dim: L^2 I, "
+                                f"unit: A m^2, home: Y1/08-sources, {extra}}}\n", "constants.yaml": CONSTANTS})
+    d = Book(root).diags
+    quantities.load(root, d)
+    assert [x.code for x in d if x.code == "U001"] == ([] if ok else ["U001"])
 
 
 MARKED = """
@@ -654,3 +737,47 @@ def test_z0_has_the_table_of_its_quantities_in_english_and_vietnamese():
     md = vi.markdown(vi.volume("Z0"))[0]
     assert "| Ký hiệu | Tên | Đơn vị SI | Thứ nguyên |" in md and "### Chương 1: " in md
     assert "| $n$ | một số nguyên | $1$ | $1$ |" in md
+
+
+@pytest.mark.parametrize("tex, codes", [
+    (r"x = r\left( \frac{T}{\tau} \right)^{2/3}", []),
+    (r"x = r\left( \frac{T}{\tau} \right)^{2/3} t", ["U003"]),
+    (r"x^{2/3} = r(t)^{2/3}", []),
+    (r"x = r(t)", []),
+])
+def test_a_power_after_a_bracket_after_a_symbol(tex, codes):
+    """r(T'/T)^{2/3} is r(T'/T) to the power 2/3, or r times (T'/T)^{2/3}: the power of a product takes only the
+    bracket."""
+    assert faults(tex) == codes
+
+
+@pytest.mark.parametrize("tex, codes", [
+    (r"T = 365.256\ \mathrm{d} \times 1.880\,81", []),
+    (r"T = 2\ \mathrm{d}", []),
+    (r"v = 2\ \mathrm{d}", ["U003"]),
+    (r"x = \int v \, \mathrm{d}t", []),
+])
+def test_a_d_with_nothing_after_it_is_the_day(tex, codes):
+    """365.256\\ \\mathrm{d} is a time in days; \\mathrm{d}t is still a differential."""
+    assert faults(tex) == codes
+
+
+@pytest.mark.parametrize("tex, codes", [
+    (r"\mathbf{v} = v_1\mathbf{e}_1 + v_2\mathbf{e}'_2", []),
+    (r"\mathbf{x} = x\,\boldsymbol{e}_r", []),
+    (r"x = \mathbf{e}_1", ["U003"]),
+])
+def test_a_bold_e_is_a_unit_vector(tex, codes):
+    """\\mathbf{e}_1 and \\mathbf{e}'_2 are unit vectors with no dimension, not the elementary charge."""
+    assert faults(tex) == codes
+
+
+@pytest.mark.parametrize("tex, codes", [
+    (r"v_\perp = \omega r", []),
+    (r"v_\perp = \omega", ["U003"]),
+    (r"v_\parallel = v \cos\theta", []),
+])
+def test_a_perp_in_a_subscript_is_a_name(tex, codes):
+    """v_\\perp is a speed with a subscript, not a sign of geometry: phb reads the formula."""
+    assert faults(tex) == codes
+
