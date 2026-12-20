@@ -365,6 +365,8 @@ GREEK = {"alpha", "beta", "gamma", "delta", "epsilon", "varepsilon", "zeta", "et
          "Xi", "Pi", "Sigma", "Upsilon", "Phi", "Psi", "Omega", "hbar", "ell", "eth", "aleph"}
 _SAME = {"varepsilon": "epsilon", "vartheta": "theta", "varphi": "phi", "varrho": "rho", "varsigma": "sigma",
          "varkappa": "kappa"}
+# the real and the imaginary part, as \mathrm{Re} and \operatorname{Im}, before a factor: \mathrm{Re} alone is a symbol
+PARTS = {"Re", "Im"}
 FUNCS = {"sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "coth",
          "exp", "ln", "log", "lg", "arsinh", "arcosh", "artanh", "erf", "sgn", "sign"}
 RELATIONS = {"=": "=", r"\approx": "≈", r"\simeq": "≃", r"\sim": "~", r"\equiv": "≡", "<": "<", ">": ">",
@@ -562,6 +564,7 @@ class Ctx:
     quantity with a unit, and where the faults go."""
     faults: list = field(default_factory=list)        # (code, message)
     values: bool = False                              # read the numbers too
+    args: dict = field(default_factory=dict)          # the variable of a function, by key: x of X(x), r of psi(r, t)
 
     def symbol(self, key: str, base: str, text: str) -> Q | None:
         return None
@@ -1054,14 +1057,19 @@ class _Reader:
             shown = key if not wrap else f"{wrap}{{{name}}}" + (f"_{sub}" if sub else "")
             self.ctx.fault("U002", f"the symbol {shown} is not in quantities.yaml")
             q = ANY
-        return self._derivative(q, primes) if primes else self._call(q)
+        return self._derivative(q, primes, key) if primes else self._call(q, key)
 
-    def _derivative(self, q: Q, n: int) -> Q:
+    def _derivative(self, q: Q, n: int, key: str = "") -> Q:
         """U'(x) and U''(x) with no entry of their own: the derivatives of U by x, so U over x to the power n. A prime
-        with no argument, as v', is a value of the quantity of the letter."""
+        with no argument, as v', is a value of the quantity of the letter. When the file used the letter before as a
+        function of one variable, as X(x) or psi(r, t), X'' and psi' can also be its derivatives by that variable,
+        so both dimensions stay possible."""
         t = self.peek()
         if t is None or t.text != "(" or t.space:
-            return q
+            var = self.ctx.args.get(key) if key else None
+            if var is None or q.dims is None:
+                return q
+            return Q(q.dims | frozenset(d / x**n for d in q.dims for x in var), None)
         inner = self.balanced("(", ")")
         if len(_split_commas(inner)) > 1:
             for p in _split_commas(inner):
@@ -1073,19 +1081,26 @@ class _Reader:
             return ANY
         return Q(frozenset(d / x**n for d in q.dims for x in a.dims), None)
 
-    def _call(self, q: Q) -> Q:
-        """x(t): the value of x at t, or x times (t). Both dimensions stay possible."""
+    def _call(self, q: Q, key: str = "") -> Q:
+        """x(t): the value of x at t, or x times (t). Both dimensions stay possible. When the first argument is one
+        symbol, as in X(x) or psi(r, t), the file remembers it as the variable of the letter, for X'' and psi'."""
         t = self.peek()
         if t is None or t.text != "(" or t.space:
             return q
         inner = self.balanced("(", ")")
         parts = _split_commas(inner)
         if len(parts) > 1:
+            first = None
             for p in parts:
                 if p:
-                    self.whole(p)
+                    r = self.whole(p)
+                    first = r if first is None else first
+            if key and parts[0] and _variable(parts[0]) and first is not None and first.dims is not None:
+                self.ctx.args[key] = first.dims
             return Q(q.dims, None)
         a = self.whole(inner)
+        if key and _variable(inner) and a.dims is not None:
+            self.ctx.args[key] = a.dims
         val = q
         if self.at("^"):
             self.k += 1                     # r(T'/T)^{2/3}: (r(T'/T))^{2/3}, or r times (T'/T)^{2/3}
@@ -1192,6 +1207,8 @@ class _Reader:
             self.k += 1
             inner = self.group_tokens()
             word = "".join(x.text for x in inner).strip()
+            if word in PARTS and self._starts_factor(stop):
+                return self.part(stop)
             if name == "operatorname" or word in FUNCS:
                 return self.function(word)
             if word == "d":
@@ -1211,6 +1228,9 @@ class _Reader:
         if name in FUNCS:
             self.k += 1
             return self.function(name)
+        if name in PARTS:
+            self.k += 1
+            return self.part(stop) if self._starts_factor(stop) else ANY
         if name in ("frac", "dfrac", "tfrac", "cfrac"):
             self.k += 1
             nxt = self.peek()
@@ -1434,6 +1454,12 @@ class _Reader:
         r = self.sub(toks)
         return r.whole(toks)
 
+    def part(self, stop) -> Q:
+        """Re z and Im z, as \\mathrm{Re}\\,e^{i\\omega t} and \\operatorname{Re}(\\tilde{x}e^{i\\omega t}): the real
+        and the imaginary part have the dimension of z."""
+        q = self.term(stop)
+        return Q(q.dims, None)
+
     def function(self, name: str) -> Q:
         """sin x, \\sin^2\\theta, \\exp(-t/\\tau), \\ln(x/x_0), \\log_{10} x: the argument is a pure number."""
         power = None
@@ -1489,6 +1515,14 @@ def _split_commas(toks: list[Tok]) -> list[list[Tok]]:
         cur.append(x)
     out.append(cur)
     return out
+
+
+_VAR = re.compile(r"(?:\\(?:mathbf|boldsymbol|bm|vec)\{)?(?:[A-Za-z]|\\(?:" + "|".join(sorted(GREEK)) + r"))\}?")
+
+
+def _variable(toks: list[Tok]) -> bool:
+    """Whether the tokens are one symbol, as x, \\theta or \\mathbf{r}: the variable of a function."""
+    return bool(_VAR.fullmatch("".join(x.text for x in toks if x.kind != "sp")))
 
 
 @dataclass
