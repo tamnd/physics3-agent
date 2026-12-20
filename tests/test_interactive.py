@@ -152,6 +152,23 @@ process.stdout.write(JSON.stringify(out));
     assert figs["orbit"].inputs[0]["start"] == gen.OK and figs["projectile"].inputs[0]["start"] == gen.PA
 
 
+@needs_node
+def test_a_negative_readout_has_the_true_minus():
+    """num() of figures.js writes a negative number with U+2212 and the decimal mark of the page, in a cell of the
+    readout and in a text of figure.yaml; a number that rounds to zero has no sign."""
+    script = """
+const rt = require(process.argv[1]);
+const out = [rt.num(-1.734, 2, false), rt.num(-1.734, 2, true), rt.num(-12, 0, false), rt.num(2.5, 1, true),
+             rt.num(-0.001, 2, false), rt.num(-0.4, 0, true), rt.num(null, 2, false),
+             rt.fill("E = {E} J", {E: -1.734}, {E: 2}, true), rt.fill("E = {E} J", {E: -1.734}, {E: 2}, false)];
+process.stdout.write(JSON.stringify(out));
+"""
+    r = subprocess.run([NODE, "-e", script, os.path.join(interactive.shipped(), "figures.js")],
+                       capture_output=True, text=True, check=True)
+    assert json.loads(r.stdout) == ["\u22121.73", "\u22121,73", "\u221212", "2,5", "0.00", "0", "∞",
+                                    "E = \u22121,73 J", "E = \u22121.73 J"]
+
+
 def test_the_controls_of_a_figure():
     figs, _ = interactive.registry(None)
     page = ('<figure id="fig-a" class="fig" data-figure="projectile"><svg class="fig-img"></svg>\n'

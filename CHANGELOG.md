@@ -12,6 +12,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 - The table of the quantities no longer stops on a volume with a function of a variable, as $x(t)$, and the symbol again later. The scope of the table kept its entries in `used`, the list where the units check keeps the variables of the functions (#69), so the table met a frozenset (`AttributeError: 'frozenset' object has no attribute 'key'`) in `phb check` and in the build, on M1 of the handbook. The scope of the table keeps them in `picked` now.
 - The message of U008 gave the value of a `\qty` with the brace that closes it, as `8.85e-12} is the value of the constant epsilon_0`. Now it is `8.85e-12 is the value`. (#73)
+- A moving figure wrote a negative number of its readout with a hyphen, as `E = -1,73 J`. `num()` of `site/figures/figures.js` now writes the true minus sign (U+2212), in English and in Vietnamese: `E = −1,73 J`. A number that rounds to zero has no sign, so -0.001 with two decimals is `0.00`. The texts of `figure.yaml` (`say`) and the labels that a figure draws with `t.num` have the same sign. (#76)
 
 ## [0.1.4] - 2026-12-20
 
