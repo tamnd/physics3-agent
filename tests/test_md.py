@@ -437,6 +437,81 @@ def test_a_bar_in_the_math_of_a_table_row_is_a_fault(handbook):
     assert "write $A\\lvert z\\rvert^2 = B$" in got[0].hint
 
 
+
+# ------------------------------------------------------------------ a character that KaTeX does not take (S012)
+MICRO_F = "$1/(1/3.0 + 1/6.0)\\ \\mathrm{µF}$"
+
+
+@pytest.mark.parametrize("text, where", [
+    (f"so {MICRO_F} in all", (0, 3 + MICRO_F.index("µ") + 1, "µ")),
+    ("$$\nC = 2\\,\\mathrm{µF},\\ R = 5\\,\\mathrm{k\u2126}\n$$", (1, 16, "µ\u2126")),   # the ohm sign
+    ("a prime $f′(x)$ here", (0, 11, "′")),
+    ("$\\cos^2 60° = 1/4$ and $\\theta = 30°$", None),
+    ("$C = \\qty{2.0}{µF}$ and $\\qty{3}{\\Omega}$", None),
+    ("$x = 2\\ \\text{µm, hay là micrô mét}$ and $\\mbox{µ}$", None),
+    ("$\\mu = \\omega \\cdot \\Omega \\times \\hbar \\to \\infty$ in Greek letters: $α + β ≤ π$", None),
+    ("code `$µ$` and\n```text\n$µ$\n```\nand <!-- $µ$ --> are left alone", None),
+])
+def test_a_character_that_katex_does_not_take(text, where):
+    from phb.md import unkatex
+    assert unkatex(text) == ([] if where is None else [where])
+
+
+def test_a_character_that_katex_does_not_take_is_a_fault(handbook):
+    """S012 in a page and in a solution, the case of E1 ch5 that stopped the build of the site."""
+    sol = ("---\ntitle: Solutions\n---\n\n::: answer exr:to-three\nOne, two, three.\n:::\n\n"
+           f"::: solution exr:to-three\nOne, two, three: {MICRO_F}.\n:::\n")
+    root = handbook({PAIRS: page("Pairs", f"In series {MICRO_F}, and $\\qty{{2.0}}{{µF}}$ at $60°$."),
+                     "content/Y1-counting/01-small-numbers/solutions.md": sol})
+    got = [d for d in check(Book(root)) if d.code == "S012"]
+    assert [(d.level, d.path.rsplit("/", 1)[-1], d.line, d.col) for d in got] == [
+        ("fault", "02-pairs.md", 5, 10 + MICRO_F.index("µ") + 1),
+        ("fault", "solutions.md", 10, 17 + MICRO_F.index("µ") + 1)]
+    assert "µ as \\mu" in got[0].hint and "\\qty{2.0}{µF}" in got[0].hint
+
+
+def test_the_katex_list_is_the_katex_of_the_site():
+    """The list of the characters that KaTeX takes is for the KaTeX of site/package-lock.json."""
+    from phb.md import KATEX_VERSION
+    root = os.path.join(os.path.dirname(__file__), "..")
+    with open(os.path.join(root, "site", "package-lock.json"), encoding="utf-8") as f:
+        lock = json.load(f)
+    assert lock["packages"]["node_modules/katex"]["version"] == KATEX_VERSION
+
+
+def test_the_katex_list_is_what_katex_takes(tmp_path):
+    """With node and the KaTeX of the site (PHB_NODE_DIR, as build.sh makes it), make the list again: each character
+    past ASCII in "x" + c + "x", with the strict settings of site/tex.mjs."""
+    import re
+    import subprocess
+
+    from phb.md import KATEX_MATH, KATEX_VERSION
+    node_dir = os.environ.get("PHB_NODE_DIR", "")
+    if not shutil.which("node") or not os.path.isdir(os.path.join(node_dir, "node_modules", "katex")):
+        pytest.skip("no node, or no KaTeX in $PHB_NODE_DIR")
+    with open(os.path.join(os.path.dirname(__file__), "..", "site", "tex.mjs"), encoding="utf-8") as f:
+        tex = f.read()
+    settings = [re.search(rf"^const {name} = .*?;$", tex, re.M | re.S) for name in ("VI", "strict")]
+    assert all(settings), "site/tex.mjs has no VI and strict: update this test"
+    script = tmp_path / "list.mjs"
+    script.write_text("\n".join([
+        'import { createRequire } from "node:module";',
+        "const katex = createRequire(process.argv[2] + '/package.json')('katex');",
+        *[m.group(0) for m in settings],
+        "const ok = [];",
+        "for (const [a, b] of [[0x80, 0x3000], [0xfb00, 0xfb07], [0x1d400, 0x1d800]]) for (let c = a; c < b; c++) {",
+        "  const ch = String.fromCodePoint(c);",
+        "  if (/\\p{Cc}|\\p{Cs}|\\p{Mn}/u.test(ch)) continue;",
+        "  try { katex.renderToString('x' + ch + 'x', { throwOnError: true, strict, trust: false }); ok.push(c); }",
+        "  catch (e) {}",
+        "}",
+        "console.log(JSON.stringify({ version: katex.version, ok }));",
+    ]))
+    out = json.loads(subprocess.run(["node", str(script), os.path.abspath(node_dir)], capture_output=True, text=True,
+                                    check=True, timeout=300).stdout)
+    assert out["version"] == KATEX_VERSION
+    assert set(out["ok"]) == KATEX_MATH
+
 # ------------------------------------------------------------------ curly quotes in pandoc attributes (S007)
 @pytest.mark.parametrize("text, col", [
     ("Ta gọi [độ dài]{.idx sub=“của vectơ”} của nó", 26),

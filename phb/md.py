@@ -340,6 +340,91 @@ def _flip(fence: str | None, ln: str) -> str | None:
     return None if fence and f.group(1).startswith(fence) else (fence or f.group(1))
 
 
+# ------------------------------------------------------------------ characters that KaTeX does not take (S012)
+# The characters past ASCII that KaTeX takes in math mode with the strict settings of site/tex.mjs (a Vietnamese
+# letter is let through, every other strict fault is an error), as ranges of code points in hex, for the KaTeX of
+# site/package-lock.json. A test checks the version against the lock file and, with node and KaTeX at hand
+# (PHB_NODE_DIR), makes the list again.
+KATEX_VERSION = "0.19.1"
+KATEX_MATH_RANGES = """
+a3 a5 a7 a9 ac b0-b3 b6-b7 b9 d7 f0 f7 131 237 2b0 2b2-2b3 2b7-2b8 2e1-2e3 391-3a1 3a3-3a9 3b1-3c9 3d1 3d5-3d6
+3dd 3f1 3f5 1d2c 1d2e 1d30-1d31 1d33-1d3a 1d3c 1d3e-1d43 1d47-1d49 1d4d 1d4f-1d50 1d52 1d56-1d58 1d5b 1d5d-1d6a
+1d9c 1da0 1dbb 1dbf 1ea0-1ea3 1ea8-1ea9 1eac-1ead 1eb2-1eb3 1eb6-1ebb 1ec2-1ec3 1ec6-1ecf 1ed4-1ed5 1ed8-1ef1
+1ef4-1ef7 2026 203c 2070-2071 2074-208e 2090-2093 2095-209c 2102 210b-2113 2115 2118-211d 2124 2128 212c-212d
+2130-2133 2135-2138 2141 2190-219b 219e 21a0 21a2-21a4 21a6 21a9-21ae 21b0-21b1 21b6-21b7 21ba-21c4 21c6-21d5
+21da-21db 21dd 21e0 21e2 2200-2203 2207-2209 220b-220c 220f-2214 2216-2219 221d-221e 2220-2224 2226-2230
+2234-2235 2237 2239 223c-223d 2240-2243 2245-2246 2248 224a 224d-2261 2264-226c 226e-2273 2276-2277 227a-2283
+2286-228b 228e-229b 229d-22a3 22a8-22aa 22ac-22af 22b8 22ba-22bc 22c0-22c3 22c5 22c7-22d4 22d8-22db 22de-22e1
+22e6-22e9 22ec-22ef 22f1 2308-230b 231c-231f 2322-2323 23b0-23b1 250c 2510 2514 2518 25ef 2660-2663 266d-266f
+2713 27c2 27e6-27e9 27ee-27ef 27f5-27fa 27fc 2983-2984 29b5 2a00-2a02 2a04 2a06 2a5e 2a74 2a7d-2a7e 2a85-2a8c
+2a95-2a96 2aaf-2ab0 2ab5-2aba 2ac5-2ac6 2acb-2acc 2c7c-2c7d 1d400-1d4b5 1d504-1d551 1d55c 1d56c-1d63b
+1d670-1d6a3 1d7ce-1d7d7 1d7e2-1d7ff
+"""
+KATEX_MATH = frozenset(c for r in KATEX_MATH_RANGES.split()
+                       for c in range(int(r.split("-")[0], 16), int(r.split("-")[-1], 16) + 1))
+# the TeX of a character that KaTeX does not take, for the hint
+KATEX_TEX = {"\u00b5": "\\mu", "\u2126": "\\Omega", "\u212b": "\\text{Å}", "Å": "\\text{Å}", "′": "'", "″": "''",
+             "\u2013": "-", "\u2014": "-", "’": "'", "\u00a0": "~", "∶": ":"}
+_TEXT_ARG = re.compile(r"\\(?:text(?:rm|it|bf|sf|tt|normal|up|md)?|mbox|hbox)(?![A-Za-z])\s*(?=\{)")
+_QTY_ARGS = re.compile(r"\\qty(?![A-Za-z])\s*(?=\{)")
+
+
+def _group_end(tex: str, k: int) -> int:
+    """The index after the group in braces that starts at tex[k] == "{"."""
+    depth, j = 0, k
+    while j < len(tex):
+        c = tex[j]
+        if c == "\\":
+            j += 2
+            continue
+        depth += (c == "{") - (c == "}")
+        j += 1
+        if depth == 0:
+            return j
+    return len(tex)
+
+
+def _blank_text(tex: str) -> str:
+    """The TeX with the body of each \\text{...} (and \\textrm, \\mbox and their kin) and the unit of each
+    \\qty{value}{unit} as spaces: KaTeX sets a body as text, and phb writes the unit as TeX."""
+    keep = list(tex)
+    spans = []
+    for m in _TEXT_ARG.finditer(tex):
+        spans.append((m.end(), _group_end(tex, m.end())))
+    for m in _QTY_ARGS.finditer(tex):
+        k = _group_end(tex, m.end())
+        while k < len(tex) and tex[k].isspace():
+            k += 1
+        if k < len(tex) and tex[k] == "{":
+            spans.append((k, _group_end(tex, k)))
+    for a, b in spans:
+        keep[a:b] = " " * (b - a)
+    return "".join(keep)
+
+
+def unkatex(md: str) -> list[tuple[int, int, str]]:
+    """(line from 0, column from 1, characters) of each formula of a Markdown text that has a character past ASCII
+    that KaTeX does not take in math mode with the strict settings of the site, as the µ of $\\mathrm{µF}$. Code,
+    comments, the body of \\text{...} and the unit of \\qty{value}{unit} are left alone."""
+    blank = lambda m: re.sub(r"[^\n]", " ", m.group(0))  # noqa: E731
+    out, fence = [], None
+    for ln in md.split("\n"):
+        was = fence
+        fence = _flip(fence, ln)
+        out.append(" " * len(ln) if was or fence else _CODE.sub(blank, ln))
+    text = re.sub(r"<!--.*?-->", blank, "\n".join(out), flags=re.S)
+    found = []
+    for m in _MATH.finditer(text):
+        tex = _blank_text(m.group(0))
+        bad = [k for k, c in enumerate(tex) if ord(c) > 127 and ord(c) not in KATEX_MATH]
+        if bad:
+            at = m.start() + bad[0]
+            line = text.count("\n", 0, at)
+            col = at - text.rfind("\n", 0, at)
+            found.append((line, col, "".join(dict.fromkeys(tex[k] for k in bad))))
+    return found
+
+
 class Converter:
     """Converts the Markdown files of one volume. One converter for each volume and pass."""
 
@@ -442,6 +527,7 @@ class Converter:
         """The heading of a file: a chapter (level 1) or a section (level 2), with its label and number. A heading
         with no number is unnumbered; `ident` is its anchor when it has no label."""
         self._path, self._line0 = f.rel, 1
+        self._katex(f.title or "", 1)
         title = self.inline(f.title, 1, plain=True) if f.title else ""
         if level == 2 and number:
             self.sec = number
@@ -459,7 +545,18 @@ class Converter:
         self.text_lang = "en" if getattr(f, "fallback", False) else self.s.lang   # an untranslated file stays English
         self.role = role
         self._link = None
+        self._katex(f.body, 0)
         return self.text(f.body)
+
+    def _katex(self, md: str, i: int):
+        """S012: a character in math that KaTeX does not take with the strict settings of the site, which then
+        stops the build of the site at the end."""
+        for line, col, chars in ([] if self.collect else unkatex(md)):
+            fix = ", ".join(f"{c} as {KATEX_TEX[c]}" for c in chars if c in KATEX_TEX)
+            self.fault(i + line, "S012", f"KaTeX does not take {', '.join(repr(c) for c in chars)} in math, and the "
+                       "build of the site stops there",
+                       (f"write {fix}; " if fix else "") + "put words in \\text{...} and a unit in \\qty{value}{unit}, "
+                       "as \\qty{2.0}{µF}", col=col)
 
     def at(self, here: str, place: tuple):
         """Set the home key and the place in the reading order of the file that comes next."""

@@ -63,6 +63,8 @@ RULES = (
     Rule("S010", WARNING, "The tables of the rules in docs/quality.md are the list of phb (`phb rules`)"),
     Rule("S011", FAULT, "No bare bar in the inline math of a row of a pipe table, which GitHub reads as the end of "
          "the cell: write `\\lvert` and `\\rvert`, or `\\mid`"),
+    Rule("S012", FAULT, "Math has no character that KaTeX does not take in math mode with the strict settings of the "
+         "site, as the µ of `\\mathrm{µF}`: write `\\mu`, put words in `\\text{...}` and a unit in `\\qty`"),
 
     Rule("R001", FAULT, "Each label is unique in the book and has the prefix of its kind"),
     Rule("R002", FAULT, "Each `@label` exists, and a solution, a hint or an answer names an exercise or a check"),
