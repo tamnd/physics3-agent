@@ -79,6 +79,7 @@ class Book:
                          drafts={x.code for x in self.volumes if x.draft})
         if self.lang is not None:
             conv.fig_variant = "." + self.lang.folder
+        conv.macros = {s.macro[1:] for s in self.notation.symbols if s.defines}
         conv.quantities = lambda: self.quantities_table(v, conv)
         return conv
 

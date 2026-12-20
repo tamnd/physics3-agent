@@ -512,6 +512,125 @@ def test_the_katex_list_is_what_katex_takes(tmp_path):
     assert out["version"] == KATEX_VERSION
     assert set(out["ok"]) == KATEX_MATH
 
+# ------------------------------------------------------------------ a command that KaTeX or LaTeX does not know (S013)
+UNITS = ["$\\unit{1/s}$", "$\\unit{N}/(\\unit{m/s})$", "$\\sqrt{2}\\,\\unit{rad/s}$"]   # the forms of M2 ch2
+
+
+@pytest.mark.parametrize("text, where", [
+    (" and ".join(UNITS), []),
+    ("so $\\foo{x} + \\cancel{y}$", [(0, 5, "foo"), (0, 15, "cancel")]),
+    ("$$\n\\begin{aligned} a &= b \\\\c &= \\dfrac{1}{2} \\\\[2pt] \\end{aligned}\n$$", []),
+    ("$\\qty{3}{\\ohm}$, $\\qty{30}{\\degree}$, $\\const[4]{G}$, $\\unit{\\micro T}$ and $\\text{\\foo}$", []),
+    ("$\\mathbb{R} \\to \\Set{x} \\lt \\bm{v} \\llbracket \\argmin \\boldsymbol{F} \\hbar \\operatorname{rank}$", []),
+    ("code `$\\foo$` and\n```text\n$\\foo$\n```\nand <!-- $\\foo$ --> and \\$\\foo are left alone", []),
+    ("one\n\n$$\nx = \\label{eq} y\n$$", [(3, 5, "label")]),
+])
+def test_a_command_that_a_build_does_not_know(text, where):
+    from phb.md import unknown_words
+    assert unknown_words(text) == where
+
+
+def test_a_macro_of_the_registry_is_known():
+    from phb.md import unknown_words
+    assert unknown_words("$\\abs{x}$") == [(0, 2, "abs")]
+    assert unknown_words("$\\abs{x}$", {"abs"}) == []
+
+
+def test_a_command_that_a_build_does_not_know_is_a_fault(handbook):
+    """S013 for an unknown command; \\unit, \\qty and the commands of KaTeX and LaTeX pass, and phb writes \\unit."""
+    body = f"Rates {' and '.join(UNITS)}, and $\\qty{{2}}{{N}}$.\n\nA bad $x + \\foo{{y}}$ here."
+    root = handbook({PAIRS: page("Pairs", body)})
+    got = [d for d in check(Book(root)) if d.code in ("S013", "U005")]
+    assert [(d.code, d.level, d.path, d.line, d.col) for d in got] == [("S013", "fault", PAIRS, 7, 12)]
+    assert "\\foo" in got[0].msg
+    md = md_of(root)
+    assert "\\unit" not in md and "$1/\\mathrm{s}$" in md and "$\\sqrt{2}\\,\\mathrm{rad}/\\mathrm{s}$" in md
+
+
+def _unit_formulas() -> list[str]:
+    from phb import constants
+    return [constants.expand(u, {}, "high")[1:-1] for u in UNITS]
+
+
+@pytest.mark.skipif(not shutil.which("tectonic"), reason="tectonic is not installed")
+def test_the_pdf_takes_a_unit(tmp_path):
+    """A small book with the LaTeX of the PDF (the book class and tex/physics3.sty) and the forms of M2 ch2 as phb
+    writes them, through Tectonic. Before, \\unit came to body.tex as it was, and XeTeX stopped."""
+    import subprocess
+    tex = os.path.join(os.path.dirname(__file__), "..", "tex")
+    for name in os.listdir(tex):
+        shutil.copy(os.path.join(tex, name), tmp_path / name)
+    (tmp_path / "phbcode.tex").write_text("")
+    math = _unit_formulas()
+    assert all("\\unit" not in m for m in math)
+    (tmp_path / "small.tex").write_text("\\documentclass[10pt,twoside,openany]{book}\n\\usepackage{physics3}\n"
+                                        "\\begin{document}\n" + "\n\n".join(f"Rate \\({m}\\)." for m in math)
+                                        + "\n\\end{document}\n")
+    run = subprocess.run(["tectonic", "small.tex"], cwd=tmp_path, capture_output=True, text=True, timeout=900)
+    assert run.returncode == 0, run.stderr[-2000:]
+    assert (tmp_path / "small.pdf").exists()
+
+
+def _katex(tmp_path, script: list[str], *args: str) -> dict:
+    import subprocess
+    node_dir = os.environ.get("PHB_NODE_DIR", "")
+    if not shutil.which("node") or not os.path.isdir(os.path.join(node_dir, "node_modules", "katex")):
+        pytest.skip("no node, or no KaTeX in $PHB_NODE_DIR")
+    path = tmp_path / "run.mjs"
+    path.write_text("\n".join(['import { createRequire } from "node:module";',
+                               "const katex = createRequire(process.argv[2] + '/package.json')('katex');", *script]))
+    out = subprocess.run(["node", str(path), os.path.abspath(node_dir), *args], capture_output=True, text=True,
+                         check=True, timeout=300).stdout
+    return json.loads(out.strip().split("\n")[-1])   # \show of KaTeX prints to stdout first
+
+
+def test_the_site_takes_a_unit(tmp_path):
+    """The forms of M2 ch2 as phb writes them, through the KaTeX of the site with throwOnError, as site/tex.mjs."""
+    out = _katex(tmp_path, [
+        "const bad = [];",
+        "for (const t of JSON.parse(process.argv[3])) {",
+        "  try { katex.renderToString(t, { throwOnError: true, strict: 'error', trust: false }); }",
+        "  catch (e) { bad.push(t + ': ' + e.message); }",
+        "}",
+        "console.log(JSON.stringify({ bad }));"], json.dumps(_unit_formulas() + ["\\unit{1/s}"]))
+    assert len(out["bad"]) == 1 and "Undefined control sequence: \\unit" in out["bad"][0]   # \unit as it is stops
+
+
+def test_the_math_words_are_known_to_katex(tmp_path):
+    """Each word of MATH_WORDS is a command of the KaTeX of the site: none gives "Undefined control sequence"."""
+    from phb.md import KATEX_VERSION, MATH_WORDS
+    out = _katex(tmp_path, [
+        "const bad = [];",
+        "for (const w of JSON.parse(process.argv[3])) {",
+        "  try { katex.renderToString('\\\\' + w, { throwOnError: true, strict: 'ignore', trust: false }); }",
+        "  catch (e) { if (/Undefined control sequence/.test(e.message)) bad.push(w); }",
+        "}",
+        "console.log(JSON.stringify({ version: katex.version, bad }));"], json.dumps(sorted(MATH_WORDS)))
+    assert out["version"] == KATEX_VERSION and out["bad"] == []
+
+
+@pytest.mark.skipif(not shutil.which("tectonic"), reason="tectonic is not installed")
+def test_the_math_words_are_known_to_latex(tmp_path):
+    """Each word of MATH_WORDS is defined in the LaTeX of the PDF (the book class and tex/physics3.sty)."""
+    import re
+    import subprocess
+
+    from phb.md import MATH_WORDS
+    tex = os.path.join(os.path.dirname(__file__), "..", "tex")
+    for name in os.listdir(tex):
+        shutil.copy(os.path.join(tex, name), tmp_path / name)
+    (tmp_path / "phbcode.tex").write_text("")
+    probe = "\n".join(f"\\ifcsname {w}\\endcsname\\else\\typeout{{PHBUNDEF:{w}}}\\fi" for w in sorted(MATH_WORDS))
+    (tmp_path / "words.tex").write_text("\\documentclass[10pt,twoside,openany]{book}\n\\usepackage{physics3}\n"
+                                        "\\begin{document}\n" + probe + "\nx\n\\end{document}\n")
+    run = subprocess.run(["tectonic", "--keep-logs", "words.tex"], cwd=tmp_path, capture_output=True, text=True,
+                         timeout=900)
+    assert run.returncode == 0, run.stderr[-2000:]
+    log = (tmp_path / "words.log").read_text(errors="replace")
+    assert re.findall(r"PHBUNDEF:([A-Za-z]+)", log) == []
+    assert "unit" not in MATH_WORDS and "foo" not in MATH_WORDS
+
+
 # ------------------------------------------------------------------ curly quotes in pandoc attributes (S007)
 @pytest.mark.parametrize("text, col", [
     ("Ta gọi [độ dài]{.idx sub=“của vectơ”} của nó", 26),
