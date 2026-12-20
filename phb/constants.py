@@ -327,13 +327,18 @@ def typed(text: str):
         yield m.start(), m.group(0), value, len(digits), bool(m.group(3)), bool(fp)
 
 
-def matches(value: float, sig: int, exp_written: bool, has_point: bool, c: Constant) -> bool:
-    """Whether a number typed with `sig` significant digits is the value of `c` at those digits."""
+def matches(value: float, sig: int, exp_written: bool, has_point: bool, c: Constant, unit_sig: int = 0) -> bool:
+    """Whether a number typed with `sig` significant digits is the value of `c` at those digits. An integer with
+    fewer than 5 digits is the value of a constant only when the text gives it the unit of `c`, after it or in its
+    \\qty. Then `unit_sig` is its significant digits without the zeros at the end: 4 for 6378 km (R_E), and 1 for
+    100 kPa, which is no value of a constant."""
     if c.number is None or c.number.value == 0:
         return False
-    if not (sig >= 3 or (sig >= 2 and exp_written)):
-        return False
     if not (has_point or exp_written) and sig < 5:
+        if not unit_sig:
+            return False
+        sig = unit_sig
+    if not (sig >= 3 or (sig >= 2 and exp_written)):
         return False
     v = abs(c.number.value)
     sig = min(sig, 17)
@@ -382,6 +387,15 @@ def in_math(text: str, pos: int) -> bool:
 def same_unit(u: dims.Unit | None, c: Constant) -> bool:
     """Whether a number with the unit `u` can be the value of `c`: a number without a unit can be any constant."""
     return u is None or c.si is None or u.dim == c.si.dim
+
+
+def unit_digits(u: dims.Unit | None, c: Constant, shown: str) -> int:
+    """The significant digits of the integer `shown` without its zeros at the end, when its unit `u` has the
+    dimension of `c`, the dimension is not that of a pure number, and the unit has no offset; else 0. `matches`
+    compares an integer of 3 or 4 digits only with such a unit."""
+    if u is None or c.si is None or u.offset or u.dim != c.si.dim or c.si.dim == dims.ONE:
+        return 0
+    return len(re.sub(r"\D", "", shown).strip("0"))
 
 
 # the symbol g or its vector, and a relation, right before a number: g = 9.81, g = \qty{9.81}{m/s^2}
@@ -448,11 +462,14 @@ def check_volume(book, v, diags, consts: dict[str, Constant] | None) -> None:
                     continue        # 1.000\,00\ \mathrm{au}: one of a unit, which the unit itself defines
                 si = value * u.factor if u is not None and not u.offset else value    # 101.325 kPa is 101325 Pa
                 hits = [c for c in consts.values()
-                        if same_unit(u, c) and matches(si, sig, exp_written, point, c)]
+                        if same_unit(u, c) and matches(si, sig, exp_written, point, c, unit_digits(u, c, shown))]
                 if hits:
                     c = min(hits, key=lambda c: abs(abs(c.number.value) - si))   # 9.81 is g, not g_n
                     line = f.line0 + text.count("\n", 0, start + pos)
-                    say(diags)(f.rel, line, 1, "U008", f"{shown.strip()} is the value of the constant {c.key} "
+                    shown = shown.strip()
+                    if shown.count("}") > shown.count("{"):
+                        shown = shown[:-1]      # the brace that closes the value of \qty{8.85e-12}{F/m}
+                    say(diags)(f.rel, line, 1, "U008", f"{shown} is the value of the constant {c.key} "
                                f"({c.name}) typed by hand", f"write \\const{{{c.key}}}; it prints the digits "
                                "that the level asks for")
 

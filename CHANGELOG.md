@@ -15,6 +15,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ### Changed
 
+- U008 (a constant typed by hand) also reads an integer of 3 or 4 significant digits when the text gives it the unit of the constant, after it or in its `\qty`: `6378 km` and `\qty{6378}{km}` are R_E (6.3781e6 m) typed by hand. Before, an integer needed 5 digits, so the radius of the Earth passed. The zeros at the end of the integer do not count, so `\qty{100}{kPa}` and `\qty{6400}{km}` pass. A number with no unit, with a unit of another dimension or of a pure number, and a number in `\const` pass as before, and `<!-- phb:allow U008 reason -->` allows a line. For v0.1.5.
 - `phb release` runs the check of English and the check of each active or released language at the same time, each in its own process. Before, they ran one after the other. (#67)
 - The packs of the reader are off by default (`PHB_PACK=1` asks for them). Each page is a static file, which runs no Worker code. On 2026-12-20 the packed pages used up the 100,000 Worker requests a day of Workers Free, and each of them gave 429. `site/pack.py`, `phb publish` (the Worker requests of today are read only with `PHB_PACK=1`) and the hourly run follow it: the hourly run packs again on a quiet day only with `PHB_PACK=1`. The pack code stays, for a site near the limit of 20,000 static files. With `PHB_PACK=1`, `pack.py` packs only when `wrangler.jsonc` names a Worker and its `not_found_handling` is `"none"`.
 - `site/pack.py`, which `deploy.sh` and `phb publish` run before wrangler, stops a deploy (exit 1) where a page load would run the Worker: a `wrangler.jsonc` with `run_worker_first`, or a `public/` with packed pages and no `PHB_PACK=1` or no Worker. A site with static assets only (no `main`, `not_found_handling` `"404-page"`) passes. A comment of `wrangler.jsonc` does not count.
@@ -22,6 +23,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ### Fixed
 
+- The message of U008 gave the value of a `\qty` with the brace that closes it, as `8.85e-12} is the value of the constant epsilon_0`. Now it is `8.85e-12 is the value`.
 - The PDF build of M2 stopped at the first `\unit` (M2 ch2, `02-dmp-equation.md`) with "Undefined control sequence", while phb check passed. phb wrote `\qty` as LaTeX but left `\unit` as it was, and neither the LaTeX of the book nor KaTeX 0.19.1 of the site defines `\unit`. Now phb writes `\unit` (see Added), and S013 finds any other such command.
 - `handbook_ref` in `/version.json` is the release tag on the handbook commit (the highest one), else the full commit, and not the branch that the fetch took (`main`). `phb publish --release` gives the tag of its release. Before, the site of v0.1.4 said `"handbook_ref": "main"`.
 - W003 does not count the attributes of an index mark as a word. In `[force]{.idx}` the attributes are blank, as the word of the span is in the sentence already, so a sentence of 35 words with a mark has 35 words, not 36. Other attributes still count as one word.
