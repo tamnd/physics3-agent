@@ -21,11 +21,20 @@ The steps:
    the same commit, `gh release upload --clobber` replaces the files and `gh release edit` replaces the notes. A tag
    on another commit stops the release.
 
+The checks of steps 1 and 5 (English on the whole handbook, and each active or released language on the volumes of
+the release) run at the same time, each in its own process. Each result goes to the store of checks,
+<check store>/release/, by the commit of the handbook, the version of phb (with a hash of its files), the language
+and the volumes. A later release of the same commit with the same phb takes the result from the store and runs no
+check again. `phb release vX --stage check` runs only these checks and stores them: scripts/prebuild.sh of the
+handbook runs it after its builds, so that the release that follows checks nothing. A result is stored and read only
+when the checkout is clean (`git status --porcelain` gives nothing); PHB_NO_CHECK_CACHE=1 checks again in any case.
+
 With --remote HOST (or $PHB_RELEASE_REMOTE), steps 1 to 5 run on HOST over ssh, in a clean clone of the handbook at
 the commit of the tag (or of --ref, default main, when the tag does not exist yet). rsync copies this phb to
 <remote-dir>/agent; the clone is <remote-dir>/handbook, fetched with a forced checkout and `git clean`, so only the
-cache that phb writes in .cache/ stays from one release to the next. This computer takes back the files, reads the
-doubts and uploads with gh. No secret and no GitHub login goes to HOST.
+cache that phb writes in .cache/ stays from one release to the next. The work on HOST runs with `nice -n 10`;
+--nice N gives another level. This computer takes back the files, reads the doubts and uploads with gh. No secret
+and no GitHub login goes to HOST.
 
 `phb publish` (phb/publish.py) runs the same steps through faults(), build_files(), translations(), write_notes()
 and publish().
@@ -36,6 +45,7 @@ The files stay in .cache/release/<version>/ in the handbook. Nothing here needs 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -49,6 +59,7 @@ HANDBOOK_GIT = "https://github.com/tamnd/physics3-handbook"
 REMOTE_DIR = "~/physics3/release"
 REMOTE_ENV = "~/physics3/release/env.sh"
 STAGE = "release.json"        # what the build on a server gives back: the rows, the languages and the changes
+NICE = 10                     # the nice level of the work on the server, so that the other work there goes first
 
 
 def git(root: str, *args: str) -> str:
@@ -207,11 +218,13 @@ def is_patch(tag: str) -> bool:
     return bool(p and p[2] > 0)
 
 
-def faults(book, patch: bool = False) -> tuple[list, int, list]:
-    """Run `phb check` on the whole handbook. Print each fault, and return the faults that stop a release, the count
-    of warnings, and the faults of SOFT (the page budgets), and in a patch release of DRAFT, which do not stop it."""
+def faults(book, patch: bool = False, diags=None) -> tuple[list, int, list]:
+    """Run `phb check` on the whole handbook (or take `diags`, its result from release_checks). Print each fault, and
+    return the faults that stop a release, the count of warnings, and the faults of SOFT (the page budgets), and in a
+    patch release of DRAFT, which do not stop it."""
     from .check import check, counts
-    diags = check(book, None)
+    if diags is None:
+        diags = check(book, None)
     codes = SOFT + (DRAFT if patch else ())
     bad = [d for d in diags if d.level == "fault" and d.code not in codes]
     soft = [d for d in diags if d.level == "fault" and d.code in codes]
@@ -247,6 +260,103 @@ def soft_notes(soft: list) -> list[str]:
     if drafts:
         out += ["", "Chapters in progress (`phb check` S002; a patch release ships the parts that are written):", ""]
         out += drafts
+    return out
+
+
+def check_plan(root: str, vols: list) -> list[tuple[str, list[str] | None]]:
+    """The checks of a release: English on the whole handbook (no list of volumes), and each active or released
+    language on the volumes of the release, as translations() checks them."""
+    from . import languages
+    codes = [v.code for v in vols]
+    return [("en", None)] + [(lang.tag, codes) for lang in languages.load(root)
+                             if lang.state != "source" and lang.state in RELEASED]
+
+
+def stored_check_path(commit: str, lang: str, codes: list[str] | None) -> str:
+    """The file of a stored release check: <check store>/release/<commit>/<phb version>-<hash of phb>-<language>-<hash
+    of the volumes>.json. The hash of phb (check_builder_hash: its files and pandoc) keeps a changed phb with the same
+    version from taking an old result."""
+    from . import __version__
+    from .check import check_builder_hash, check_store
+    vols = hashlib.sha256(",".join(codes or ["*"]).encode()).hexdigest()[:8]
+    name = f"{__version__}-{check_builder_hash()[:12]}-{lang}-{vols}.json"
+    return os.path.join(check_store(), "release", commit, name)
+
+
+def _diags_json(diags) -> dict:
+    return {"diags": [d.json() for d in diags],
+            "allowed": [{"path": a.path, "line": a.line, "codes": list(a.codes), "reason": a.reason, "used": a.used}
+                        for a in getattr(diags, "allowed", [])]}
+
+
+def _diags_from(data: dict):
+    from .check import Allowance
+    from .diag import Diag, Diags
+    out = Diags(Diag(**d) for d in data["diags"])
+    out.allowed = [Allowance(a["path"], a["line"], tuple(a["codes"]), a["reason"], a["used"])
+                   for a in data["allowed"]]
+    return out
+
+
+def _check_job(root: str, lang: str, codes: list[str] | None) -> dict:
+    """One check of a release, in a process of its own: the diagnostics as JSON, and the process that ran it."""
+    from .book import Book
+    from .check import check
+    return {**_diags_json(check(Book(root, lang), codes)), "pid": os.getpid()}
+
+
+def release_checks(root: str, commit: str, plan: list[tuple[str, list[str] | None]], store: bool = True) -> dict:
+    """The diagnostics of each check of `plan` by language. A check whose result is in the store (stored_check_path)
+    is taken from it. The others run at the same time, each in a process of its own (or here, when one is left or
+    no process can start), and go to the store. With store False (a checkout that is not clean, or
+    PHB_NO_CHECK_CACHE=1) the store is neither read nor written."""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+    out, todo = {}, []
+    for lang, codes in plan:
+        f = stored_check_path(commit, lang, codes) if store else ""
+        try:
+            with open(f, encoding="utf-8") as fh:
+                data = json.load(fh)
+            if data.get("commit") != commit or data.get("lang") != lang or data.get("codes") != codes:
+                raise ValueError(f)
+            out[lang] = _diags_from(data)
+            print(f"phb release: check --lang {lang}: the stored result of {commit[:12]}", file=sys.stderr)
+        except (OSError, ValueError, KeyError, TypeError):
+            todo.append((lang, codes))
+    if not todo:
+        return out
+    print(f"phb release: check --lang {', '.join(lang for lang, _ in todo)}"
+          + (" at the same time" if len(todo) > 1 else ""), file=sys.stderr)
+    results: dict[str, dict] = {}
+    if len(todo) > 1:
+        try:
+            ctx = multiprocessing.get_context("spawn")      # no fork of a parent that may hold threads or locks
+            with ProcessPoolExecutor(len(todo), mp_context=ctx) as ex:
+                futures = {lang: ex.submit(_check_job, root, lang, codes) for lang, codes in todo}
+                for lang, fut in futures.items():
+                    try:
+                        results[lang] = fut.result()
+                    except Exception:       # noqa: BLE001 - the check runs again here, below, where its error shows
+                        pass
+        except (OSError, RuntimeError):     # no processes on this computer: the checks run here
+            pass
+    for lang, codes in todo:
+        data = results.get(lang) or _check_job(root, lang, codes)
+        pid = data.pop("pid", 0)
+        out[lang] = _diags_from(data)
+        out[lang].pid = pid             # the process that ran the check
+        if not store:
+            continue
+        f = stored_check_path(commit, lang, codes)
+        try:
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            tmp = f"{f}.{os.getpid()}.tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump({"commit": commit, "lang": lang, "codes": codes, **data}, fh)
+            os.replace(tmp, f)
+        except OSError:
+            pass
     return out
 
 
@@ -332,29 +442,40 @@ def cmd_release(args) -> int:
     book = load(args)
     root = book.root
     stage = getattr(args, "stage", "") == "build"
-    if git(root, "status", "--porcelain", "--untracked-files=no") and not args.dry_run:
+    only_check = getattr(args, "stage", "") == "check"
+    if git(root, "status", "--porcelain", "--untracked-files=no") and not (args.dry_run or only_check):
         raise SystemExit("phb release: the handbook has changes that are not committed")
     commit = git(root, "rev-parse", "HEAD")
-    changes = changelog(root, tag)
-    if not changes:
+    changes = "" if only_check else changelog(root, tag)
+    if not changes and not only_check:
         msg = f"CHANGELOG.md has no section for {tag}: add `## [{version}] - <date>` with the changes"
         if not (args.dry_run or stage):
             raise SystemExit("phb release: " + msg)
         print("phb release: warning: " + msg, file=sys.stderr)
 
-    print(f"phb release {tag}: check", file=sys.stderr)
-    bad, _, soft = faults(book, patch=is_patch(tag))
-    if bad:
-        raise SystemExit("phb release: phb check gives faults; fix them first")
-
     vols = [v for v in pick(book, args.volume) if v.chapters]
     if not vols:
         raise SystemExit("phb release: no volume has a written chapter")
+    print(f"phb release {tag}: check", file=sys.stderr)
+    clean = not git(root, "status", "--porcelain")
+    keep = clean and os.environ.get("PHB_NO_CHECK_CACHE", "") in ("", "0")
+    if not keep:
+        print("phb release: the checkout is not clean or PHB_NO_CHECK_CACHE is set, so the checks are not stored",
+              file=sys.stderr)
+    checked = release_checks(root, commit, check_plan(root, vols), store=keep)
+    bad, _, soft = faults(book, patch=is_patch(tag), diags=checked["en"])
+    if only_check:
+        print(f"phb release {tag}: the checks of {commit[:12]} are "
+              + ("stored" if keep else "done, not stored"), file=sys.stderr)
+        return 1 if bad else 0
+    if bad:
+        raise SystemExit("phb release: phb check gives faults; fix them first")
+
     out = os.path.join(root, ".cache", "release", version)
     shutil.rmtree(out, ignore_errors=True)
     print(f"phb release {tag}: build {', '.join(v.code for v in vols)}", file=sys.stderr)
     rows, files = build_files(book, vols, version, out, jobs=args.jobs)
-    langs = translations(root, vols, out, version, files, jobs=args.jobs)
+    langs = translations(root, vols, out, version, files, jobs=args.jobs, checked=checked)
     if stage:
         from . import __version__
         soft_rows = [{"code": d.code, "path": d.path, "msg": d.msg} for d in soft]
@@ -403,7 +524,8 @@ def remote_command(rdir: str, renv: str, git_url: str, commit: str, tag: str, ar
              f"test \"$(git -C {hb} rev-parse HEAD)\" = {q(commit)}")
     opts = ["--volume", args.volume, "--repo", args.repo, *(["--jobs", str(args.jobs)] if args.jobs else [])]
     run = (f"cd {base}/agent && uv sync --quiet --locked --extra plots && "
-           f"nice -n 10 uv run --quiet --locked --extra plots phb release {q(tag)} --root {hb} --stage build "
+           f"nice -n {int(getattr(args, 'nice', NICE))} uv run --quiet --locked --extra plots phb release {q(tag)} "
+           f"--root {hb} --stage build "
            + " ".join(q(a) for a in opts))
     return f"{env}export XDG_CACHE_HOME={base}/cache; {fetch} && {run}"
 
@@ -413,6 +535,8 @@ def remote_release(args, tag: str) -> int:
     write the notes with the doubts and upload them from this computer, where gh is logged in."""
     from .publish import agent_root, home_relative
     version = tag[1:]
+    if not -20 <= getattr(args, "nice", NICE) <= 19:
+        raise SystemExit(f"phb release: --nice {args.nice}: give a nice level from -20 to 19")
     missing = [t for t in ("ssh", "rsync", "gh") if not shutil.which(t)]
     if missing:
         raise SystemExit(f"phb release: these tools are not on PATH: {', '.join(missing)}")
@@ -469,10 +593,11 @@ def _rsync(*argv: str) -> None:
 
 
 def translations(root: str, vols: list, out: str, version: str, files: list[str],
-                 only: set[str] | None = None, jobs: int = 0) -> list[dict]:
+                 only: set[str] | None = None, jobs: int = 0, checked: dict | None = None) -> list[dict]:
     """Build the volumes that are whole in each active or released language, copy their files to stable names in
     `out` and add them to `files`. The result has one entry per language other than English, for the notes. With
-    `only`, a set of tags in lower case, the other languages are left out."""
+    `only`, a set of tags in lower case, the other languages are left out. `checked` has the result of the check of
+    a language by its tag, from release_checks; a language that is not in it is checked here."""
     from . import languages
     from .__main__ import main
     from .book import Book
@@ -487,9 +612,12 @@ def translations(root: str, vols: list, out: str, version: str, files: list[str]
         out_langs.append(g)
         if lang.state not in RELEASED:
             continue
-        print(f"phb release: check --lang {lang.tag}", file=sys.stderr)
         book = Book(root, lang.tag)
-        diags = check(book, [v.code for v in vols])
+        if checked is not None and lang.tag in checked:
+            diags = checked[lang.tag]
+        else:
+            print(f"phb release: check --lang {lang.tag}", file=sys.stderr)
+            diags = check(book, [v.code for v in vols])
         dirs = tuple(f"i18n/{lang.folder}/{v.dirname}/" for v in book.volumes)
         strings_bad = any(d.level == FAULT and not d.path.startswith(dirs) for d in diags)   # I003 and the like
         ok = []
@@ -545,4 +673,8 @@ def add_parser(sub, common) -> None:
     r.add_argument("--handbook-git", default=HANDBOOK_GIT, help=argparse.SUPPRESS)
     r.add_argument("--out", default="", help="with --remote: the folder for the files here "
                    "(default ~/.cache/phb/release)")
-    r.add_argument("--stage", default="", choices=["", "build"], help=argparse.SUPPRESS)
+    r.add_argument("--nice", type=int, default=NICE, metavar="N",
+                   help=f"with --remote: the nice level of the check and the build on HOST (default {NICE})")
+    r.add_argument("--stage", default="", choices=["", "build", "check"],
+                   help="check: run and store the checks of the release, and build and publish nothing (for "
+                   "scripts/prebuild.sh); build: the stage of --remote on HOST")
