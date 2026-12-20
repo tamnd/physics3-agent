@@ -55,7 +55,7 @@ r={"exit": int(os.environ.get("FAKE_RC", "0")), "release": os.environ.get("FAKE_
    "error": os.environ.get("FAKE_ERROR", ""), "cache": "books: 2 rebuilt, 54 reused; figures: 0 drawn"}
 if os.environ.get("FAKE_ASSETS"):
     r["assets"] = int(os.environ["FAKE_ASSETS"])
-r["pack"] = "off: PHB_PACK=0" if os.environ.get("PHB_PACK") == "0" else "on"
+r["pack"] = "on" if os.environ.get("PHB_PACK") == "1" else "off: PHB_PACK is not 1"
 open(sys.argv[1], "a").write(json.dumps(r) + "\n")' "$state/history.jsonl"
 exit "${FAKE_RC:-0}"
 """
@@ -74,12 +74,14 @@ def hourly(tmp_path):
     (fake / "publish.sh").write_text(PUBLISH)
     (fake / "edition.b64").write_text(base64.b64encode(f"agent_version: {PIN}  # pin\n".encode()).decode())
 
-    def run(*args, rc=0, release="", error="", assets="", requests="", free_gb=""):
+    def run(*args, rc=0, release="", error="", assets="", requests="", free_gb="", pack=""):
         env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "FAKE": str(fake), "FAKE_MAIN": MAIN,
                "PHB_HOURLY_DISK": str(tmp_path), "PHB_HOURLY_MIN_FREE_GB": free_gb or "0",
                "PHB_PUBLISH_DIR": str(state), "FAKE_RC": str(rc), "FAKE_RELEASE": release,
                "FAKE_ERROR": error, "FAKE_ASSETS": str(assets), "PHB_HOURLY_REMOTE": "", "FAKE_REQUESTS": requests}
         env.pop("PHB_PACK", None)
+        if pack:
+            env["PHB_PACK"] = pack
         p = subprocess.run(["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True, timeout=60)
         calls = (fake / "publish.log").read_text().splitlines() if (fake / "publish.log").exists() else []
         rows = (state / "status.tsv").read_text().splitlines()[1:] if (state / "status.tsv").exists() else []
@@ -108,24 +110,33 @@ def test_a_new_main_makes_a_patch_release_and_the_next_run_skips(hourly):
 
 
 def test_too_many_worker_requests_deploy_the_site_with_no_packs_and_a_new_day_packs_again(hourly):
-    p, calls, rows = hourly(release="v0.1.12")
+    p, calls, rows = hourly(release="v0.1.12", pack="1")
     assert (hourly.state / "hourly.pack").read_text().strip() == "on"
     (hourly.state / "hourly" / "agent" / "pyproject.toml").write_text("")
     hourly.tag("v0.1.12")
-    p, calls, rows = hourly(requests="60000")
+    p, calls, rows = hourly(requests="60000", pack="1")
     assert len(calls) == 1 and rows[-1].endswith("skip: no change, 60000 Worker requests today")
-    p, calls, rows = hourly(requests="80001")
+    p, calls, rows = hourly(requests="80001", pack="1")
     assert p.returncode == 0, p.stdout + p.stderr
     assert calls[-1] == f"--release v0.1.12 --no-books --ref {MAIN} PHB_PACK=0"
     assert (hourly.state / "hourly.pack").read_text().startswith("off")
     assert rows[-1].endswith("ok: the site of v0.1.12 deployed and verified (packs off)")
-    p, calls, rows = hourly(requests="90000")
+    p, calls, rows = hourly(requests="90000", pack="1")
     assert len(calls) == 2 and "skip: no change" in rows[-1]
-    p, calls, rows = hourly(requests="12")
-    assert calls[-1] == f"--release v0.1.12 --no-books --ref {MAIN}" and len(calls) == 3
+    p, calls, rows = hourly(requests="12", pack="1")
+    assert calls[-1] == f"--release v0.1.12 --no-books --ref {MAIN} PHB_PACK=1" and len(calls) == 3
     assert (hourly.state / "hourly.pack").read_text().strip() == "on" and rows[-1].endswith("(packs on)")
-    p, calls, rows = hourly(requests="unknown")
+    p, calls, rows = hourly(requests="unknown", pack="1")
     assert len(calls) == 3 and rows[-1].endswith("skip: no change")
+
+
+def test_with_no_phb_pack_the_site_has_no_packs_and_a_quiet_day_does_not_pack(hourly):
+    p, calls, rows = hourly(release="v0.1.12")
+    assert calls == ["--release patch"] and (hourly.state / "hourly.pack").read_text().startswith("off")
+    (hourly.state / "hourly" / "agent" / "pyproject.toml").write_text("")
+    hourly.tag("v0.1.12")
+    p, calls, rows = hourly(requests="12")
+    assert len(calls) == 1 and rows[-1].endswith("skip: no change, 12 Worker requests today")
 
 
 def test_a_tag_on_main_that_the_site_serves_is_recorded_and_not_built(hourly):

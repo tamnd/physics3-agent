@@ -54,6 +54,12 @@ def site(tmp_path, worker: bool = True):
     return pub, files
 
 
+@pytest.fixture(autouse=True)
+def _packs_asked(monkeypatch):
+    """The tests of the packs ask for them; the default is no pack (test_packs_are_off_by_default)."""
+    monkeypatch.setenv("PHB_PACK", "1")
+
+
 def test_a_chapter_with_sections_goes_into_one_pack(tmp_path):
     pub, files = site(tmp_path)
     assert PACK.main([str(pub)]) == 0
@@ -95,26 +101,74 @@ def test_no_pack_without_a_worker_or_with_phb_pack_0(tmp_path, monkeypatch):
     pub, _ = site(tmp_path / "c")           # Cloudflare would give each packed page the 404 page
     conf = tmp_path / "c" / "wrangler.jsonc"
     conf.write_text(conf.read_text().replace('"none"', '"404-page"'))
-    assert "needs \"none\" or \"run_worker_first\" with /read/*, /*/read/*" in PACK.wanted(pub)
+    assert PACK.wanted(pub).endswith('has "not_found_handling": "404-page", and a packed page needs "none"')
     PACK.main([str(pub)])
     assert not (pub / "read/a1/ch/pack.txt").exists()
-    conf.write_text(conf.read_text().replace('"404-page"', '"404-page", "run_worker_first": ["/read/*"]'))
-    assert PACK.wanted(pub).endswith("with /*/read/*")
     monkeypatch.setenv("PHB_PACK", "0")
     pub, _ = site(tmp_path / "b")
     PACK.main([str(pub)])
     assert not (pub / "read/a1/ch/pack.txt").exists()
 
 
-def test_a_404_page_packs_when_the_reader_runs_the_worker_first(tmp_path):
+def test_packs_are_off_by_default(tmp_path, monkeypatch):
+    """With no PHB_PACK each page stays a static file, which runs no Worker code, also when a Worker is there."""
+    monkeypatch.delenv("PHB_PACK")
+    pub, _ = site(tmp_path)
+    assert PACK.wanted(pub).startswith("PHB_PACK is not 1")
+    r = subprocess.run([sys.executable, os.path.join(SITE, "pack.py"), str(pub)], capture_output=True, text=True)
+    assert r.returncode == 0 and "the pages are not packed (PHB_PACK is not 1" in r.stderr
+    assert (pub / "read/a1/ch/one/index.html").exists() and not (pub / "read/a1/ch/pack.txt").exists()
+
+
+ASSETS_ONLY = {"name": "physics3", "compatibility_date": "2026-12-01",
+               "assets": {"directory": "./public", "not_found_handling": "404-page",
+                          "html_handling": "auto-trailing-slash"}}
+
+
+@pytest.mark.parametrize("pack_env", ["", "1"])
+def test_a_deploy_where_a_page_load_runs_the_worker_stops(tmp_path, monkeypatch, pack_env):
+    """Workers Free allows 100,000 Worker requests a day: run_worker_first, or packed pages that only a Worker serves,
+    stop pack.py, and so deploy.sh and phb publish, before wrangler. The site with static assets only passes."""
+    if pack_env:
+        monkeypatch.setenv("PHB_PACK", pack_env)
+    else:
+        monkeypatch.delenv("PHB_PACK")
     pub, _ = site(tmp_path)
     conf = tmp_path / "wrangler.jsonc"
-    conf.write_text(conf.read_text().replace(
-        '"none"', '"404-page", "run_worker_first": ["/read/*", "/*/read/*", "!/read/*.*", "!/*/read/*.*"]'))
-    assert PACK.wanted(pub) == ""
-    PACK.main([str(pub)])
-    assert (pub / "read/a1/ch/pack.txt").exists()
+    conf.write_text(json.dumps(ASSETS_ONLY))
+    assert PACK.faults(pub) == [] and PACK.main([str(pub)]) == 0
+    assert (pub / "read/a1/ch/one/index.html").exists()
+    first = {**ASSETS_ONLY, "main": "public/_worker.js"}
+    first["assets"] = {**ASSETS_ONLY["assets"], "binding": "ASSETS", "run_worker_first": ["/read/*", "/*/read/*"]}
+    conf.write_text(json.dumps(first))
+    assert len(PACK.faults(pub)) == 1 and '"run_worker_first": each request' in PACK.faults(pub)[0]
+    r = subprocess.run([sys.executable, os.path.join(SITE, "pack.py"), str(pub)], capture_output=True, text=True)
+    assert r.returncode == 1 and "pack: fault:" in r.stderr and "run_worker_first" in r.stderr
+    assert not (pub / "read/a1/ch/pack.txt").exists()
+    conf.write_text(json.dumps(ASSETS_ONLY))
+    PACK.main(["--force", str(pub)])                 # a public/ packed before, as by an older phb
+    got = PACK.faults(pub)
+    assert len(got) == 1 and "2 chapters of" in got[0] and "as /read/a1/ch/:" in got[0]
+    assert ("names no Worker" if pack_env else "PHB_PACK is not 1") in got[0]
+    assert PACK.main([str(pub)]) == 1
+    conf.write_text(json.dumps({**ASSETS_ONLY, "main": "public/_worker.js"}))
+    assert (PACK.faults(pub) == []) == bool(pack_env)    # a Worker that serves the packs, asked for with PHB_PACK=1
 
+
+
+def test_a_comment_of_wrangler_jsonc_is_not_a_setting(tmp_path, monkeypatch):
+    """The comment of the wrangler.jsonc of the site names "main" and "run_worker_first": only a setting counts. A //
+    in a string, as in a URL, is not a comment."""
+    monkeypatch.setenv("PHB_PACK", "1")
+    pub, _ = site(tmp_path)
+    conf = tmp_path / "wrangler.jsonc"
+    body = json.dumps({**ASSETS_ONLY, "routes": [{"pattern": "https://physics3.tamnd.com/*"}]}, indent=2)
+    conf.write_text('// Do not add "main": or "run_worker_first": here.\n/* "main": "x.js" */\n' + body)
+    assert PACK.faults(pub) == [] and "names no Worker" in PACK.wanted(pub)
+    assert PACK.main([str(pub)]) == 0 and not (pub / "read/a1/ch/pack.txt").exists()
+    assert "https://physics3.tamnd.com/*" in PACK.config(conf)
+    conf.write_text(body.replace('"name"', '"main": "public/_worker.js", // the Worker\n  "name"', 1))
+    assert PACK.wanted(pub).startswith(f'{conf} has "not_found_handling": "404-page"')
 
 NODE_TEST = r"""
 import {handle, locate} from %s;
@@ -233,6 +287,14 @@ def test_the_static_files_leave_out_the_worker(tmp_path):
     assert publish.asset_count(str(tmp_path)) == 1
 
 
+def test_the_build_keeps_the_worker_out_of_the_static_files():
+    """build.sh copies the Worker to public/_worker.js also for a site with static assets only (no "main"), so
+    public/.assetsignore must name it, else Cloudflare serves the code of the Worker as a file."""
+    text = open(os.path.join(SITE, "build.sh"), encoding="utf-8").read()
+    copy = text.index('cp "$tools/worker.js" "$out/_worker.js"')
+    assert text.index("printf '_worker.js\\n' >\"$out/.assetsignore\"") > copy
+
+
 def test_the_worker_requests_of_today_decide_the_packs(monkeypatch, tmp_path):
     env = tmp_path / ".env"
     env.write_text("CLOUDFLARE_API_TOKEN=t0k3n-for-the-test\nCLOUDFLARE_ACCOUNT_ID=acct-of-the-test\n")
@@ -264,7 +326,10 @@ def test_the_worker_requests_of_today_decide_the_packs(monkeypatch, tmp_path):
     assert publish.pack_choice(r, None) and "cannot read" in r.warnings[0]
     monkeypatch.setenv("PHB_PACK", "0")
     r = Run()
-    assert not publish.pack_choice(r, 1) and r.data["pack"] == "off: PHB_PACK=0"
+    assert not publish.pack_choice(r, 1) and r.data["pack"] == "off: PHB_PACK is not 1"
+    monkeypatch.delenv("PHB_PACK")                  # the default: no pack, and no question to Cloudflare
+    r = Run()
+    assert not publish.pack_asked() and not publish.pack_choice(r, None) and not r.warnings
 
 
 def test_verify_reads_a_page_from_its_pack(tmp_path):
