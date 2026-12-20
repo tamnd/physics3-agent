@@ -161,3 +161,25 @@ def test_a_chapter_in_progress_stops_a_minor_release_only(monkeypatch, capsys):
     assert "1 of the faults are chapters in progress (S002)" in capsys.readouterr().err
     bad, _, soft = release.faults(None)
     assert [d.code for d in bad] == ["S002"] and soft == []
+
+
+def test_the_nice_level_of_the_work_on_the_server(monkeypatch):
+    """--nice N sets the level of `nice` on HOST (default 10); a level that nice does not take stops before ssh."""
+    args = SimpleNamespace(volume="all", repo="r", jobs=0)
+    sha = "8857947" + "0" * 33
+    assert "nice -n 10 uv run" in remote_command("~/r", "", "g", sha, "v0.1.2", args)
+    args.nice = 0
+    assert "nice -n 0 uv run" in remote_command("~/r", "", "g", sha, "v0.1.2", args)
+    args.nice = 19
+    assert "nice -n 19 uv run" in remote_command("~/r", "", "g", sha, "v0.1.2", args)
+    monkeypatch.setattr(release, "target_commit", lambda *a: pytest.fail("no commit is looked up"))
+    monkeypatch.setattr(release, "_ssh", lambda *a, **k: pytest.fail("no ssh"))
+    for bad in (20, -21):
+        with pytest.raises(SystemExit, match="nice level from -20 to 19"):
+            release.remote_release(SimpleNamespace(nice=bad, remote="h", remote_dir="~/r", ref="main", repo="r"),
+                                   "v0.1.2")
+    import argparse
+    ap = argparse.ArgumentParser()
+    release.add_parser(ap.add_subparsers(dest="cmd"), argparse.ArgumentParser(add_help=False))
+    assert ap.parse_args(["release", "v0.1.2"]).nice == 10
+    assert ap.parse_args(["release", "v0.1.2", "--nice", "5"]).nice == 5
