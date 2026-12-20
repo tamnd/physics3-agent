@@ -463,10 +463,12 @@ def test_the_notation_of_the_shelf_comes_first(tmp_path):
     root = make(str(tmp_path / "shelf"), {**files, "notation/Y.yaml": NOTATION})
     q = quantities.load(root)
     assert [n.meaning for n in q.notes["Y"]["M"]] == ["mass; M for a large body"]
-    # a_0 is the Bohr radius without the notation, and an initial acceleration where the notation gives a
-    assert faults("v = a_0 t", root=bare) == ["U003"]
-    assert faults("v = a_0 t", root=root) == []
-    assert faults("x = a_0", root=root) == ["U003"]
+    # a_0 is the Bohr radius without the notation, and \mathbf{a}_0 an initial acceleration where the notation gives
+    # \mathbf{a}; the bold a of the notation does not give its meaning to the plain a
+    assert faults("\\mathbf{v} = \\mathbf{a}_0 t", root=bare) == ["U003"]
+    assert faults("\\mathbf{v} = \\mathbf{a}_0 t", root=root) == []
+    assert faults("\\mathbf{x} = \\mathbf{a}_0", root=root) == ["U003"]
+    assert faults("v = a_0 t", root=root) == ["U003"]
     # the meaning that the notation gives in the chapter picks the entry of k
     assert faults("k x = \\theta", root=bare) == ["U003"]
     assert faults("k x = \\theta", root=root) == []
@@ -508,6 +510,26 @@ def test_an_entry_of_a_chapter_holds_in_that_chapter_only(tmp_path):
     assert faults("m = \\qty{2}{A m^2}", place="Y1/13-late", root=root) == ["U003"]
     assert faults("x = c t", place="Y1/12-orbits/01-kepler", root=root) == ["U003"]
     assert faults("x = c", place="Y1/12-orbits/01-kepler", root=root) == []
+
+
+def test_a_bold_symbol_is_not_its_plain_letter(tmp_path):
+    """The notation of E gives \\mathbf{m} as the magnetic dipole moment in the whole shelf: that is not a meaning of
+    the plain m, which stays the mass in E1/07, as \\mathbf{m} stays a moment in E1/08 and in the other chapters. A
+    bold symbol with no meaning of its own takes those of its plain letter, as \\mathbf{B} of B (here the surface
+    tension of another shelf, not the bulk modulus of the shelf)."""
+    moment = "symbols:\n  - {latex: '\\mathbf{m}', meaning: magnetic moment, volume: Y1/08-sources, local: false}\n" \
+        "  - {latex: B, meaning: surface tension, volume: Y1, local: false}\n"
+    root = make(str(tmp_path), {"quantities.yaml": LOCAL + OTHER_SHELF, "constants.yaml": CONSTANTS,
+                                "notation/Y.yaml": moment})
+    q = quantities.load(root)
+    assert "m" not in q.notes["Y"] and [n.meaning for n in q.notes["Y"]["\\mathbf m"]] == ["magnetic moment"]
+    assert faults("m = F/a", place="Y1/07-field/02-motion", root=root) == []
+    assert faults("m = \\qty{2}{A m^2}", place="Y1/07-field/02-motion", root=root) == ["U003"]
+    assert faults("\\mathbf{m} = \\qty{2}{A m^2}", place="Y1/08-sources/01-loop", root=root) == []
+    assert faults("\\boldsymbol{m} = \\qty{2}{A m^2}", place="Y1/07-field/02-motion", root=root) == []
+    assert faults("\\mathbf{m} = F/a", place="Y1/08-sources/01-loop", root=root) == ["U003"]
+    assert faults("\\mathbf{B} = \\qty{2}{N/m}", place="Y1/07-field", root=root) == []
+    assert faults("\\mathbf{B} = p", place="Y1/07-field", root=root) == ["U003"]
 
 
 def test_an_entry_of_a_chapter_can_name_other_chapters_or_be_global(tmp_path):

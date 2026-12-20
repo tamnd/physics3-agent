@@ -14,8 +14,9 @@ shelf (`Note`), and quantities.yaml the dimension. Of the entries of a symbol in
 whose name has the meaning that the notation gives at the place (a meaning that is local to a chapter first). A
 letter of the notation with an index is one value of the quantity of the letter, and a constant of constants.yaml only
 when the meaning of the letter names that constant: in shelf M, where a is the acceleration, a_0 is an initial
-acceleration and not the Bohr radius. The entries of another shelf count only when the shelf has none, so a clash is
-one inside a shelf.
+acceleration and not the Bohr radius. A bold symbol and a plain one are not the same symbol: the meaning of
+\\mathbf{m} in the notation is not a meaning of m (a bold symbol with no meaning of its own takes those of its plain
+letter). The entries of another shelf count only when the shelf has none, so a clash is one inside a shelf.
 
 A handbook without quantities.yaml has no units check. A volume with `units: natural` in its volume.yaml has none
 either: its table puts the units back (a later check).
@@ -52,6 +53,8 @@ _FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 _LABEL = re.compile(r"\{#([a-z]+:[a-z0-9]+(?:-[a-z0-9]+)*)\}\s*$")
 _INLINE = re.compile(r"(?<![\\$])\$(?!\$)([^$\n]+?)(?<!\\)\$(?!\$)")
 _CODE = re.compile(r"`[^`\n]*`")
+_BOLD = re.compile(r"\s*\\(?:mathbf|boldsymbol|bm|symbf|vec)(?![A-Za-z])")
+BOLD = (r"\mathbf", r"\boldsymbol", r"\bm", r"\symbf", r"\vec")
 _RELATION = re.compile(r"(?<![\\<>])=|\\(?:approx|simeq|sim|equiv|le|leq|ge|geq|ll|gg|ne|neq|lesssim|gtrsim)"
                        r"(?![A-Za-z])|[<>]")
 
@@ -90,6 +93,11 @@ def shelf_of(code: str) -> str:
     """The shelf of a volume code or a place: M for M1 and M1/12-orbits."""
     m = re.match(r"[A-Z]+", code)
     return m.group(0) if m else ""
+
+
+def bold_key(key: str) -> str:
+    """The key of the notes of a bold symbol: \\mathbf{m} is not m."""
+    return "\\mathbf " + key
 
 
 def _symbols_of(latex: str) -> list[str]:
@@ -131,7 +139,7 @@ def load_notes(root: str) -> dict[str, dict[str, list[Note]]]:
                     key = dims.symbol_key(sym)[0]
                 except ValueError:
                     continue
-                notes.setdefault(key, []).append(note)
+                notes.setdefault(bold_key(key) if _BOLD.match(sym) else key, []).append(note)
     return out
 
 
@@ -260,29 +268,35 @@ class Scope(dims.Ctx):
         entry of a chapter only in that chapter and in the chapters of its field `chapters`."""
         return "/" not in e.home or e.is_global or self._depth(e) > 0
 
-    def _local(self, key: str) -> list[str]:
-        ns = self.qs.notes.get(self.shelf, {}).get(key, [])
+    def _notes(self, key: str, bold: bool) -> list[Note]:
+        """The notes of `key` in the notation of the shelf. A bold symbol and a plain one are not the same symbol:
+        \\mathbf{m} has the notes of \\mathbf{m} (else those of m, as \\mathbf{B} of B), and m only those of m."""
+        notes = self.qs.notes.get(self.shelf, {})
+        return (notes.get(bold_key(key)) or notes.get(key, [])) if bold else notes.get(key, [])
+
+    def _local(self, key: str, bold: bool = False) -> list[str]:
+        ns = self._notes(key, bold)
         return [n.meaning for n in ns if n.local and n.scope and self._in(n.scope)]
 
-    def meanings(self, key: str) -> list[str]:
-        """The meanings of `key` in the notation of the shelf at the place: those local to the chapter, else those of
-        the shelf."""
-        ns = self.qs.notes.get(self.shelf, {}).get(key, [])
-        return self._local(key) or [n.meaning for n in ns if not n.local]
+    def meanings(self, key: str, bold: bool = False) -> list[str]:
+        """The meanings of `key` (bold or not) in the notation of the shelf at the place: those local to the chapter,
+        else those of the shelf."""
+        ns = self._notes(key, bold)
+        return self._local(key, bold) or [n.meaning for n in ns if not n.local]
 
-    def _entries(self, key: str, meanings: list[str] | None = None) -> dims.Q | None:
+    def _entries(self, key: str, meanings: list[str] | None = None, bold: bool = False) -> dims.Q | None:
         """The dimensions of `key` at the place (`pick`)."""
-        es = self.pick(key, meanings)
+        es = self.pick(key, meanings, bold)
         return dims.Q(frozenset(e.dim for e in es)) if es else None
 
-    def pick(self, key: str, meanings: list[str] | None = None) -> list[Entry]:
+    def pick(self, key: str, meanings: list[str] | None = None, bold: bool = False) -> list[Entry]:
         """The entries of `key` at the place. A meaning local to the chapter in the notation comes first, then an
         entry of quantities.yaml whose home is the chapter, then a meaning of the whole shelf."""
         es = self.qs.by_key.get(key)
         if not es:
             return []
         chapter = [e for e in es if any("/" in s and self._in(s) for s in (e.home, *e.chapters))]
-        if meanings and chapter and not self._local(key):
+        if meanings and chapter and not self._local(key, bold):
             meanings = None
         if meanings:
             es = [e for e in es if any(notation.same_meaning(m, e.name) for m in meanings)] or es
@@ -304,11 +318,12 @@ class Scope(dims.Ctx):
         """The symbol `key` first, then its letter `base`: an entry of quantities.yaml, else a constant. A letter of the
         notation of the shelf with an index, as a_0 or v_1, is one value of the quantity of the letter: it is a
         constant only when the meaning of the letter names the constant."""
-        letter = self.meanings(base) if base != key else []
-        indexed = bool(letter) and not self.meanings(key) and bool(re.fullmatch(r"_\d+", key[len(base):]))
+        bold = text in BOLD
+        letter = self.meanings(base, bold) if base != key else []
+        indexed = bool(letter) and not self.meanings(key, bold) and bool(re.fullmatch(r"_\d+", key[len(base):]))
         q = None
         for k in dict.fromkeys((key, base)):
-            q = self._entries(k, self.meanings(k))
+            q = self._entries(k, self.meanings(k, bold), bold)
             c = self.qs.const_by_symbol.get(k)
             if q is None and c is not None and (k != key or not indexed or any(_names(m, c) for m in letter)):
                 q = c.q
@@ -469,8 +484,8 @@ class _Uses(Scope):
         super().__init__(qs, place, volumes)
         self.used: list[Entry] = []
 
-    def pick(self, key: str, meanings: list[str] | None = None) -> list[Entry]:
-        es = super().pick(key, meanings)
+    def pick(self, key: str, meanings: list[str] | None = None, bold: bool = False) -> list[Entry]:
+        es = super().pick(key, meanings, bold)
         if len(es) == 1 and "/" not in es[0].home and es[0].home in self.volumes:
             self.used += es
         return es
