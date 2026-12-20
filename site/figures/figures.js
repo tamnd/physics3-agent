@@ -11,10 +11,12 @@
   var figures = {};
   var ready = false;
 
-  // A number with a fixed count of decimals and the decimal mark of the page; null is the infinite value.
+  // A number with a fixed count of decimals and the decimal mark of the page; null is the infinite value. A negative
+  // number has the true minus sign (U+2212), not the hyphen, and a number that rounds to zero has no sign.
   function num(x, digits, comma) {
     if (x === null || x === undefined) return "∞";
     var s = Number(x).toFixed(digits);
+    if (s.charAt(0) === "-") s = /[1-9]/.test(s) ? "\u2212" + s.slice(1) : s.slice(1);
     return comma ? s.replace(".", ",") : s;
   }
 
