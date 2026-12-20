@@ -42,10 +42,13 @@ _MASKS = [
     re.compile(r"\[@[^\]\n]*\]"),                                # [@key, p. 3]
     re.compile(r"@[a-z]+:[a-z0-9-]+(?:\[[^\]\n]*\])?"),          # @thm:label[(b)]
     re.compile(r"\]\([^)\n]*\)"),                                # ](target)
+    re.compile(r"(?<=\])\{[^{}\n]*\}"),                          # ]{.idx ...}: the attributes of a span, no word
     re.compile(r"\{[^{}\n]*\}"),                                 # {attributes}
     re.compile(r"<[^<>\n]*>"),                                   # <https://...>
     re.compile(r"https?://\S+"),
 ]
+# The attributes of a span, as [force]{.idx}, are blank: the words of the span are in the sentence already.
+_SPAN = _MASKS[6]
 _SKIP = re.compile(r"^\s*(:::|\||<!--|\$\$)")
 # The head of a box, as ::: pitfall pit:label (Title) {attributes}: its title is prose; the site shows it.
 _BOX_TITLE = re.compile(r"^(\s*:::+\s*[A-Za-z][\w-]*(?:\s+[a-z]+:[\w.:-]+)?\s*\()(.*)\)(\s*\{.*\})?\s*$")
@@ -112,9 +115,13 @@ def load_words(root: str = "", lang: str = "en") -> Words:
 
 
 def mask(line: str) -> str:
-    """The line with each part that is not prose replaced by X and spaces, so that the columns stay."""
+    """The line with each part that is not prose replaced by X and spaces, so that the columns stay. The attributes of
+    a span become spaces only, so that an index mark adds no word to its sentence."""
     for rx in _MASKS:
-        line = rx.sub(lambda m: "X" + " " * (len(m.group(0)) - 1), line)
+        if rx is _SPAN:
+            line = rx.sub(lambda m: " " * len(m.group(0)), line)
+        else:
+            line = rx.sub(lambda m: "X" + " " * (len(m.group(0)) - 1), line)
     return line
 
 
