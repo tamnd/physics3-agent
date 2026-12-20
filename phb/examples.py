@@ -48,7 +48,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from . import constants, dims, quantities
+from . import constants, dims, notation, quantities
 from .concepts import closure
 from .content import Volume
 from .diag import Diags
@@ -129,12 +129,22 @@ class Values(quantities.Scope):
         q = super().symbol(key, base, text)
         if (q is None or q.val is None) and key in self.later:
             return self.later[key]
-        c = self.qs.constants.get(DEFAULTS.get(key, ""))
+        c = self.qs.constants.get(DEFAULTS.get(key, "")) or self._named(key, text)
         if (q is None or q.val is None) and c is not None:
-            return dims.Q(c.q.dims, c.q.val)    # g with no input in the block: \const{g}
+            return dims.Q(c.q.dims, c.q.val)    # g or e with no input in the block: \const{g}, \const{e}
         if (q is None or q.val is None) and key not in self.missing:
             self.missing.append(key)
         return q
+
+    def _named(self, key: str, text: str) -> constants.Constant | None:
+        """The constant with the symbol `key` when each entry of `key` at the place names it: e, the entry "elementary
+        charge" of E1, is the constant e."""
+        c = self.qs.const_by_symbol.get(key)
+        if c is None:
+            return None
+        bold = text in quantities.BOLD
+        es = self.pick(key, self.meanings(key, bold), bold)
+        return c if es and all(notation.same_meaning(e.name, c.name) for e in es) else None
 
     def change(self, key: str, base: str) -> float | None:
         """The value of a change as \\Delta t, when the block gives it: $\\Delta t = \\qty{2.5}{s}$."""

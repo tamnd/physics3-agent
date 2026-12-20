@@ -88,6 +88,27 @@ def test_a_new_input_holds_from_where_it_is():
     assert run(md) == []        # g with no input is the constant g
 
 
+def test_a_symbol_whose_entry_names_a_constant_is_the_constant(tmp_path):
+    """e has the entry "elementary charge" in Y1, as in E1: with no input in the block it is the constant e. Where its
+    entry is another quantity (the coefficient of restitution of Y2), it has no value."""
+    entries = QUANTITIES + "- {symbol: e, name: elementary charge, dim: T I, unit: C, home: Y1}\n" \
+        "- {symbol: e, name: coefficient of restitution, dim: 1, unit: 1, home: Y2}\n"
+    q = quantities.load(make(str(tmp_path), {"quantities.yaml": entries, "constants.yaml": CONSTANTS}))
+    md = ("::: example ex:push (A push)\nA field of $\\qty{2.0e3}{V/m}$ pushes an electron with "
+          "$F = e \\times \\qty{2.0e3}{V/m} = \\qty{%s}{N}$.\n:::\n")
+
+    def run_at(text: str, place: str, volumes: set[str]) -> list[str]:
+        out = []
+        for _, fs in examples.blocks(quantities.formulas(text, 1)):
+            scope = examples.Values(q, place, volumes)
+            out += [code for _, code, _ in examples.check_block(fs, False, scope, lambda s: s)]
+        return out
+
+    assert run_at(md % "3.2e-16", "Y1/02-other", {"Y1"}) == []
+    assert run_at(md % "3.0e-16", "Y1/02-other", {"Y1"}) == ["N002"]
+    assert run_at(md % "3.2e-16", "Y2/01-bounce", {"Y2"}) == ["N001"]
+
+
 def test_g_with_no_input_is_the_constant_g():
     md = "::: example ex:fall (A fall)\nA ball falls for $t = \\qty{2.0}{s}$, so $v = g t = \\qty{%s}{m/s}$.\n:::\n"
     assert run(md % "19.6") == []
