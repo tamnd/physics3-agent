@@ -466,7 +466,10 @@ def check_volume(book, v, diags, consts: dict[str, Constant] | None) -> None:
                 if hits:
                     c = min(hits, key=lambda c: abs(abs(c.number.value) - si))   # 9.81 is g, not g_n
                     line = f.line0 + text.count("\n", 0, start + pos)
-                    say(diags)(f.rel, line, 1, "U008", f"{shown.strip()} is the value of the constant {c.key} "
+                    shown = shown.strip()
+                    if shown.count("}") > shown.count("{"):
+                        shown = shown[:-1]      # the brace that closes the value of \qty{8.85e-12}{F/m}
+                    say(diags)(f.rel, line, 1, "U008", f"{shown} is the value of the constant {c.key} "
                                f"({c.name}) typed by hand", f"write \\const{{{c.key}}}; it prints the digits "
                                "that the level asks for")
 

@@ -23,6 +23,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ### Fixed
 
+- The message of U008 gave the value of a `\qty` with the brace that closes it, as `8.85e-12} is the value of the constant epsilon_0`. Now it is `8.85e-12 is the value`.
 - The PDF build of M2 stopped at the first `\unit` (M2 ch2, `02-dmp-equation.md`) with "Undefined control sequence", while phb check passed. phb wrote `\qty` as LaTeX but left `\unit` as it was, and neither the LaTeX of the book nor KaTeX 0.19.1 of the site defines `\unit`. Now phb writes `\unit` (see Added), and S013 finds any other such command.
 - `handbook_ref` in `/version.json` is the release tag on the handbook commit (the highest one), else the full commit, and not the branch that the fetch took (`main`). `phb publish --release` gives the tag of its release. Before, the site of v0.1.4 said `"handbook_ref": "main"`.
 - W003 does not count the attributes of an index mark as a word. In `[force]{.idx}` the attributes are blank, as the word of the span is in the sentence already, so a sentence of 35 words with a mark has 35 words, not 36. Other attributes still count as one word.

@@ -209,7 +209,8 @@ def test_a_constant_matches_by_its_number_and_its_unit(tmp_path):
         return [(d.line, d.msg.split(" (")[0].split()[-1]) for d in check(Book(root)) if d.code == "U008"]
 
     root = make(str(tmp_path), {"constants.yaml": CONSTANTS + ATM, SETS: page(body)})
-    assert got(root) == [(23, "atm")] * 3 + [(25, "atm")] * 3 + [(27, "c"), (27, "c"), (27, "alpha")]
+    # \qty{1.0e5}{Pa} and 1.0e5 Pa give the same message on line 23, so the line has two
+    assert got(root) == [(23, "atm")] * 2 + [(25, "atm")] * 3 + [(27, "c"), (27, "c"), (27, "alpha")]
     u = constants.unit_of
     assert u(r"\qty{1.0e5}{N/C}", 5, 10).dim == u("1.0e5 N/C", 0, 5).dim
     assert u("$2.0 m$", 1, 4) is None and u("2.0 at noon", 0, 3) is None and u("2.0, m", 0, 3) is None
@@ -260,15 +261,16 @@ def test_an_integer_with_the_unit_of_a_constant(tmp_path):
             "These pass: \\qty{100}{kPa}, \\qty{6400}{km}, the mean radius \\qty{6371}{km}, \\qty{6378}{}, "
             "\\qty{6378}{s}, 6378 people, the year 2019 and $\\const{R_E}$.\n\n"
             "<!-- phb:allow U008 the radius of a paper of 1900 -->\n"
-            "The paper gives \\qty{6378}{km}.\n")
+            "The paper gives \\qty{6378}{km}.\n\nIt is \\qty{6.3781e6}{m}.\n")
 
     def got(root):
         return [(d.line, d.msg.split(" (")[0].split()[-1]) for d in check(Book(root)) if d.code == "U008"]
 
     root = make(str(tmp_path), {"constants.yaml": CONSTANTS + ATM + R_E, SETS: page(body)})
-    assert got(root) == [(19, "R_E"), (21, "R_E"), (23, "R_E"), (25, "R_E"), (27, "atm")]
+    assert got(root) == [(19, "R_E"), (21, "R_E"), (23, "R_E"), (25, "R_E"), (27, "atm"), (34, "R_E")]
     d = [x for x in check(Book(root)) if x.code == "U008"]
     assert d[0].msg.startswith("6378 is the value of the constant R_E") and "\\const{R_E}" in d[0].hint
+    assert d[3].msg.startswith("6380 is") and d[5].msg.startswith("6.3781e6 is")    # not 6.3781e6}
     c = constants.load(root)[0]
     assert constants.unit_digits(constants.unit_of("6378 km", 0, 4), c["R_E"], "6378") == 4
     assert constants.unit_digits(constants.unit_of("6378 s", 0, 4), c["R_E"], "6378") == 0
