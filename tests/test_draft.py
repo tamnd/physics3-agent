@@ -17,7 +17,7 @@ from phb.book import Book
 @pytest.fixture
 def drafts(monkeypatch):
     """Fake pandoc and tectonic: what prepare() and compile_pdf() get, by the name of the output folder."""
-    from phb import fonts
+    from phb import fonts, tools
     got: dict = {}
 
     def prepare(book, v, md, outdir, version, date, log=None, draft=False):
@@ -32,6 +32,7 @@ def drafts(monkeypatch):
 
     monkeypatch.setattr(latex, "prepare", prepare)
     monkeypatch.setattr(latex, "compile_pdf", compile_pdf)
+    monkeypatch.setattr(tools, "need", lambda names, what="": None)       # no pandoc or tectonic runs
     monkeypatch.setattr(fonts, "ensure_fonts", lambda: None)
     return got
 

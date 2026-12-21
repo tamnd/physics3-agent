@@ -8,7 +8,7 @@ The program is `phb`, a Python package. It reads the source format of the handbo
 
 ## Install
 
-You need Python 3.14, [uv](https://docs.astral.sh/uv/), [pandoc](https://pandoc.org/) 3.x and [Tectonic](https://tectonic-typesetting.github.io/). The figures also use `pdfseparate` and `pdftocairo` from poppler.
+You need Python 3.14, [uv](https://docs.astral.sh/uv/), [pandoc](https://pandoc.org/) 3.x and [Tectonic](https://tectonic-typesetting.github.io/). The TikZ figures also use `pdfseparate` and `pdftocairo` from poppler: the package `poppler-utils` on Debian and Ubuntu (`apt install poppler-utils`), `poppler` in Homebrew. The build counts the pages of a PDF with `pdfinfo` of the same package when it is there. A program that is not on PATH stops phb with its name and its package (`phb/tools.py`), for example `phb: the program pdfseparate is not on PATH (for the TikZ figures); install poppler-utils (apt install poppler-utils; brew install poppler)`. A CI workflow that builds the books or draws the figures must install all of them.
 
 ```sh
 git clone https://github.com/tamnd/physics3-agent

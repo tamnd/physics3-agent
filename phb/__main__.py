@@ -324,7 +324,7 @@ def cmd_draft(args) -> int:
     <code>-draft-<N>) and runs until they are stable. A draft goes into no store of books and no budget record."""
     import re
 
-    from . import bookstore, figs, latex
+    from . import bookstore, figs, latex, tools
     from .fonts import ensure_fonts
     book = load(args)
     vols = [v for v in pick(book, args.volume) if v.chapters]
@@ -335,6 +335,7 @@ def cmd_draft(args) -> int:
         print(f"phb build --draft: {vols[0].code} has no chapter {args.chapter}; its chapters are "
               f"{', '.join(nums)}", file=sys.stderr)
         return 2
+    tools.need(["pandoc", "tectonic"], "phb build --draft")     # each draft runs both: stop before the figures
     version = args.version or version_of(book.root)
     date = args.date or datetime.date.today().isoformat()
     out = os.path.abspath(args.out if os.path.isabs(args.out) else os.path.join(book.root, args.out))
@@ -363,8 +364,8 @@ def cmd_draft(args) -> int:
             if os.path.exists(os.path.join(d, "main.pdf")):
                 shutil.copyfile(os.path.join(d, "main.pdf"), os.path.join(out, name + ".pdf"))
                 info["pdf"] = os.path.join(out, name + ".pdf")
-        except Exception:      # noqa: BLE001  report it, and go on with the other volumes
-            info = {"ok": False, "error": traceback.format_exc()}
+        except Exception as e:      # noqa: BLE001  report it, and go on with the other volumes
+            info = {"ok": False, "error": tools.missing(e) or traceback.format_exc()}
         info["build_s"] = round(time.time() - t0, 1)
         err = info.pop("error", None)
         what = f", chapter {args.chapter}" if args.chapter else ""
@@ -393,7 +394,7 @@ def cmd_build(args) -> int:
     if args.draft or args.chapter:
         return cmd_draft(args)
 
-    from . import bookstore, epub, figs, latex
+    from . import bookstore, epub, figs, latex, tools
     from .book import out_name
     from .fonts import ensure_fonts
     book = load(args)
@@ -488,9 +489,9 @@ def cmd_build(args) -> int:
                         bookstore.link(ikey, okey)
                     except OSError as e:
                         log.append(f"the book is not kept in the store {bookstore.root()}: {e}")
-        except Exception:        # noqa: BLE001  a bug or a missing tool in one volume: report it, go on
+        except Exception as e:        # noqa: BLE001  a bug or a missing tool in one volume: report it, go on
             info["ok"] = False
-            info["error"] = traceback.format_exc()
+            info["error"] = tools.missing(e) or traceback.format_exc()
         info["build_s"] = round(time.time() - t0, 1)
         err = info.pop("error", None)
         failed_build = info.get("ok") is False or info.get("epub_ok") is False
@@ -508,6 +509,8 @@ def cmd_build(args) -> int:
     jobs = max(1, min(args.jobs or book_jobs(), len(todo) or 1))
     failures = []
     if todo:
+        # the books that the store does not have run pandoc, and tectonic for a PDF: stop before the first of them
+        tools.need(["pandoc"] + (["tectonic"] if "pdf" in fmts else []), "phb build")
         print(f"phb build: {len(todo)} book{"s" * (len(todo) != 1)} to build, {jobs} at a time", file=sys.stderr)
         if fmts & {"tex", "pdf"}:
             ensure_fonts()             # once, before the builds that read the fonts at the same time

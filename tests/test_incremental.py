@@ -22,7 +22,7 @@ def builds(monkeypatch):
     """Fake pandoc and tectonic for the books: prepare() gives the Markdown as the source, and each run of tectonic
     (compile_pdf) writes main.pdf, each run of pandoc for the EPUB writes main.epub; the runs of tectonic are
     counted."""
-    from phb import fonts
+    from phb import fonts, tools
     made: list[str] = []
 
     def fake_prepare(book, v, md, outdir, version, date, log=None):
@@ -47,6 +47,7 @@ def builds(monkeypatch):
     monkeypatch.setattr(epub, "prepare", fake_epub_prepare)
     monkeypatch.setattr(epub, "compile_epub", fake_epub)
     monkeypatch.setattr(latex, "pdf_pages", lambda path: 3)
+    monkeypatch.setattr(tools, "need", lambda names, what="": None)       # no pandoc or tectonic runs
     monkeypatch.setattr(fonts, "ensure_fonts", lambda: None)
     return made
 
