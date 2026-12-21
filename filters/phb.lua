@@ -15,6 +15,10 @@
 local is_latex = FORMAT:match("latex") ~= nil
 local LINES_KEPT = 16   -- a listing of at most this many lines stays on one page; tests check it equals phb/codestyle.py
 
+-- the shared helpers of filters/blocks.lua, from the folder of this filter
+package.path = ((PANDOC_SCRIPT_FILE or ""):match("^(.*[/\\])") or "./") .. "?.lua;" .. package.path
+local blocks_inlines = require("blocks").blocks_inlines
+
 local function has(el, c)
   for _, x in ipairs(el.classes or {}) do if x == c then return true end end
   return false
@@ -64,35 +68,6 @@ function Header(el)
     return pandoc.RawBlock("latex", "\\phbsubsection{" .. title .. "}{" .. id .. "}")
   end
   return pandoc.RawBlock("latex", "\\phbparagraph{" .. title .. "}{" .. id .. "}")
-end
-
--- A text that starts with "(a) " or "1. " is read as an ordered list. Give back the marker as text, followed by the
--- inlines of the first item.
-local function list_marker(start, style, delim)
-  local m = tostring(start)
-  if style == "LowerAlpha" or style == "UpperAlpha" then
-    m = string.char(string.byte(style == "LowerAlpha" and "a" or "A") + start - 1)
-  elseif style == "LowerRoman" or style == "UpperRoman" then
-    local romans = { "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x" }
-    m = romans[start] or tostring(start)
-    if style == "UpperRoman" then m = m:upper() end
-  end
-  if delim == "TwoParens" then return "(" .. m .. ")" end
-  if delim == "OneParen" then return m .. ")" end
-  return m .. "."
-end
-
-local function blocks_inlines(blocks)
-  for _, b in ipairs(blocks) do
-    if b.t == "Para" or b.t == "Plain" then return b.content end
-    if b.t == "OrderedList" and #b.content > 0 then
-      local a = b.listAttributes
-      local inl = { pandoc.Str(list_marker(a.start, a.style, a.delimiter)), pandoc.Space() }
-      for _, x in ipairs(blocks_inlines(b.content[1])) do table.insert(inl, x) end
-      return inl
-    end
-  end
-  return {}
 end
 
 local function md_inlines(text)

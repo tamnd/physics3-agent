@@ -367,6 +367,27 @@ def test_a_figure_without_labels_of_the_language_links_the_english_file(copy, tm
     assert '<img src="/read/z0/figs/z0-gnomons.svg"' in pages and "/vi/read/z0/figs/z0-gnomons.svg" not in pages
 
 
+def test_a_caption_that_starts_with_a_letter_in_parentheses(copy, tmp_path):
+    """Pandoc reads a caption that starts with "(a) " as an ordered list. The figure keeps the whole caption, with
+    its "(a)", in each language (issue #77: the caption was empty)."""
+    caps = {"content/Z0-even-and-odd/01-parity/index.md":
+            ("Seven dots in pairs. Three pairs form, and one dot is left over.",
+             "(a) Seven dots in pairs. (b) Three pairs form, and one dot is left over."),
+            "i18n/vi/Z0-even-and-odd/01-parity/index.md":
+            ("Bảy chấm xếp thành cặp. Ta có ba cặp, và còn thừa một chấm.",
+             "(a) Bảy chấm xếp thành cặp. (b) Ta có ba cặp, và còn thừa một chấm.")}
+    for rel, (old, new) in caps.items():
+        text = open(os.path.join(copy, rel), encoding="utf-8").read()
+        assert old in text
+        write(copy, rel, text.replace(old, new))
+    vi_site = _vi_site(copy, tmp_path)
+    for lang, (_, new) in zip(("en", "vi"), caps.values(), strict=True):
+        page = vi_site / ("read" if lang == "en" else "vi/read") / "z0" / "parity" / "index.html"
+        cap = re.search(r'<figure id="fig-pairs".*?<figcaption>(.*?)</figcaption>', page.read_text(encoding="utf-8"),
+                        flags=re.S).group(1)
+        assert new in cap, (lang, cap)
+
+
 def test_the_vietnamese_pages_fall_back_to_english(copy, tmp_path):
     if not shutil.which("pandoc"):
         pytest.skip("needs pandoc")

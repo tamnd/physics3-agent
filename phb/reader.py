@@ -408,12 +408,12 @@ def pandoc_version() -> str:
 
 
 def pandoc(md: str) -> str:
-    """The HTML of the Markdown of a volume. The key of the store is the Markdown, the filter, the theme of the code
-    and the version of pandoc, so an unchanged volume does not run pandoc again (it takes most of the time of the
-    reader)."""
+    """The HTML of the Markdown of a volume. The key of the store is the Markdown, the filter and the helpers it
+    loads (filters/blocks.lua), the theme of the code and the version of pandoc, so an unchanged volume does not run
+    pandoc again (it takes most of the time of the reader)."""
     lua = asset("filters", "site.lua")
     h = hashlib.sha256(pandoc_version().encode() + b"\0")
-    for f in (codestyle.theme(), lua):
+    for f in (codestyle.theme(), lua, asset("filters", "blocks.lua")):
         h.update(open(f, "rb").read() + b"\0")
     h.update(md.encode())
     path = os.path.join(pandoc_store(), h.hexdigest()[:2], h.hexdigest()[2:40] + ".html")
