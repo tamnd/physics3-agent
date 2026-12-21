@@ -9,7 +9,8 @@ to read.
 - W005 (warning): an informal word or phrase: "a lot", "stuff", and "kind of" or "sort of" when no determiner
   makes a noun of them ("this kind of matrix" is fine).
 - W006 (warning): a word of the banned list that is banned only in one sense (an entry with `context`), as "deep"
-  as praise; the check cannot see the sense, so the second reading decides.
+  as praise; the check cannot see the sense, so the second reading decides. A phrase of the `allow` list of the entry
+  or of the `terms` of phb (i18n/<lang>/style.yaml, as "deep water" and "deep well") is a term, not that sense.
 
 The banned list of the handbook is `entries:` with `phrase`, `group`, `reason`, `use` and `context`, or the older
 `banned:` with `word`. Entries of the group `marks` (the dashes and the ellipsis character) are left to W001.
@@ -109,7 +110,8 @@ def load_words(root: str = "", lang: str = "en") -> Words:
             continue                                  # the marks are W001
         out.append((_phrase(w), w, str(e.get("reason") or e.get("group") or ""), str(e.get("use") or ""),
                     str(e.get("context") or "")))
-        allowed[w] = _allow(allowed_phrases(w, e))
+        terms = [str(t) for t in (d.get("terms") or {}).get(w.lower()) or []] if e.get("context") else []
+        allowed[w] = _allow(allowed_phrases(w, e) + terms)
     return Words(out, [(_phrase(w), w) for w in d.get("informal") or []], set(d.get("participles") or []),
                  set(d.get("determiners") or []), list(d.get("abbreviations") or []), allowed)
 
