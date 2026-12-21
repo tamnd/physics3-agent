@@ -931,10 +931,7 @@ def run_volume(root: str, code: str, only: str = "", jobs: int = 0, force: bool 
     bad = set(failed)
     for p in progs:
         if f"{p.code}/{p.name}" not in bad and current(root, p):
-            # a picture that was not drawn now keeps its alt, else takes the alt of its program (F006 of md.py); an
-            # empty alt from the store needs no run of the program
-            alt = alts.get(p.name) or _old_alt(p) or ("" if p.name in alts else _program_alt(p, loaded))
-            beside(root, p, record(root, p, used, alt))
+            beside(root, p, record(root, p, used, _alt_now(p, loaded, alts)))
     return drawn, failed
 
 
@@ -1030,7 +1027,7 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
     used = uses(root, code) if sides else {}
     for p in sides:
         if f"{p.code}/{p.name}" not in bad:
-            beside(root, p, record(root, p, used, _old_alt(p)), f".{folder}")
+            beside(root, p, record(root, p, used, _alt_now(p, loaded)), f".{folder}")
     return drawn, failed
 
 
@@ -1070,9 +1067,25 @@ def label_report(root: str, lang: str, code: str = "all") -> list[tuple[Program,
     return out
 
 
-def _old_alt(p: Program) -> str:
-    rec = read_record(os.path.join(p.folder, p.name + ".svg")) or {}
-    return rec.get("alt", "")
+def _alt_now(p: Program, loaded: dict, alts: dict[str, str] | None = None) -> str:
+    """The alt text of the program as it is now, for the record of the picture beside it (F006 of md.py reads it). A
+    figure drawn now or taken from the store has it in `alts`. A figure from the cache (not drawn again) takes the alt
+    text of the store entry of its stamp, else the alt of the old record when that record is of this program (its
+    sha256 is the source hash), else the alt that the program gives. Before, a figure from the cache kept the alt of
+    the old record, so a program whose alt text changed, drawn into the cache by an earlier run, got the new picture
+    and the new hash with the old alt text, and F003 passed (handbook #589). A program of another form (tikz() or
+    draw()) gives no alt text, so its picture keeps the alt of its record."""
+    if alts and alts.get(p.name):
+        return alts[p.name]
+    alt = stored_alt(stamp(p))
+    if alt:
+        return alt
+    old = next((r for r in (read_record(os.path.join(p.folder, p.name + e)) for e in (".svg", ".png")) if r), {})
+    if old.get("alt") and (not p.function or old.get("sha256") == source_hash(p)):
+        return old["alt"]
+    if alts is not None and p.name in alts:     # an empty alt, drawn now or from the store
+        return ""
+    return _program_alt(p, loaded)
 
 
 def _program_alt(p: Program, loaded: dict) -> str:

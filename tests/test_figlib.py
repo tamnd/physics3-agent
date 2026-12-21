@@ -369,6 +369,39 @@ def test_a_picture_that_is_not_drawn_again_takes_the_alt_of_its_program(tmp_path
     assert figs.read_record(os.path.join(p.folder, "t1-pair.svg"))["alt"] == "Two dots."
 
 
+def test_a_picture_from_the_cache_takes_the_new_alt_of_its_program_not_the_old_record(tmp_path, monkeypatch):
+    """Handbook #589: the alt text of a program changed, an earlier run drew the new picture into the cache, and phb
+    figs (0 drawn) wrote the new picture and the new hash with the alt of the old record, so F003 passed and the page
+    kept the old alt. The record takes the alt of the program as it is now, and so does the record of a picture of
+    a language (phb figs --lang gives no alts). An old record of the same program keeps its alt with no run of the
+    program."""
+    root = book(tmp_path)
+    prog = os.path.join(root, "figs", "T1", "t1-figs.py")
+    text = open(prog, encoding="utf-8").read()
+    text = text.replace('size=(2, 1))\ndef pair', 'size=(2, 1), alt="Old dots.")\ndef pair')
+    open(prog, "w", encoding="utf-8").write(text)
+    old = figs.record(root, next(p for p in figs.programs(root, "T1") if p.name == "t1-pair"), {}, alt="Old dots.")
+    open(prog, "w", encoding="utf-8").write(text.replace("Old dots.", "New dots."))
+    p = next(p for p in figs.programs(root, "T1") if p.name == "t1-pair")
+    assert old.sha256 != figs.source_hash(p)
+    base = os.path.join(figs.cache_dir(root, "T1"), "t1-pair")
+    os.makedirs(os.path.dirname(base), exist_ok=True)
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1pt" height="1pt"></svg>\n'
+    for e, body in ((".pdf", "%PDF-1.5\n"), (".svg", svg), (".hash", figs.stamp(p))):    # drawn by an earlier run
+        open(base + e, "w").write(body)
+    pic = os.path.join(p.folder, "t1-pair.svg")
+    open(pic, "w").write(figs.stamp_svg(svg, old))
+    assert figs.current(root, p) and figs.read_record(pic)["alt"] == "Old dots."
+    assert figs._alt_now(p, {}) == "New dots."           # the call of run_lang, with the old English record
+    assert figs.run_volume(root, "T1", only="t1-pair") == (0, [])
+    assert figs.read_record(pic)["alt"] == "New dots." and figs.read_record(pic)["sha256"] == figs.source_hash(p)
+    open(pic, "w").write(figs.stamp_svg(svg, figs.record(root, p, {}, alt="Kept.")))
+    real, loads = figs._load, []
+    monkeypatch.setattr(figs, "_load", lambda *x: loads.append(x) or real(*x))
+    assert figs._alt_now(p, {}) == "Kept." and loads == []     # the record of this program: no run of it
+    assert figs._alt_now(p, {}, {"t1-pair": "Drawn."}) == "Drawn."
+
+
 def test_small_svg_rounds_numbers():
     out = figs.small_svg('<svg width="10.123456">\n   <path d="M 1.23456 2.0001 L 3 4"/>  </svg>')
     assert 'd="M 1.23 2 L 3 4"' in out and 'width="10.123pt"' in out
