@@ -27,7 +27,7 @@ The checks of a translated file, beside the text rules of style.py (W001 dashes,
 - I005 (fault): the text is in Unicode NFC, the form with precomposed letters.
 - I006 (warning, in check.py): a label of a figure of a translated volume that the sidecar of its program,
   i18n/<folder>/figs/<code>/<program>.yaml, does not translate, or an entry of a sidecar that is no label of its
-  figures (phb/figlib/i18n.py). The sidecars get I004 and I005 too.
+  figures (phb/figlib/i18n.py). The sidecars get I004, I005 and S014 too.
 - I007 (fault): a unit name in another form than the written one of the language, phb/i18n/<folder>/units.yaml
   (in Vietnamese "coulomb" for culông, "kilo" for the prefix kilô), with the form to write. It reads the prose, the
   values of the sidecars and the `vi:` lines of interactive/*/figure.yaml, outside math, code, {attributes},
@@ -466,6 +466,8 @@ def check(book, lang: languages.Language, codes: list[str] | None, diags: Diags)
                 text = open(path, encoding="utf-8").read()
                 text_checks(root, rel, text, words, diags)
                 unit_checks(units, rel, text, diags, "figs")
+                for f in style.encoding_faults(text):        # S014, as in the volume files below
+                    diags.fault(rel, f.line, f.col, f.code, f.message, f.hint)
             continue
         if not rel.startswith(prefix):
             if codes is None and rel not in english:

@@ -44,3 +44,31 @@ def test_a_bare_subscript_in_a_box_title_is_a_warning():
     assert [(f.line, f.code) for f in found] == [(3, "W008"), (3, "W008")]
     assert "S_4" in found[0].message and "GL_{2}" in found[1].message
     assert "W008" in __import__("phb.check", fromlist=["WARNINGS"]).WARNINGS
+
+
+def mangle(text: str, enc: str = "cp1252") -> str:
+    """The text as an editor shows UTF-8 that it reads as cp1252 (or Latin-1) and writes as UTF-8 again."""
+    return text.encode("utf-8").decode(enc)
+
+
+def test_double_encoded_utf8_is_a_fault_with_the_text_to_write():
+    # the case of tamnd/physics3-handbook#597: "micrÃ´tesla" for "micrôtesla"
+    assert mangle("micrôtesla") == "micrÃ´tesla"
+    text = f"Một từ trường 5 {mangle('micrôtesla')}.\n"
+    [f] = check_text(text, True)
+    assert (f.line, f.col, f.code, f.hint) == (1, text.index("Ã") + 1, "S014", "write “ô”")
+    assert f.message == "“Ã´” is UTF-8 that was read as cp1252 and encoded again"
+    # a run of a Vietnamese word, a quote mark of three bytes, and a byte that cp1252 has no character for (Latin-1)
+    line = f"{mangle('những')} {mangle('it’s')} {mangle('Ý', 'latin-1')} điều"
+    assert [(f.col, f.hint) for f in check_text(line + "\n", False)] == [
+        (line.index("á»") + 1, "write “ữ”"), (line.index("â€") + 1, "write “’”"), (line.rindex("Ã") + 1, "write “Ý”")]
+    # in a YAML value of a sidecar, and a real letter right before the mangled one
+    assert [(f.line, f.hint) for f in check_text(f'"left over": "{mangle("còn thừa")}"\nb: "đ{mangle("ô")}"\n',
+                                                  False)] == [(1, "write “ò”"), (1, "write “ừ”"), (2, "write “ô”")]
+
+
+def test_real_text_is_no_double_encoded_utf8():
+    # Ã is a Vietnamese capital letter (ĐÃ); pairs of real signs that happen to be UTF-8 of other scripts
+    for text in ("ĐÃ ĐỌC, NGÃ BA, Ã.", "Những điều đã nói ở chương trước.", "1 Å³ và 2 Å²", "10×² m, 5 °C, ±0,5 µm",
+                 "naïve café, “quoted”, ’", "Ö·, ÿ", "à ¢"):
+        assert [f for f in check_text(text + "\n", False) if f.code == "S014"] == [], text
