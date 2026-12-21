@@ -709,14 +709,17 @@ def test_the_pictures_of_a_volume_go_in_documents_of_at_most_chunk():
     assert figs.chunks(list(range(5)), 0) == [list(range(5))]
 
 
-def _fake_tools(monkeypatch, slow: float = 0.0):
+def _fake_tools(monkeypatch, slow: float = 0.0, at_once: int = 0):
     """tectonic, pdfseparate and pdftocairo as Python: a picture with BAD fails the document. Give back the record
-    of the runs: the pictures of each document, and the most runs of tectonic at once."""
+    of the runs: the pictures of each document, and the most runs of tectonic at once. With `at_once`, a run of
+    tectonic waits (at most 30 s) until that many runs were at once, so a loaded machine that starts the threads
+    late does not give a smaller count; after that, the runs do not wait."""
     import subprocess
     import threading
     import time
 
     lock = threading.Lock()
+    full = threading.Event()
     runs = {"docs": [], "now": 0, "most": 0}
 
     def run(cmd, cwd=None, capture_output=False, text=False, check=False):
@@ -725,6 +728,9 @@ def _fake_tools(monkeypatch, slow: float = 0.0):
             with lock:
                 runs["now"] += 1
                 runs["most"] = max(runs["most"], runs["now"])
+                if runs["most"] >= at_once:
+                    full.set()
+            full.wait(30)
             time.sleep(slow)
             with lock:
                 runs["now"] -= 1
@@ -748,7 +754,7 @@ def test_the_documents_of_a_volume_compile_at_once_and_a_bad_picture_fails_alone
     document that fails is cut in halves until the bad picture is alone; the other pictures of it are drawn."""
     import threading
 
-    runs = _fake_tools(monkeypatch, slow=0.05)
+    runs = _fake_tools(monkeypatch, slow=0.05, at_once=4)
     items = [(f"f{i}", r"\draw (0,0) -- (1,0);") for i in range(100)]
     items[37] = ("f37", r"\BAD")
     assert figs.compile_tikz("M1", items, str(tmp_path), jobs=4) == ["f37"]
@@ -756,7 +762,7 @@ def test_the_documents_of_a_volume_compile_at_once_and_a_bad_picture_fails_alone
     assert sorted(os.listdir(tmp_path)) == sorted([f"f{i}.{x}" for i in range(100) if i != 37 for x in ("pdf", "svg")])
     # 4 documents of 25 at once; then f25 to f49 in halves: 12 and 13, 6 and 7, 3 and 3, 1 (f37) and 2
     assert sorted(runs["docs"]) == sorted([25] * 4 + [12, 13, 6, 7, 3, 3, 1, 2]) and runs["most"] == 4
-    runs = _fake_tools(monkeypatch, slow=0.05)
+    runs = _fake_tools(monkeypatch, slow=0.05, at_once=2)
     monkeypatch.setattr(figs, "_SLOTS", threading.BoundedSemaphore(2))
     assert figs.compile_tikz("M1", items[:37] + items[38:], str(tmp_path), jobs=4) == []
     assert runs["most"] == 2
