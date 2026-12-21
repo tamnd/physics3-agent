@@ -652,6 +652,49 @@ def _draw_shapes(d, shapes, pal, k: float):
                        joint="curve")
 
 
+# The sizes of the title on the cover: the size of the type, the most characters of a line, and the most lines, so
+# that the last line keeps a clear gap above the author (the baselines from y 780 to y 880; the author is at 932).
+TITLE_SIZES = ((54, 17, 2), (44, 21, 3), (36, 26, 3))
+
+
+def balance(words: list[str], n: int) -> list[str]:
+    """The words in n lines, in order, so that the longest line is as short as possible, and of those the lines are
+    the most even. A greedy wrap fills the first lines and can leave one word alone on the last line ("Điện học và
+    từ" and "học"); this gives "Điện học" and "và từ học"."""
+    if n >= len(words):
+        return list(words)
+    best: tuple | None = None
+
+    def go(i: int, left: int, acc: list[str]):
+        nonlocal best
+        if left == 1:
+            lines = acc + [" ".join(words[i:])]
+            key = (max(map(len, lines)), sum(len(x) ** 2 for x in lines))
+            if best is None or key < best[0]:
+                best = (key, lines)
+            return
+        for j in range(i + 1, len(words) - left + 2):
+            go(j, left - 1, acc + [" ".join(words[i:j])])
+
+    go(0, n, [])
+    return best[1] if best else [" ".join(words)]
+
+
+def title_lines(title: str) -> tuple[int, list[str]]:
+    """The size of the title on the cover and its lines: the largest size of TITLE_SIZES at which the title fits,
+    in the fewest lines, balanced. A word is never cut. A title that fits at no size gets the smallest size and all
+    its lines, as a greedy wrap gives them."""
+    words = title.split(" ")        # a no-break space (U+00A0) keeps two words on one line, as "lượng tử"
+    words = [w for w in words if w]
+    if not words:
+        return TITLE_SIZES[0][0], [""]
+    for size, width, most in TITLE_SIZES:
+        lines = textwrap.wrap(title, width, break_long_words=False)
+        if len(lines) <= most and max(map(len, words)) <= width:
+            return size, balance(words, len(lines))
+    return size, lines          # too long for a cover: the greedy lines at the smallest size
+
+
 def level_name(s, vol) -> str:
     """The level of a volume in the language of the book (strings.yaml level.<level>), else as volume.yaml has it."""
     try:
@@ -688,10 +731,9 @@ def cover_png(vol, series: str, author: str, volume_line: str, version_line: str
             lv = " ".join(lv)
         d.text((630 * k, 78 * k), lv, font=small, fill=line, anchor="rs")
     d.text((70 * k, 708 * k), vol.code, font=font("LibertinusSerif-Regular.otf", 88), fill=gold, anchor="ls")
-    lines = textwrap.wrap(vol.title, 17) or [""]
-    size = 54 if len(lines) <= 3 else 44
+    size, lines = title_lines(vol.title)
     y = 780
-    for ln in lines[:4]:
+    for ln in lines:
         d.text((70 * k, y * k), ln, font=font("LibertinusSerif-Regular.otf", size), fill=ink, anchor="ls")
         y += size * 1.12
     d.text((70 * k, 932 * k), author, font=font("LibertinusSerif-Regular.otf", 26), fill=ink, anchor="ls")
