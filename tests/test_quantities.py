@@ -552,6 +552,13 @@ def test_an_entry_of_a_chapter_can_name_other_chapters_or_be_global(tmp_path):
     root = make(str(tmp_path / "other"), {"quantities.yaml": other, "constants.yaml": CONSTANTS})
     assert faults("\\sigma = \\qty{2}{kg/m^2}", place="Y1/02-other", root=root) == []
     assert faults("\\sigma = \\qty{2}{C/m^2}", place="Y1/02-other", root=root) == ["U003"]
+    # an index of another shelf does not hide the letter of the shelf, as I_1 of M2/12 (an intensity) in E1
+    index = QUANTITIES + "- {symbol: I, name: electric current, dim: I, unit: A, home: Y1}\n" \
+        "- {symbol: I_1, name: intensity of one source, dim: M T^-3, unit: W/m^2, home: X1/12-interference}\n"
+    root = make(str(tmp_path / "index"), {"quantities.yaml": index, "constants.yaml": CONSTANTS})
+    assert faults("I_1 = \\qty{2}{A}", place="Y1/02-other", root=root) == []
+    assert faults("I_1 = \\qty{2}{W/m^2}", place="Y1/02-other", root=root) == ["U003"]
+    assert faults("I_1 = \\qty{2}{W/m^2}", place="X1/12-interference", root=root) == []
     wide = QUANTITIES + "- {symbol: H, name: height of a tower, dim: L, unit: m, home: Y1/03-more}\n"
     root = make(str(tmp_path / "wide"), {"quantities.yaml": wide, "constants.yaml": CONSTANTS})
     assert faults("H = \\qty{3}{m}", place="Y1/05-five", root=root) == []
