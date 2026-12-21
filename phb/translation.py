@@ -28,10 +28,15 @@ The checks of a translated file, beside the text rules of style.py (W001 dashes,
 - I006 (warning, in check.py): a label of a figure of a translated volume that the sidecar of its program,
   i18n/<folder>/figs/<code>/<program>.yaml, does not translate, or an entry of a sidecar that is no label of its
   figures (phb/figlib/i18n.py). The sidecars get I004 and I005 too.
+- I007 (fault): a unit name in another form than the written one of the language, phb/i18n/<folder>/units.yaml
+  (in Vietnamese "coulomb" for culông, "kilo" for the prefix kilô), with the form to write. It reads the prose, the
+  values of the sidecars and the `vi:` lines of interactive/*/figure.yaml, outside math, code, {attributes},
+  commands and URLs; a word with a capital letter is a name of a person and stays.
 """
 
 from __future__ import annotations
 
+import glob
 import os
 import re
 import unicodedata
@@ -351,6 +356,84 @@ def text_checks(root: str, rel: str, text: str, words: dict[str, str], diags: Di
                             f"write “{use}”" if use else "")
 
 
+# ------------------------------------------------------------------ the names of the units (I007)
+# what the check of the unit names skips: math, code, {attributes}, commands with their arguments, and URLs
+_UNIT_KEEP = re.compile(r"\$\$.*?\$\$|\$[^$\n]*\$|`[^`\n]*`|\{[^{}\n]*\}|\\[a-zA-Z]+(?:\{[^{}\n]*\})*"
+                        r"|https?://\S+", re.S)
+_YAML_KEY = re.compile(r"""^((?:'(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^:'"#\s][^:]*):\s*)(.*)$""")
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+@dataclass(frozen=True)
+class UnitNames:
+    """The written names of the units of a language (phb/i18n/<folder>/units.yaml): `word` finds a unit name with
+    its prefix in small letters, and `fix` gives the written form of a match, or "" when it is the written form."""
+    word: re.Pattern
+    apart: re.Pattern
+    forms: dict[str, str]
+    prefixes: dict[str, str]
+
+    def fix(self, m: re.Match) -> str:
+        pre, base = m.group(1) or "", m.group(2)
+        return self.prefixes.get(pre, pre) + self.forms.get(base, base)
+
+
+def unit_names(folder: str) -> UnitNames | None:
+    """The unit names of the language of `folder`, or None when phb has no list for it."""
+    try:
+        data = yaml.safe_load(open(os.path.join(_HERE, "i18n", folder, "units.yaml"), encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return None
+    forms = {str(k): str(v) for k, v in (data.get("forms") or {}).items()}
+    prefixes = {str(k): str(v) for k, v in (data.get("prefixes") or {}).items()}
+    if not forms and not prefixes:
+        return None
+    alt = "|".join(re.escape(w) for w in sorted({*forms, *map(str, data.get("units") or [])}, key=len, reverse=True))
+    pre = "|".join(re.escape(w) for w in sorted(prefixes, key=len, reverse=True))
+    apart = "|".join(re.escape(str(w)) for w in data.get("apart") or []) or "(?!)"
+    # nothing before the word that makes it part of a longer word, a path, a key or a command; nothing after it
+    word = re.compile(rf"(?<![\w\-/@#.:=\\])({pre})?({alt})(?![\w\-])")
+    apart_re = re.compile(rf"(?<![\w\-/@#.:=\\])({pre})(\s+(?:{apart}))(?![\w\-])")
+    return UnitNames(word, apart_re, forms, prefixes)
+
+
+def _unit_text(names: UnitNames, rel: str, i: int, col0: int, text: str, diags: Diags) -> None:
+    """I007 on one stretch of text: each unit name that is not in its written form."""
+    last = 0
+    for keep in [*_UNIT_KEEP.finditer(text), None]:
+        end = keep.start() if keep else len(text)
+        part = text[last:end]
+        for m in names.word.finditer(part):
+            if (fix := names.fix(m)) != m.group():
+                diags.fault(rel, i, col0 + last + m.start() + 1, "I007",
+                            f"“{m.group()}” is not the written form of the unit", f"write “{fix}”")
+        for m in names.apart.finditer(part):
+            if (fix := names.prefixes.get(m.group(1), m.group(1))) != m.group(1):
+                diags.fault(rel, i, col0 + last + m.start() + 1, "I007",
+                            f"“{m.group()}” is not the written form of the unit", f"write “{fix}{m.group(2)}”")
+        last = keep.end() if keep else last
+
+
+def unit_checks(names: UnitNames | None, rel: str, text: str, diags: Diags, kind: str = "") -> None:
+    """I007: the unit names of a translated file in their written form. `kind` is "md" (the prose, but the ::: lines),
+    "figs" (the values of a sidecar, with the `: value` line of the `? key` form) or "interactive" (the `vi:` lines
+    of an interactive/*/figure.yaml)."""
+    if names is None:
+        return
+    kind = kind or ("md" if rel.endswith(".md") else "figs")
+    for i, ln in enumerate(text.split("\n"), 1):
+        if kind == "md":
+            if not ln.startswith(":::"):
+                _unit_text(names, rel, i, 0, ln, diags)
+        elif kind == "interactive":
+            if m := re.match(r"^(\s*vi:\s*)(.*)$", ln):
+                _unit_text(names, rel, i, len(m.group(1)), m.group(2), diags)
+        elif ln.startswith(": "):
+            _unit_text(names, rel, i, 2, ln[2:], diags)
+        elif not ln.startswith("? ") and not ln.lstrip().startswith("#") and (m := _YAML_KEY.match(ln)):
+            _unit_text(names, rel, i, len(m.group(1)), m.group(2), diags)
+
+
 def files(root: str, lang: languages.Language):
     """(path, relative path) of each Markdown and YAML file under i18n/<folder>/ but strings.yaml and the lists."""
     base = os.path.join(root, "i18n", lang.folder)
@@ -375,11 +458,14 @@ def check(book, lang: languages.Language, codes: list[str] | None, diags: Diags)
     prefix = tuple(f"i18n/{lang.folder}/{v.dirname}/" for v in book.volumes
                    if codes is None or v.code in codes)
     figs = f"i18n/{lang.folder}/figs/"
+    units = unit_names(lang.folder)
     for path, rel in files(root, lang):
         if rel.startswith(figs):        # the labels of the figures (figlib/i18n.py, I006)
             code = rel[len(figs):].split("/", 1)[0]
             if codes is None or code in codes:
-                text_checks(root, rel, open(path, encoding="utf-8").read(), words, diags)
+                text = open(path, encoding="utf-8").read()
+                text_checks(root, rel, text, words, diags)
+                unit_checks(units, rel, text, diags, "figs")
             continue
         if not rel.startswith(prefix):
             if codes is None and rel not in english:
@@ -390,6 +476,8 @@ def check(book, lang: languages.Language, codes: list[str] | None, diags: Diags)
         for f in style.check_text(text, rel.endswith(".md")):
             diags.fault(rel, f.line, f.col, f.code, f.message, f.hint)
         text_checks(root, rel, text, words, diags)
+        if rel.endswith(".md"):
+            unit_checks(units, rel, text, diags, "md")
         en = english.get(rel)
         if en is None:
             diags.fault(rel, 0, 0, "I001", "the file translates no English file of the book",
@@ -402,6 +490,10 @@ def check(book, lang: languages.Language, codes: list[str] | None, diags: Diags)
         for tr in v.files:
             if tr.source:
                 compare(_english(root, tr.source), tr, diags)
+    if codes is None and units is not None and lang.folder == "vi":     # the vi: lines of the moving figures
+        for path in sorted(glob.glob(os.path.join(root, "interactive", "*", "figure.yaml"))):
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            unit_checks(units, rel, open(path, encoding="utf-8").read(), diags, "interactive")
 
 
 def _english(root: str, rel: str) -> content.File:

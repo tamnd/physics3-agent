@@ -166,6 +166,8 @@ RULES = (
     Rule("I005", FAULT, "The text of a translation is in Unicode NFC"),
     Rule("I006", WARNING, "Each label of a figure of a translated volume is in the sidecar of its program, and each "
          "entry of a sidecar is a label of its figures"),
+    Rule("I007", FAULT, "A unit name in a translation has the written form of the language (phb/i18n/<folder>/"
+         "units.yaml): in Vietnamese culông, niutơn, héc, kilô-, micrô-, not coulomb, newton, hertz, kilo-, micro-"),
 
     Rule("P001", FAULT, "The web reader makes the pages of each volume, in English and in each language of the site"),
     Rule("P002", FAULT, "The blurb of a volume in the plan (\"Why read it.\") is one the site can show: paired `$`, "
