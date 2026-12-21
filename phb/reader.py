@@ -47,7 +47,7 @@ import threading
 import urllib.parse
 import urllib.request
 
-from . import catalogue, codestyle, interactive
+from . import catalogue, codestyle, interactive, wasm
 from . import cover as covers
 from .content import Chapter, Volume
 from .md import label_id
@@ -1219,6 +1219,16 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     blurbs = catalogue.blurbs(book.root) if lang == "en" else {}   # the plan is in English only
     summary = []
     moving: set[str] = set()        # the moving figures of the pages (interactive.py), for out/figures/
+    bundles: dict[str, str] = {}    # the WebAssembly bundles in out/figures/wasm/ (wasm.py), by code
+
+    def publish(codes: list[str]) -> dict[str, str]:
+        new = [c for c in codes if c not in bundles]
+        if new:
+            names, bad = wasm.publish(out, book.root, new)
+            faults.extend(bad)
+            bundles.update(names)
+            bundles.update((c, "") for c in new if c not in names)
+        return {k: v for k, v in bundles.items() if v and (k in codes or k == wasm.EXEC)}
 
     def write(url: str, fields: dict[str, str], code: str = ""):
         rel = url[len(prefix):]
@@ -1235,7 +1245,9 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
                           "page_class": "", **fields})
         live = list(dict.fromkeys(interactive.FIGURE_NAME.findall(fields.get("body", ""))))
         moving.update(live)
-        page = page.replace("</head>", css_link(code) + interactive.head(prefix, live) + "</head>", 1)
+        sims = list(dict.fromkeys(interactive.FIGURE_SIM.findall(fields.get("body", ""))))
+        page = page.replace("</head>", css_link(code) + interactive.head(prefix, live, publish(sims) if sims else None)
+                            + "</head>", 1)
         with open(os.path.join(d, "index.html"), "w", encoding="utf-8") as f:
             f.write(page)
 
