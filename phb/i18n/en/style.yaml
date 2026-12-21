@@ -85,5 +85,13 @@ participles: [known, given, shown, written, taken, made, seen, done, found, chos
 # A determiner before "kind of" or "sort of" makes it a noun ("this kind of matrix"), which is not informal
 determiners: [this, that, these, those, each, every, one, the, a, an, any, some, which, what, same, other, another,
   no, its, their, our, your, new, second, first, third, last, only]
+# W006: the terms of physics with a word that the banned list bans in one sense. A term is not that sense, so these
+# phrases are allowed with any banned list, the list of the handbook too, as are the phrases of the `allow` of its entry.
+terms:
+  deep: [deep water, deep waters, deep ocean, deep sea, deep lake, deep pond, deep well, deep wells,
+    deep potential well, deep potential wells, deep space, deep field, deep sky, deep inelastic, deep ultraviolet,
+    deep core, deep interior, deep mantle, deep layer, deep layers]
+# W006: the words that are a measure after a quantity, as "$\qty{4000}{m}$ deep" or "1.5 cm deep"
+measures: [deep]
 # Abbreviations whose full stop does not end a sentence
 abbreviations: [e.g., i.e., etc., cf., vs., Fig., Eq., Thm., Sec., Ch., Vol., No., pp., p., Dr., Mr., Mrs., Ms., St.]
