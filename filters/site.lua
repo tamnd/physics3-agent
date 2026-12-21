@@ -17,6 +17,10 @@
 --   Table                        no style attributes: the alignment of a column is a class al-l, al-r or al-c
 -- Every latex-* attribute is removed.
 
+-- the shared helpers of filters/blocks.lua, from the folder of this filter
+package.path = ((PANDOC_SCRIPT_FILE or ""):match("^(.*[/\\])") or "./") .. "?.lua;" .. package.path
+local blocks_inlines = require("blocks").blocks_inlines
+
 local function has(el, c)
   for _, x in ipairs(el.classes or {}) do if x == c then return true end end
   return false
@@ -122,13 +126,6 @@ end
 function Link(el)
   el.classes = el.classes:filter(function(c) return c ~= "pageref" end)
   return el
-end
-
-local function blocks_inlines(blocks)
-  for _, b in ipairs(blocks) do
-    if b.t == "Para" or b.t == "Plain" then return b.content end
-  end
-  return {}
 end
 
 local function figure(el)
