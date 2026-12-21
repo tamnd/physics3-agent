@@ -4,6 +4,10 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- A guard of the pin. `phb check` and `phb site build|pages|sync` compare this phb with the release that `agent_version` in EDITION pins. Another version is not the pin, and neither is an editable checkout that is not at the tag of the pin with no changes, a `git+URL@ref` install whose ref is not the tag, or an install from a folder: a checkout of main reports the version of the last release, with code that is not in it. The L001 count of 591 in place of 471 and a crash in `quantities.used` came from such an install (2026-12-21). The warning is one line, as `phb: warning: running phb 0.1.6 (editable @ 97463d5a1b2c), the handbook pins v0.1.6: install with uv tool install --force --python 3.14 git+https://github.com/tamnd/physics3-agent@v0.1.6`. With `--strict`, or when the environment variable `CI` is set, these commands stop there with exit code 1; the other commands warn and go on.
+
 ## [0.1.6] - 2026-12-21
 
 ### Changed

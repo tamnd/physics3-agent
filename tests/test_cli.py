@@ -12,6 +12,7 @@ import shutil
 
 import pytest
 
+from phb import __main__ as cli
 from phb import __version__
 from phb.__main__ import edition_warning, find_root, main
 
@@ -60,18 +61,101 @@ def test_the_summary_of_the_units_warnings(handbook, capsys):
         "| Total | 1 | 1 | 2 | 1 | 5 |"]
 
 
-def test_the_edition_pins_a_version(handbook, capsys):
-    # another version than the pin gives a warning on the first line, and phb still runs
-    root = handbook()
+INSTALL = "install with uv tool install --force --python 3.14 git+https://github.com/tamnd/physics3-agent@"
+
+
+def pin(root: str, version: str) -> None:
     with open(os.path.join(root, "EDITION"), "w") as f:
-        f.write("edition: 1\nagent_version: v0.0.0\n")
+        f.write(f"edition: 1\nagent_repo: tamnd/physics3-agent\nagent_version: {version}\npython: \"3.14\"\n")
+
+
+def test_the_edition_pins_a_version(handbook, capsys, monkeypatch):
+    # another version than the pin gives a warning on the first line, with the command that installs the pin, and phb
+    # still runs
+    root = handbook()
+    monkeypatch.setattr(cli, "phb_source", lambda: ("", ""))
+    pin(root, "v0.0.0")
     assert main(["check", "--root", root]) == 0
     err = capsys.readouterr().err
-    assert err.startswith(f"phb: warning: EDITION pins physics3-agent v0.0.0, but this is phb {__version__}\n")
-    for pin in (f"v{__version__}", "pending", ""):
-        with open(os.path.join(root, "EDITION"), "w") as f:
-            f.write(f"edition: 1\nagent_version: {pin}\n")
+    assert err.startswith(f"phb: warning: running phb {__version__}, the handbook pins v0.0.0: {INSTALL}v0.0.0\n")
+    for p in (f"v{__version__}", "pending", ""):
+        pin(root, p)
         assert edition_warning(root) == ""
+
+
+def test_an_editable_checkout_or_a_git_ref_is_not_the_release_of_the_pin(handbook, monkeypatch):
+    # an editable install of main reports the version of the last release, with code that is not in it (the L001
+    # count of 2026-12-21 came from such an install): only the tag of the pin is the pin
+    root = handbook()
+    pin(root, f"v{__version__}")
+    for how, tag in (("editable @ 0123456789ab", ""), ("editable @ 0123456789ab, changed", ""),
+                     ("git @ main (0123456789ab)", "main"), ("from the folder /src/physics3-agent", "")):
+        monkeypatch.setattr(cli, "phb_source", lambda how=how, tag=tag: (how, tag))
+        assert edition_warning(root) == (f"phb: warning: running phb {__version__} ({how}), the handbook pins "
+                                         f"v{__version__}: {INSTALL}v{__version__}")
+    for how, tag in (("", ""), ("editable @ 0123456789ab", f"v{__version__}"),
+                     (f"git @ v{__version__} (0123456789ab)", f"v{__version__}")):
+        monkeypatch.setattr(cli, "phb_source", lambda how=how, tag=tag: (how, tag))
+        assert edition_warning(root) == ""
+    # the tag of an editable checkout is not the pin when the version is another one
+    monkeypatch.setattr(cli, "phb_source", lambda: ("editable @ 0123456789ab", "v0.0.1"))
+    pin(root, "v0.0.1")
+    assert f"running phb {__version__} (editable @ 0123456789ab), the handbook pins v0.0.1" in edition_warning(root)
+
+
+def test_strict_and_ci_stop_on_another_phb_than_the_pin(handbook, tmp_path, capsys, monkeypatch):
+    root = handbook()
+    pin(root, "v0.0.0")
+    monkeypatch.setattr(cli, "phb_source", lambda: ("editable @ 0123456789ab", ""))
+    stop = f"phb: running phb {__version__} (editable @ 0123456789ab), the handbook pins v0.0.0: {INSTALL}v0.0.0"
+    with pytest.raises(SystemExit) as e:
+        main(["check", "--root", root, "--strict"])
+    assert e.value.code == stop + " (--strict or CI stops here)"
+    site = tmp_path / "site"
+    (site / "shell").mkdir(parents=True)
+    with pytest.raises(SystemExit) as e:
+        main(["site", "pages", "--root", root, "--site", str(site), "--strict"])
+    assert e.value.code == stop + " (--strict or CI stops here)"
+    assert not (site / "site").exists()
+    monkeypatch.setenv("CI", "true")
+    with pytest.raises(SystemExit) as e:
+        main(["check", "--root", root])
+    assert str(e.value.code).startswith(stop)
+    # the commands that only read or draw warn and go on
+    assert main(["number", "--root", root, "--volume", "Y1"]) == 0
+    assert capsys.readouterr().err.startswith(f"phb: warning: running phb {__version__} (editable @ 0123456789ab)")
+    monkeypatch.setenv("CI", "false")
+    assert main(["check", "--root", root]) == 0
+
+
+def test_where_this_phb_comes_from(tmp_path, monkeypatch):
+    import importlib.metadata
+    import subprocess
+    if os.path.exists(os.path.join(os.path.dirname(cli.HERE), ".git")):
+        sha = subprocess.run(["git", "-C", os.path.dirname(cli.HERE), "rev-parse", "--short=12", "HEAD"],
+                             capture_output=True, text=True).stdout.strip()
+        assert cli.phb_source()[0].startswith(f"editable @ {sha}")
+    monkeypatch.setattr(cli, "HERE", str(tmp_path / "site-packages" / "phb"))
+
+    class Dist:
+        def __init__(self, text):
+            self.text = text
+
+        def read_text(self, name):
+            assert name == "direct_url.json"
+            return self.text
+
+    for text, want in ((None, ("", "")),
+                       ('{"url": "https://github.com/tamnd/physics3-agent", "vcs_info": {"vcs": "git", '
+                        '"requested_revision": "v0.1.6", "commit_id": "0123456789abcdef"}}',
+                        ("git @ v0.1.6 (0123456789ab)", "v0.1.6")),
+                       ('{"url": "https://github.com/tamnd/physics3-agent", "vcs_info": {"vcs": "git", '
+                        '"commit_id": "0123456789abcdef"}}', ("git @ 0123456789ab", "")),
+                       ('{"url": "file:///src/physics3-agent", "dir_info": {"editable": true}}',
+                        ("from the folder /src/physics3-agent", "")),
+                       ('{"url": "file:///w/phb-0.1.6-py3-none-any.whl", "archive_info": {}}', ("", ""))):
+        monkeypatch.setattr(importlib.metadata, "distribution", lambda name, text=text: Dist(text))
+        assert cli.phb_source() == want
 
 
 def test_the_root(handbook, tmp_path, monkeypatch):
