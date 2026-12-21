@@ -100,6 +100,43 @@ class _Vol:
         self.level = level
 
 
+@pytest.mark.parametrize("title, lines", [
+    ("Điện học và từ học", ["Điện học", "và từ học"]),          # not "Điện học và từ" and "học"
+    ("Oscillations and Waves", ["Oscillations", "and Waves"]),
+    ("Electricity and Magnetism", ["Electricity", "and Magnetism"]),
+    ("Mathematical Methods for Physics I", ["Mathematical", "Methods for", "Physics I"]),
+    ("Phương pháp toán cho vật lí I", ["Phương pháp toán", "cho vật lí I"]),
+    ("Dao động và sóng", ["Dao động và sóng"]),
+    ("Mechanics", ["Mechanics"]),
+])
+def test_the_title_on_the_cover_has_balanced_lines(title, lines):
+    size, got = covers.title_lines(title)
+    assert (size, got) == (54, lines)
+
+
+def test_no_line_of_a_title_is_one_short_word_alone():
+    for title in ("Điện học và từ học", "Oscillations and Waves", "Quang học và sóng", "Heat and the Gas Laws",
+                  "Cơ học lượng tử và ứng dụng", "Thiên văn học"):
+        size, lines = covers.title_lines(title)
+        width = {s: w for s, w, _ in covers.TITLE_SIZES}[size]
+        assert all(len(x) <= width for x in lines), lines
+        assert len(lines) == 1 or len(lines[-1].split()) > 1, lines
+
+
+def test_a_long_title_gets_smaller_type_and_stays_above_the_author():
+    size, lines = covers.title_lines("Astronomy and Astrophysics of Stars, Galaxies and the Universe")
+    assert size < 54 and 780 + (len(lines) - 1) * size * 1.12 <= 902
+    assert " ".join(lines) == "Astronomy and Astrophysics of Stars, Galaxies and the Universe"
+    size, lines = covers.title_lines("Electromagnetohydrodynamics")     # a word is never cut
+    assert lines == ["Electromagnetohydrodynamics"] and size == 36
+    assert covers.title_lines("") == (54, [""])
+
+
+def test_a_no_break_space_keeps_two_words_on_one_line():
+    assert covers.title_lines("Cơ học lượng tử và ứng dụng")[1] == ["Cơ học lượng", "tử và ứng dụng"]
+    assert covers.title_lines("Cơ học lượng\u00a0tử và ứng dụng")[1] == ["Cơ học lượng\u00a0tử", "và ứng dụng"]
+
+
 def test_the_name_of_a_level():
     def s(key):
         if key == "level.undergraduate":
