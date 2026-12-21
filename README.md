@@ -160,6 +160,8 @@ A comment on the line before a problem allows it, with a reason:
 
 A comment with no reason is a fault, and a comment that allows nothing is a warning. `phb check --allowed` lists the allowances that were used.
 
+`phb check --lang` does not run the checks of the units (U), the computed examples (N) and Lean (L), because a translation keeps the mathematics of its English file. So a translated file can keep the comment of its English file for such a code. The comment is a warning only when the English file has no comment for the code.
+
 ## Languages
 
 English is the source, and the other languages follow it file by file. `phb/i18n/languages.yaml` lists them in order: English, then Vietnamese, Chinese (Simplified, `zh-CN`) and Japanese, which are planned. A handbook can replace the list with its own `i18n/languages.yaml`: a list, or a map whose `languages:` holds the list. Each language has a state: `source` for English, then `planned`, `active` or `released`. The handbook may also give `full_tag`, `terminology`, one `reviewer`, `url` and `order`, and a folder as `i18n/vi`.
