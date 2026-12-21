@@ -748,7 +748,8 @@ def check_lang(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
     if web_pages:
         web(book, codes, book.diags, english=False)
     mine = (f"i18n/{lang.folder}/", "phb/i18n/")
-    found = Diags(d for d in dict.fromkeys(book.diags) if d.path.startswith(mine))
+    found = Diags(d for d in dict.fromkeys(book.diags)
+                  if d.path.startswith(mine) or (d.code == "I007" and d.path.startswith("interactive/")))
     base = f"i18n/{lang.folder}/"
     kept, allowed = allowances(book, found, list(translation.files(book.root, lang)),
                                lambda rel: "content/" + rel.removeprefix(base) if rel.startswith(base) else None)

@@ -1,0 +1,58 @@
+# The written names of the units in Vietnamese text: one form for each unit (I007 of `phb check --lang vi`). The rule
+# is section 6, item 2 of docs/languages.md of the handbook (tamnd/physics3-handbook#596). The check reads the prose of
+# i18n/vi/, the values of the sidecars i18n/vi/figs/ and the `vi:` lines of interactive/*/figure.yaml, outside math,
+# code, {attributes}, commands and URLs. A word with a capital letter is a name (Hertz, Ohm) and stays as it is.
+
+# the names of the units that the rule writes; a prefix of `prefixes` before one of them is checked too
+units: [culông, niutơn, héc, mét, jun, oát, vôn, ôm, tesla, fara, vêbe, henry, kelvin, gam, electronvôn, ampe]
+
+# a form that is not the written one: the form to write
+forms:
+  coulomb: culông
+  coulombs: culông
+  newton: niutơn
+  newtons: niutơn
+  hertz: héc
+  hec: héc
+  centimét: xentimét
+  centimet: xentimét
+  ohm: ôm
+  ohms: ôm
+  joule: jun
+  joules: jun
+  watt: oát
+  watts: oát
+  ôát: oát
+  volt: vôn
+  volts: vôn
+  farad: fara
+  farads: fara
+  weber: vêbe
+  webers: vêbe
+  gram: gam
+  grams: gam
+  ampère: ampe
+  ampere: ampe
+  amperes: ampe
+  kenvin: kelvin
+  kilogam: kilôgam
+  kilomet: kilômét
+
+# a prefix before a unit (or before "giây"): the form to write; a prefix alone, as "micro" or "micrô", is no unit
+prefixes:
+  micro: micrô
+  micrô: micrô
+  nano: nanô
+  nanô: nanô
+  kilo: kilô
+  kilô: kilô
+  milli: mili
+  mili: mili
+  mêga: mega
+  mega: mega
+  giga: giga
+  têra: tera
+  tera: tera
+
+# the units that are separate words after a prefix, as "micrô giây"
+apart: [giây]

@@ -309,3 +309,54 @@ def test_r011_a_vietnamese_kind_word_before_a_reference(copy, word):
     d = [x for x in check(Book(copy, "vi")) if x.code == "R011"]
     assert [(x.level, x.path) for x in d] == [("warning", HOME)]
     assert d[0].msg.startswith(f"the word {word} before @thm:even-or-odd prints twice: \"{word} Định lý")
+
+
+# ---------------------------------------------------------------------------------------------- I007, the unit names
+def _units(text: str, kind: str = "md") -> list[tuple[int, int, str]]:
+    from phb.diag import Diags
+    from phb.translation import unit_checks, unit_names
+    d = Diags()
+    unit_checks(unit_names("vi"), "f.md" if kind == "md" else "f.yaml", text, d, kind)
+    assert all(x.code == "I007" and x.level == "fault" for x in d)
+    return [(x.line, x.col, x.hint) for x in d]
+
+
+def test_i007_one_written_form_for_each_unit_name():
+    """The rule of docs/languages.md of the handbook, section 6 item 2 (tamnd/physics3-handbook#596): the written
+    names, the prefixes before a unit, and the hint with the form to write."""
+    text = "Lực 5 newton, điện tích 3 coulomb và 2 kilo niutơn."
+    assert _units(text) == [(1, text.index("newton") + 1, "write “niutơn”"),
+                            (1, text.index("coulomb") + 1, "write “culông”")]
+    text = "một kilocoulomb, 4 milliampe, 2 mêgahertz, 7 têraoát, 1 micro giây, 1 nano giây"
+    assert _units(text) == [(1, text.index(w) + 1, f"write “{fix}”") for w, fix in (
+        ("kilocoulomb", "kilôculông"), ("milliampe", "miliampe"), ("mêgahertz", "megahéc"), ("têraoát", "teraoát"),
+        ("micro giây", "micrô giây"), ("nano giây", "nanô giây"))]
+    assert [h for _, _, h in _units("1 kilogam, 2 kilomet, 3 centimet, 4 ôát, 5 kenvin, 6 ampère")] == [
+        "write “kilôgam”", "write “kilômét”", "write “xentimét”", "write “oát”", "write “kelvin”", "write “ampe”"]
+    good = ("5 niutơn, 3 culông, 2 kilôniutơn, 4 miliniutơn, 1 micrôculông, 1 nanôculông, 2 kilôhéc, 9 xentimét, "
+            "1 micrô giây, kính hiển vi micro, micrô, 6 vôn, 2 ôm, 1 tesla, 3 gam, 1 megajun")
+    assert _units(good) == []
+
+
+def test_i007_skips_math_code_attributes_commands_urls_and_names():
+    assert _units("Định luật của Ohm và Hertz; $5\\,\\text{newton}$ và `newton` {alt=\"newton\"}") == []
+    assert _units("\\qty{3}{newton}, https://example.org/newton, /newton, newton-mét, newtonian, a.newton") == []
+    assert _units("::: example {title=\"5 newton\"} newton\nmột newton") == [(2, 5, "write “niutơn”")]
+
+
+def test_i007_reads_the_values_of_a_sidecar_and_the_vi_lines_of_a_moving_figure():
+    side = "# the labels: newton\nForce (newton): Lực (newton)\n? |-\n  Two coulomb\n: Hai coulomb\n"
+    lines = side.split("\n")
+    assert _units(side, "figs") == [(2, lines[1].rindex("newton") + 1, "write “niutơn”"),
+                                    (5, lines[4].index("coulomb") + 1, "write “culông”")]
+    moving = "say:\n  f:\n    en: \"{F} newton\"\n    vi: \"{F} newton\"\n"
+    assert _units(moving, "interactive") == [(4, moving.split("\n")[3].index("newton") + 1, "write “niutơn”")]
+
+
+def test_i007_in_the_check_of_a_translation(copy):
+    edit(copy, HOME, "Chia $n$ cho $2$.", "Chia $n$ cho $2$ newton.")
+    edit(copy, "interactive/gnomons/figure.yaml", "vi: \"{n} mảnh", "vi: \"{n} coulomb mảnh")
+    got = [x for x in check(Book(copy, "vi")) if x.code == "I007"]
+    assert [(x.path, x.line, x.level, x.hint) for x in got] == [
+        ("i18n/vi/Z0-even-and-odd/01-parity/01-even-and-odd.md", 22, "fault", "write “niutơn”"),
+        ("interactive/gnomons/figure.yaml", 21, "fault", "write “culông”")]
