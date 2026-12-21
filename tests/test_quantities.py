@@ -559,6 +559,30 @@ def test_an_entry_of_a_chapter_can_name_other_chapters_or_be_global(tmp_path):
     assert faults("I_1 = \\qty{2}{A}", place="Y1/02-other", root=root) == []
     assert faults("I_1 = \\qty{2}{W/m^2}", place="Y1/02-other", root=root) == ["U003"]
     assert faults("I_1 = \\qty{2}{W/m^2}", place="X1/12-interference", root=root) == []
+    # nor does an entry of another chapter of the shelf that does not hold here, as I_1 of M2/12 in M1/09, where the
+    # letter I is the moment of inertia; in its chapter, and with a meaning in the notation, the index comes first
+    inertia = QUANTITIES + "- {symbol: I, name: moment of inertia, dim: M L^2, unit: kg m^2, home: Y1}\n" \
+        "- {symbol: I_1, name: intensity of one source, dim: M T^-3, unit: W/m^2, home: Y1/12-interference}\n"
+    root = make(str(tmp_path / "inertia"), {"quantities.yaml": inertia, "constants.yaml": CONSTANTS})
+    assert faults("I_1 = \\qty{3.5}{kg m^2}", place="Y1/09-spin/02-x", root=root) == []
+    assert faults("I_1 = \\qty{2}{W/m^2}", place="Y1/09-spin/02-x", root=root) == ["U003"]
+    assert faults("I_1 = \\qty{2}{W/m^2}", place="Y1/12-interference/01-x", root=root) == []
+    assert faults("I_1 = \\qty{3.5}{kg m^2}", place="Y1/12-interference/01-x", root=root) == ["U003"]
+    noted = "symbols:\n  - {latex: I_1, meaning: intensity of one source, volume: Y1, local: false}\n"
+    root = make(str(tmp_path / "noted"), {"quantities.yaml": inertia, "constants.yaml": CONSTANTS,
+                                          "notation/Y.yaml": noted})
+    assert faults("I_1 = \\qty{2}{W/m^2}", place="Y1/09-spin/02-x", root=root) == []
+    # an index that is not a number names another quantity, as A_\mathrm{c} (an area of M2/06) in M2/07
+    area = inertia + "- {symbol: 'I_\\mathrm{c}', name: area of a cross-section, dim: L^2, unit: m^2, " \
+        "home: Y1/06-rods}\n"
+    root = make(str(tmp_path / "area"), {"quantities.yaml": area, "constants.yaml": CONSTANTS})
+    assert faults("I_\\mathrm{c} = \\qty{2}{m^2}", place="Y1/07-waves/02-x", root=root) == []
+    # a constant with an index stays the constant where the letter has another entry, as \varepsilon_0 in E1, which
+    # has an entry in F3/02: here a_0 (the Bohr radius) with an entry of another chapter or of another shelf
+    for home in ("Y1/12-interference", "X1/12-interference"):
+        bohr = QUANTITIES + f"- {{symbol: a_0, name: speed of a wave, dim: L T^-1, unit: m/s, home: {home}}}\n"
+        root = make(str(tmp_path / ("bohr" + home[0])), {"quantities.yaml": bohr, "constants.yaml": CONSTANTS + BOHR})
+        assert faults("x = a_0", place="Y1/09-spin/02-x", root=root) == [], home
     wide = QUANTITIES + "- {symbol: H, name: height of a tower, dim: L, unit: m, home: Y1/03-more}\n"
     root = make(str(tmp_path / "wide"), {"quantities.yaml": wide, "constants.yaml": CONSTANTS})
     assert faults("H = \\qty{3}{m}", place="Y1/05-five", root=root) == []

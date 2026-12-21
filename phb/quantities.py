@@ -18,7 +18,10 @@ acceleration and not the Bohr radius. A bold symbol and a plain one are not the 
 \\mathbf{m} in the notation is not a meaning of m (a bold symbol with no meaning of its own takes those of its plain
 letter). The entries of another shelf count only when the shelf has none, so a clash is one inside a shelf. This
 holds for an index too: when all the entries of I_1 are of another shelf (an intensity of M2/12) and the letter I has
-an entry here, I_1 in E1 takes the entry of I (a current).
+an entry here, I_1 in E1 takes the entry of I (a current). It holds in the shelf too: when no entry of I_1 of the
+shelf holds at the place (the intensity of M2/12 in M1/09), the notation gives I_1 no meaning there and an entry of I
+holds (the moment of inertia of M1), I_1 takes the entry of I. This is for an index that is a number only:
+A_\\mathrm{c}, the area of a cross-section of M2/06, is not a value of the amplitude A.
 
 A handbook without quantities.yaml has no units check. A volume with `units: natural` in its volume.yaml has none
 either: its table puts the units back (a later check).
@@ -327,10 +330,16 @@ class Scope(dims.Ctx):
         constant only when the meaning of the letter names the constant."""
         bold = text in BOLD
         letter = self.meanings(base, bold) if base != key else []
-        indexed = bool(letter) and not self.meanings(key, bold) and bool(re.fullmatch(r"_\d+", key[len(base):]))
+        numbered = bool(re.fullmatch(r"_\d+", key[len(base):]))
+        indexed = bool(letter) and not self.meanings(key, bold) and numbered
         keys = (key, base)
-        if base != key and self._far(key) and base in self.qs.by_key and not self._far(base):
-            keys = (base, key)  # I_1 of M2/12 (an intensity) is not I_1 of E1, where the letter I is a current
+        # I_1 of M2/12 (an intensity) is not I_1 of E1, where the letter I is a current (another shelf), nor I_1 of
+        # M1/09, where the letter I is a moment of inertia (an entry of another chapter that does not hold here; a
+        # number as index only, so A_\mathrm{c} of M2/06 stays an area in M2/07); a constant stays first, as
+        # \varepsilon_0 in E1 (with an entry in F3/02, where \varepsilon is small)
+        if base != key and base in self.qs.by_key and key not in self.qs.const_by_symbol and (
+                self._far(key) and not self._far(base) or numbered and self._loose(key, bold) and self._near(base)):
+            keys = (base, key)
         q = None
         for k in dict.fromkeys(keys):
             q = self._entries(k, self.meanings(k, bold), bold)
@@ -347,6 +356,16 @@ class Scope(dims.Ctx):
         es = self.qs.by_key.get(key)
         return bool(es) and not any(e.home.split("/")[0] in self.volumes or shelf_of(e.home) == self.shelf
                                     for e in es)
+
+    def _loose(self, key: str, bold: bool) -> bool:
+        """Whether `key` has entries but no meaning in the notation here, and no entry of it of the volume, a
+        prerequisite or the shelf holds at the place: its entries are only the last resort."""
+        return key in self.qs.by_key and not self.meanings(key, bold) and not self._near(key)
+
+    def _near(self, key: str) -> bool:
+        """Whether an entry of `key` of the volume, a prerequisite or the shelf holds at the place."""
+        return any((e.home.split("/")[0] in self.volumes or shelf_of(e.home) == self.shelf) and self._holds(e)
+                   for e in self.qs.by_key.get(key, ()))
 
     def own(self, key: str) -> bool:
         return key in self.qs.by_key or key in self.qs.const_by_symbol
