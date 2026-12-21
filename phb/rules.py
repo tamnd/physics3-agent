@@ -67,6 +67,8 @@ RULES = (
          "site, as the µ of `\\mathrm{µF}`: write `\\mu`, put words in `\\text{...}` and a unit in `\\qty`"),
     Rule("S013", FAULT, "Math uses only commands that both KaTeX and the LaTeX of the PDF know, the macros of phb "
          "(`\\qty`, `\\unit`, `\\const`) and the macros of the notation registry"),
+    Rule("S014", FAULT, "No double-encoded UTF-8: UTF-8 that was read as cp1252 or Latin-1 and written again, as "
+         "the two characters U+00C3 U+00B4 for \"ô\" (a lone U+00C3, a Vietnamese capital letter, is no fault)"),
 
     Rule("R001", FAULT, "Each label is unique in the book and has the prefix of its kind"),
     Rule("R002", FAULT, "Each `@label` exists, and a solution, a hint or an answer names an exercise or a check"),

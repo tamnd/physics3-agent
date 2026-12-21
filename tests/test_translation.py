@@ -360,3 +360,22 @@ def test_i007_in_the_check_of_a_translation(copy):
     assert [(x.path, x.line, x.level, x.hint) for x in got] == [
         ("i18n/vi/Z0-even-and-odd/01-parity/01-even-and-odd.md", 22, "fault", "write “niutơn”"),
         ("interactive/gnomons/figure.yaml", 21, "fault", "write “culông”")]
+
+
+def test_s014_double_encoded_utf8_in_each_kind_of_file(copy):
+    # tamnd/physics3-handbook#597 had "micrÃ´tesla": the check of the language reads its prose and its sidecars, and
+    # the English check the other Markdown and YAML files (the registries, interactive/, docs/)
+    def mangle(text):
+        return text.encode("utf-8").decode("cp1252")
+    side = "i18n/vi/figs/Z0/z0-pairs.yaml"
+    edit(copy, side, '"còn thừa"', f'"{mangle("còn thừa")}"')
+    edit(copy, HOME, "Chia $n$ cho $2$.", f"Chia $n$ cho $2$ {mangle('đủ')}.")
+    os.makedirs(os.path.join(copy, "docs"))
+    with open(os.path.join(copy, "docs", "notes.md"), "w", encoding="utf-8") as f:
+        f.write(f"# Notes\n\nA field of 5 {mangle('µT')}, in Vietnamese 5 {mangle('micrôtesla')}.\n")
+    edit(copy, "interactive/gnomons/figure.yaml", 'vi: "{n} mảnh', f'vi: "{{n}} {mangle("mảnh")}')
+    vi = [(d.code, d.path, d.hint) for d in check(Book(copy, "vi")) if d.code == "S014"]
+    assert vi == [("S014", HOME, "write “đủ”"), ("S014", side, "write “ò”"), ("S014", side, "write “ừ”")]
+    en = [(d.code, d.path, d.hint) for d in check(Book(copy)) if d.code == "S014"]
+    assert en == [("S014", "docs/notes.md", "write “µ”"), ("S014", "docs/notes.md", "write “ô”"),
+                  ("S014", "interactive/gnomons/figure.yaml", "write “ả”")]

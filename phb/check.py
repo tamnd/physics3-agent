@@ -5,8 +5,9 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
 1. The loader reads series.yaml, volume.yaml, chapter.yaml and the tree (S001, S003), the concept registry
    concepts/*.yaml (S003, C002 for a home that is no section, C005 for the graph) and the notation registry
    notation/registry.yaml (S003, C007, C008).
-2. The text rules of style.py run on each Markdown and YAML file under content/ (W001, S004, S005), and the prose
-   checks of prose.py on each Markdown file (W002 to W006).
+2. The text rules of style.py run on each Markdown and YAML file under content/ (W001, S004, S005, S014), and the
+   prose checks of prose.py on each Markdown file (W002 to W006). S014 (double-encoded UTF-8) runs on the other
+   Markdown and YAML files of the handbook too, but the files of the languages that `--lang` checks.
 3. The converter reads every volume twice, as the build does, and reports the forms it cannot read (S004), labels with a
    wrong prefix or defined twice (R001), references to no label (R002 in a complete volume; R010, a warning, an open
    reference, in a draft volume, whose label may come with a chapter not written yet), a kind word right before a
@@ -39,7 +40,7 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
 
 With `--lang` (a book of another language), `check_lang` runs instead: the checks of translation.py on the files of
 i18n/<folder>/ (I001 for the structure and the front matter, I004 for a banned word, I005 for text that is not in NFC,
-and the text rules W001 and S005), the faults that the converter finds in them (R002), the terms of the concept
+and the text rules W001, S005 and S014), the faults that the converter finds in them (R002), the terms of the concept
 registry (I002, a warning), the labels of the figures that no sidecar translates (I006, a warning), and the
 strings (I003), and the dry run of the reader of the language (P001).
 
@@ -293,6 +294,21 @@ def _rules_doc(book: Book, diags: Diags):
                    "the tables of the rules differ from the rules of phb", f"run phb rules --write {rules.DOC}")
 
 
+def _encoding(book: Book, diags: Diags):
+    """S014 in the Markdown and YAML files that the text rules of _style() and of the check of a language do not read:
+    the registries, refs/, interactive/, docs/, the files of a language in i18n/<folder>/ itself, and the like."""
+    for rel in _handbook_files(book.root):
+        parts = rel.split("/")
+        if not rel.endswith((".md", ".yaml")) or parts[0] == "content" or (parts[0] == "i18n" and len(parts) > 3):
+            continue
+        try:
+            text = open(os.path.join(book.root, rel), encoding="utf-8").read()
+        except (OSError, UnicodeDecodeError):
+            continue
+        for f in style.encoding_faults(text):
+            diags.fault(rel, f.line, f.col, f.code, f.message, f.hint)
+
+
 def _uncited(book: Book, cited: set[str], diags: Diags):
     """R005 (warning): each record of refs/ is cited by the text, an exercise or a chapter.yaml."""
     for v in book.volumes:
@@ -521,6 +537,7 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
     languages.check_strings(book.root, book.diags)
     _blurbs(book, book.diags)
     _moving(book, book.diags)
+    _encoding(book, book.diags)
     if codes is None:
         _uncited(book, cited, book.diags)
         _records(book, book.diags)
