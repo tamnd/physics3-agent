@@ -217,6 +217,6 @@ model: function (v) {
 
 ## Tools
 
-- `uv sync --extra plots` installs matplotlib for `backend="mpl"`. The TikZ figures need only numpy, Tectonic and poppler (`pdfseparate`, `pdftocairo`).
+- `uv sync --extra plots` installs matplotlib for `backend="mpl"`. The TikZ figures need only numpy, Tectonic and poppler (`pdfseparate`, `pdftocairo`; the package `poppler-utils` on Debian and Ubuntu, `poppler` in Homebrew). Without one of them `phb figs` stops with the name of the program and its package.
 - `uv run python scripts/gallery.py` draws every example of `docs/figures/examples/` into small PNGs in `docs/figures/` and writes [figures/gallery.md](figures/gallery.md).
 - `uv run pytest tests/test_figlib.py tests/test_figlib_physics.py` tests the geometry, the depth order, the colour check, the canvas, the kits (the physics kit too), the records and F003.

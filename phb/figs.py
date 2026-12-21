@@ -42,6 +42,8 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
+from . import tools
+
 FONT = r"""\usepackage{fontspec}
 \usepackage{amsmath}
 \usepackage[warnings-off={mathtools-colon,mathtools-overbracket}]{unicode-math}
@@ -402,6 +404,7 @@ def _load(path: str, code: str):
 CHUNK = 30        # the most pictures in one document of tectonic
 MIN_CHUNK = 8     # the fewest when there are more: each run of tectonic loads the fonts again, a few seconds
 _SLOTS = None     # the runs of tectonic and pdftocairo at once over all the processes of run_volumes, or None
+TIKZ = "the TikZ figures"   # what needs tectonic, pdfseparate and pdftocairo, in the message of a missing tool
 
 
 def chunks(items: list, jobs: int) -> list[list]:
@@ -427,14 +430,14 @@ def _compile_doc(code: str, items: list[tuple[str, str]], outdir: str) -> list[s
     with tempfile.TemporaryDirectory() as tmp:
         open(os.path.join(tmp, "f.tex"), "w").write(document(code, [t for _, t in items]))
         with _slot():
-            r = subprocess.run(["tectonic", "-X", "compile", "f.tex"], cwd=tmp, capture_output=True, text=True)
+            r = tools.run(["tectonic", "-X", "compile", "f.tex"], TIKZ, cwd=tmp, capture_output=True, text=True)
         if r.returncode:
             if len(items) == 1:
                 print(f"figure {items[0][0]} failed:\n{(r.stdout + r.stderr)[-3000:]}", file=sys.stderr)
                 return [items[0][0]]
             half = len(items) // 2     # find the bad figures by halves
             return _compile_doc(code, items[:half], outdir) + _compile_doc(code, items[half:], outdir)
-        subprocess.run(["pdfseparate", "f.pdf", "p-%d.pdf"], cwd=tmp, check=True)
+        tools.run(["pdfseparate", "f.pdf", "p-%d.pdf"], TIKZ, cwd=tmp, check=True)
         for i, (name, _) in enumerate(items, 1):
             shutil.move(os.path.join(tmp, f"p-{i}.pdf"), os.path.join(outdir, f"{name}.pdf"))
     return []
@@ -456,8 +459,8 @@ def compile_tikz(code: str, items: list[tuple[str, str]], outdir: str, jobs: int
 
     def svg(name):
         with _slot():
-            subprocess.run(["pdftocairo", "-svg", os.path.join(outdir, f"{name}.pdf"),
-                            os.path.join(outdir, f"{name}.svg")], check=True)
+            tools.run(["pdftocairo", "-svg", os.path.join(outdir, f"{name}.pdf"), os.path.join(outdir, f"{name}.svg")],
+                      TIKZ, check=True)
 
     with ThreadPoolExecutor(jobs) as ex:
         list(ex.map(svg, [n for n, _ in items if n not in set(bad)]))
@@ -849,6 +852,10 @@ def run_volumes(root: str, codes: list[str], only: str = "", jobs: int = 0, forc
             for f in as_completed(futures):
                 try:
                     d, bad, counts = f.result()
+                except tools.MissingTool:     # the other volumes need the same program: stop them all
+                    for g in futures:
+                        g.cancel()
+                    raise
                 except Exception:       # noqa: BLE001 - the volume is drawn again in this process, below
                     continue
                 done.add(futures[f])
