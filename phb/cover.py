@@ -653,8 +653,8 @@ def _draw_shapes(d, shapes, pal, k: float):
 
 
 # The sizes of the title on the cover: the size of the type, the most characters of a line, and the most lines, so
-# that the last line stays above the author (y 780 to 902 for the baselines).
-TITLE_SIZES = ((54, 17, 3), (44, 21, 3), (36, 26, 4))
+# that the last line keeps a clear gap above the author (the baselines from y 780 to y 880; the author is at 932).
+TITLE_SIZES = ((54, 17, 2), (44, 21, 3), (36, 26, 3))
 
 
 def balance(words: list[str], n: int) -> list[str]:

@@ -100,18 +100,17 @@ class _Vol:
         self.level = level
 
 
-@pytest.mark.parametrize("title, lines", [
-    ("Điện học và từ học", ["Điện học", "và từ học"]),          # not "Điện học và từ" and "học"
-    ("Oscillations and Waves", ["Oscillations", "and Waves"]),
-    ("Electricity and Magnetism", ["Electricity", "and Magnetism"]),
-    ("Mathematical Methods for Physics I", ["Mathematical", "Methods for", "Physics I"]),
-    ("Phương pháp toán cho vật lí I", ["Phương pháp toán", "cho vật lí I"]),
-    ("Dao động và sóng", ["Dao động và sóng"]),
-    ("Mechanics", ["Mechanics"]),
+@pytest.mark.parametrize("title, size, lines", [
+    ("Điện học và từ học", 54, ["Điện học", "và từ học"]),          # not "Điện học và từ" and "học"
+    ("Oscillations and Waves", 54, ["Oscillations", "and Waves"]),
+    ("Electricity and Magnetism", 54, ["Electricity", "and Magnetism"]),
+    ("Mathematical Methods for Physics I", 44, ["Mathematical Methods", "for Physics I"]),   # 3 lines touch the author
+    ("Phương pháp toán cho vật lí I", 54, ["Phương pháp toán", "cho vật lí I"]),
+    ("Dao động và sóng", 54, ["Dao động và sóng"]),
+    ("Mechanics", 54, ["Mechanics"]),
 ])
-def test_the_title_on_the_cover_has_balanced_lines(title, lines):
-    size, got = covers.title_lines(title)
-    assert (size, got) == (54, lines)
+def test_the_title_on_the_cover_has_balanced_lines(title, size, lines):
+    assert covers.title_lines(title) == (size, lines)
 
 
 def test_no_line_of_a_title_is_one_short_word_alone():
@@ -125,7 +124,7 @@ def test_no_line_of_a_title_is_one_short_word_alone():
 
 def test_a_long_title_gets_smaller_type_and_stays_above_the_author():
     size, lines = covers.title_lines("Astronomy and Astrophysics of Stars, Galaxies and the Universe")
-    assert size < 54 and 780 + (len(lines) - 1) * size * 1.12 <= 902
+    assert size < 54 and 780 + (len(lines) - 1) * size * 1.12 <= 880
     assert " ".join(lines) == "Astronomy and Astrophysics of Stars, Galaxies and the Universe"
     size, lines = covers.title_lines("Electromagnetohydrodynamics")     # a word is never cut
     assert lines == ["Electromagnetohydrodynamics"] and size == 36
