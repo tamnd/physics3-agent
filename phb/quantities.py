@@ -21,7 +21,9 @@ holds for an index too: when all the entries of I_1 are of another shelf (an int
 an entry here, I_1 in E1 takes the entry of I (a current). It holds in the shelf too: when no entry of I_1 of the
 shelf holds at the place (the intensity of M2/12 in M1/09), the notation gives I_1 no meaning there and an entry of I
 holds (the moment of inertia of M1), I_1 takes the entry of I. This is for an index that is a number only:
-A_\\mathrm{c}, the area of a cross-section of M2/06, is not a value of the amplitude A.
+A_\\mathrm{c}, the area of a cross-section of M2/06, is not a value of the amplitude A. And when an entry of the letter
+with the index n holds at the place, as b_n (a Fourier coefficient) in M2/08, b_3 there is its value for n = 3: b_n
+comes before the letter b.
 
 A handbook without quantities.yaml has no units check. A volume with `units: natural` in its volume.yaml has none
 either: its table puts the units back (a later check).
@@ -340,6 +342,12 @@ class Scope(dims.Ctx):
         if base != key and base in self.qs.by_key and key not in self.qs.const_by_symbol and (
                 self._far(key) and not self._far(base) or numbered and self._loose(key, bold) and self._near(base)):
             keys = (base, key)
+        # b_3 in M2/08 is the value for n = 3 of the Fourier coefficient b_n, not the drag b of M1: a number as index
+        # takes the entry of the index n of the letter first, when that entry holds here and none of the symbol does
+        general = base + "_n"
+        if (numbered and general in self.qs.by_key and key not in self.qs.const_by_symbol
+                and not self.meanings(key, bold) and not self._near(key) and self._near(general)):
+            keys = (general, *keys)
         q = None
         for k in dict.fromkeys(keys):
             q = self._entries(k, self.meanings(k, bold), bold)

@@ -577,6 +577,16 @@ def test_an_entry_of_a_chapter_can_name_other_chapters_or_be_global(tmp_path):
         "home: Y1/06-rods}\n"
     root = make(str(tmp_path / "area"), {"quantities.yaml": area, "constants.yaml": CONSTANTS})
     assert faults("I_\\mathrm{c} = \\qty{2}{m^2}", place="Y1/07-waves/02-x", root=root) == []
+    # a number as index is a value of the entry of the index n of the letter where that entry holds, as b_3 of the
+    # Fourier coefficient b_n in M2/08 (with b the drag of M1, and b_1 of another shelf)
+    fourier = QUANTITIES + "- {symbol: b, name: coefficient of linear drag, dim: M T^-1, unit: kg/s, home: Y1}\n" \
+        "- {symbol: b_n, name: Fourier coefficient of the mode n, dim: L, unit: m, home: Y1/08-standing}\n" \
+        "- {symbol: b_1, name: bond of a molecule, dim: 1, unit: 1, home: X1/01-vectors}\n"
+    root = make(str(tmp_path / "fourier"), {"quantities.yaml": fourier, "constants.yaml": CONSTANTS})
+    for b in ("b_1", "b_3"):
+        assert faults(b + " = \\qty{2.29}{mm}", place="Y1/08-standing/05-timbre", root=root) == [], b
+        assert faults(b + " = \\qty{2}{kg/s}", place="Y1/08-standing/05-timbre", root=root) == ["U003"], b
+        assert faults(b + " = \\qty{2}{kg/s}", place="Y1/02-other", root=root) == [], b
     # a constant with an index stays the constant where the letter has another entry, as \varepsilon_0 in E1, which
     # has an entry in F3/02: here a_0 (the Bohr radius) with an entry of another chapter or of another shelf
     for home in ("Y1/12-interference", "X1/12-interference"):
