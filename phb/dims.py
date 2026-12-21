@@ -1461,7 +1461,8 @@ class _Reader:
 
     def _frac_part(self, toks: list[Tok], other: list[Tok]) -> Q:
         """A part of a fraction; one that starts with d or \\partial is a derivative: dx/dt. A d alone, or with a power,
-        is the operator d/dt only over a part that starts with d too: in d/2 and d^2/4z^2 it is a symbol."""
+        is the operator d/dt only over a part that starts with d too: in d/2 and d^2/4z^2 it is a symbol. So is a d
+        before an operator, as in x^2/(d^2/4 - \\Delta^2/4) of M2/12."""
         lone = False
         if toks and toks[0].text == "d":
             r = self.sub(toks)
@@ -1469,7 +1470,7 @@ class _Reader:
             if r.at("^"):
                 r.k += 1
                 r.group_tokens()
-            lone = r.k == len(r.t)
+            lone = r.k == len(r.t) or r.t[r.k].text in ("/", "+", "-")
         if self._starts_d(toks) and (not lone or self._starts_d(other)):
             r = self.sub(toks)
             r.k = 1 if toks[0].text != r"\mathrm" else (4 if toks[1].text == "{" else 2)
