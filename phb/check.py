@@ -751,7 +751,7 @@ def check_lang(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
     found = Diags(d for d in dict.fromkeys(book.diags) if d.path.startswith(mine))
     base = f"i18n/{lang.folder}/"
     kept, allowed = allowances(book, found, list(translation.files(book.root, lang)),
-                               english=lambda rel: "content/" + rel.removeprefix(base) if rel.startswith(base) else None)
+                               lambda rel: "content/" + rel.removeprefix(base) if rel.startswith(base) else None)
     out = Diags(sorted(kept, key=lambda d: (d.path, d.line, d.col, d.code, d.msg)))
     out.allowed = allowed
     return out
