@@ -417,6 +417,35 @@ def test_check_reports_a_stale_picture(handbook):
     assert got == [("F003", "warning", "1 picture of figs/Y1/ has no record of the program")]
 
 
+def test_check_reports_a_picture_whose_record_has_other_labels(handbook):
+    """On 2026-12-21 the handbook had 376 pictures (188 programs, English and vi) drawn before their figure blocks had
+    labels: the records said "no label", and each run of phb figs changed them. F003 now finds them."""
+    from phb.book import Book
+    from phb.check import check
+
+    root = handbook()
+    assert figs.label_drift(figs.programs(root, "Y1")[0], figs.uses(root, "Y1")) == []
+    index = os.path.join(root, "content/Y1-counting/01-small-numbers/index.md")
+    text = open(index, encoding="utf-8").read()
+    open(index, "w", encoding="utf-8").write(text.replace("fig:dots", "fig:three-dots"))
+    svg = os.path.join(root, "figs/Y1/y1-dots.svg")
+    vi = os.path.join(root, "figs/Y1/y1-dots.vi.svg")
+    old = open(svg, encoding="utf-8").read()
+    open(vi, "w", encoding="utf-8").write(old.replace('"labels": ["fig:dots"]', '"labels": []'))
+
+    def f003() -> list[tuple[str, str, str, str]]:
+        return [(d.level, d.path, d.msg, d.hint) for d in check(Book(root)) if d.code == "F003"]
+
+    assert f003() == [("fault", "figs/Y1/y1-dots.py", "the record of the picture figs/Y1/y1-dots.svg (and 1 more of "
+                       "its pictures) has the labels fig:dots, but the figure blocks of the text have fig:three-dots",
+                       "run phb figs --volume Y1, and commit the pictures")]
+    pictures(root)              # as phb figs writes the records: the labels of the text
+    assert [x[2] for x in f003()] == ["the record of the picture figs/Y1/y1-dots.vi.svg has the labels none, but "
+                                      "the figure blocks of the text have fig:three-dots"]
+    open(vi, "w", encoding="utf-8").write(open(svg, encoding="utf-8").read())
+    assert f003() == []
+
+
 def test_text_may_use_a_decorated_figure(handbook):
     from phb.book import Book
     from phb.check import check

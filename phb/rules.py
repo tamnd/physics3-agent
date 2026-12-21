@@ -135,8 +135,9 @@ RULES = (
 
     Rule("F001", FAULT, "Each `fig=` names a figure program that exists"),
     Rule("F002", PLANNED, "Each figure program is used in the text"),
-    Rule("F003", "fault, warning", "The picture beside each figure program comes from the program as it is now; a "
-         "picture with no record of its program is a warning"),
+    Rule("F003", "fault, warning", "The picture beside each figure program comes from the program as it is now, "
+         "and its record has the labels of the figure blocks of the text; a picture with no record of its program is "
+         "a warning"),
     Rule("F004", PLANNED, "Figures for each 1000 words of the chapter, against the target of the volume plan"),
     Rule("F005", PLANNED, "Text in a figure uses only symbols of the notation registry"),
     Rule("F006", WARNING, "Each figure has alt text: `alt=` on the block, or the alt of its program; in a translation, "

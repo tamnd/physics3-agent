@@ -21,7 +21,8 @@ The picture beside the program, figs/<code>/<name>.svg, is the SVG of the cache 
 stamped with a <metadata id="m3-figure"> element: the name, the source path, the function, the labels of the
 figure blocks that use it, and the sha256 of its source (the program and the helpers). The PDF of the cache carries
 the same record in its document information (M3Figure, and the source in Subject). Two runs give the same bytes.
-F003 of `phb check` compares the sha256 of the picture with the source.
+F003 of `phb check` compares the sha256 of the picture with the source, and the labels of its record with the
+labels of the figure blocks of the text (label_drift()).
 """
 
 from __future__ import annotations
@@ -521,10 +522,14 @@ class Record:
         return json.dumps(d, ensure_ascii=False, separators=(", ", ": "))
 
 
+def text_labels(p: Program, used: dict[str, list[Use]]) -> list[str]:
+    """The labels of the figure blocks of the text that use the program, in order."""
+    return sorted({u.label for u in used.get(p.name, []) if u.label})
+
+
 def record(root: str, p: Program, used: dict[str, list[Use]], alt: str = "") -> Record:
-    labels = sorted({u.label for u in used.get(p.name, []) if u.label})
     rel = os.path.relpath(p.path, root).replace(os.sep, "/")
-    return Record(p.name, rel, p.function, labels, source_hash(p), alt)
+    return Record(p.name, rel, p.function, text_labels(p, used), source_hash(p), alt)
 
 
 NUM = re.compile(r"-?\d+\.\d+")
@@ -671,6 +676,27 @@ def stale(root: str, p: Program, suffix: str = "") -> str:
     return ""
 
 
+def pictures_of(p: Program) -> list[str]:
+    """The pictures beside the program: <name>.svg (or .png) and the picture of each language, <name>.vi.svg."""
+    pattern = re.escape(p.name) + r"(\.[A-Za-z-]+)?\.(svg|png)"
+    return [x for x in sorted(glob.glob(os.path.join(glob.escape(p.folder), glob.escape(p.name) + ".*")))
+            if re.fullmatch(pattern, os.path.basename(x))]
+
+
+def label_drift(p: Program, used: dict[str, list[Use]]) -> list[tuple[str, list[str], list[str]]]:
+    """The pictures of the program (in English and in each language) whose record has other labels than the figure
+    blocks of the text that use it: (path, labels of the record, labels of the text) for each. A picture drawn before
+    its figure block had a label keeps a record with no label until `phb figs` runs again; the run writes the labels
+    of the text into the records and draws nothing that did not change."""
+    want = text_labels(p, used)
+    out = []
+    for path in pictures_of(p):
+        rec = read_record(path)
+        if rec is not None and rec.get("labels") != want:
+            out.append((path, list(rec.get("labels") or []), want))
+    return out
+
+
 def legacy_pictures(p: Program) -> list[tuple[str, dict, str, str]]:
     """The pictures of a program (in each language) whose record still has the legacy_hash of phb 0.2.16, where that
     hash is not the source_hash: (path, record, old hash, new hash) for each."""
@@ -678,9 +704,7 @@ def legacy_pictures(p: Program) -> list[tuple[str, dict, str, str]]:
     if old == new:
         return []
     out = []
-    for path in sorted(glob.glob(os.path.join(glob.escape(p.folder), glob.escape(p.name) + ".*"))):
-        if not re.fullmatch(re.escape(p.name) + r"(\.[A-Za-z-]+)?\.(svg|png)", os.path.basename(path)):
-            continue
+    for path in pictures_of(p):
         rec = read_record(path)
         if rec and rec.get("sha256") == old:
             out.append((path, rec, old, new))
