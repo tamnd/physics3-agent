@@ -19,8 +19,9 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
 4. For each volume that the converter read: each concept homed in the volume has its bold term at its home and is
    in the `concepts` of its chapter (C002); each chapter has the parts of its anatomy (S002); the pages keep to the
    budgets (B001, B002); and each figure program has its picture figs/<code>/<name>.svg beside it, drawn from the
-   program as it is now (F003); and the Lean checks of lean.py: each formal statement has a tie or a reason (L001),
-   each tie has a proof at the levels that need one (L003, L004), and the Lean boxes agree with the ties (L006); and
+   program as it is now (F003), and set in the PDF so that its labels print at 8.9 pt or more (F007); and
+   the Lean checks of lean.py: each formal statement has a tie or a reason (L001), each tie has a proof at the
+   levels that need one (L003, L004), and the Lean boxes agree with the ties (L006); and
    the checks of the physics blocks of blocks.py (K001 to K005): the evidence of a law, the source of an experiment,
    the program of a simulation, the link of a misconception, and the date and the sources of a state; and
    the units check of quantities.py (U001 for quantities.yaml, U002 to U004 for the formulas), and the checks of
@@ -41,8 +42,9 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
 With `--lang` (a book of another language), `check_lang` runs instead: the checks of translation.py on the files of
 i18n/<folder>/ (I001 for the structure and the front matter, I004 for a banned word, I005 for text that is not in NFC,
 and the text rules W001, S005 and S014), the faults that the converter finds in them (R002), the terms of the concept
-registry (I002, a warning), the labels of the figures that no sidecar translates (I006, a warning), and the
-strings (I003), and the dry run of the reader of the language (P001).
+registry (I002, a warning), the labels of the figures that no sidecar translates (I006, a warning), the size of
+the labels of the pictures of the language in print (F007), and the strings (I003), and the dry run of
+the reader of the language (P001).
 
 A comment `<!-- phb:allow CODE reason -->` (in YAML `# phb:allow CODE reason`) on the line before allows the
 diagnostics of that code on its line. The reason is required. `phb check --allowed` lists the allowances. A comment
@@ -59,6 +61,7 @@ import contextlib
 import dataclasses
 import functools
 import json
+import math
 import os
 import re
 import sys
@@ -255,6 +258,52 @@ def _pictures(book: Book, code: str, diags: Diags):
         what = "1 picture of figs/{c}/ has" if n == 1 else f"{n} pictures of figs/{{c}}/ have"
         diags.warn(bare[0], 1, 1, "F003", what.format(c=code) + " no record of the program",
                    f"run phb figs --volume {code}, and commit the pictures")
+
+
+def _label_sizes(book: Book, code: str, diags: Diags, lang=None):
+    """F007 (a fault): a figure block that prints the labels of its picture under 8.9 pt. The figure library draws
+    each label at 9 pt; the picture is wider than the place that its block gives it (`width=` of the line), and the
+    PDF sets it at that width (figs.small_labels). With a language, the blocks of the translation and the pictures of
+    the language. The pictures of figs/<code>/small-labels.yaml (figs.small_list) are allowed while their record
+    has the hash of the entry and their labels are no smaller than the entry says. The English check warns on an
+    entry that holds no more: its picture prints at 8.9 pt or more, or was drawn again."""
+    from . import figs
+
+    allowed = figs.small_list(book.root, code)
+    suffix, folder = (f".{lang.folder}", f"i18n/{lang.folder}") if lang else ("", "content")
+    listed = f"figs/{code}/{figs.SMALL_LIST}"
+    for u, rel, wide, size in figs.small_labels(book.root, code, suffix, folder):
+        key = os.path.basename(rel)[:-4]
+        entry = allowed.get(key)
+        sha = (figs.read_record(os.path.join(book.root, rel)) or {}).get("sha256", "")
+        if entry and sha.startswith(entry.sha) and size >= entry.size - 0.05:
+            continue
+        slot = u.width * figs.LINE_PT
+        need = math.ceil(round(wide / figs.LINE_PT * 100, 6)) / 100
+        fix = f"set width={need:g} on the block, or " if need <= 1 else ""
+        why = f"; {listed} allowed it before the figure was drawn again" if entry else ""
+        diags.fault(u.path, u.line, 1, "F007", f"the picture {rel} is {wide:.0f} pt wide, and width={u.width:g} "
+                    f"gives it {slot:.0f} pt of the line: its 9 pt labels print at {size:.1f} pt, under the least of "
+                    f"8.9 pt{why}", f"{fix}draw the figure {(slot - 4) / 72:.2f} in wide or less (the size= of its "
+                    "@figure), and run phb figs")
+    if lang is not None or not allowed:
+        return
+    small: dict[str, float] = {}
+    for f in {k.partition(".")[2] for k in allowed}:
+        args = (f".{f}", f"i18n/{f}") if f else ("", "content")
+        for _, rel, _, size in figs.small_labels(book.root, code, *args):
+            key = os.path.basename(rel)[:-4]
+            small[key] = min(size, small.get(key, size))
+    for key, entry in allowed.items():
+        rel = f"figs/{code}/{key}.svg"
+        sha = (figs.read_record(os.path.join(book.root, rel)) or {}).get("sha256", "")
+        if key not in small:
+            why = f"the picture {rel} prints its labels at 8.9 pt or more now" if sha else f"no picture {rel}"
+        elif not sha.startswith(entry.sha):
+            why = f"the picture {rel} was drawn again from another version of its program"
+        else:
+            continue
+        diags.warn(listed, entry.line, 1, "F007", f"the entry {key} holds no more: {why}", "remove the line")
 
 
 def _blurbs(book: Book, diags: Diags):
@@ -515,6 +564,7 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
         _anatomy(v, book.diags)
         budget.check(book.root, v, all_codes, book.diags)
         _pictures(book, v.code, book.diags)
+        _label_sizes(book, v.code, book.diags)
         lean.check_volume(book, v, conv, book.diags)
         blocks.check_volume(book, v, conv, book.diags)
         quantities.check_volume(book, v, book.diags, qs)
@@ -761,6 +811,7 @@ def check_lang(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
         safety.check_volume(book, v, conv, book.diags)     # H001 to H003, with the words of the language
         if v.translation.get("total", 0) > v.translation.get("missing", 0):
             figure_labels_stored(book, v, book.diags)
+            _label_sizes(book, v.code, book.diags, lang)
     languages.check_strings(book.root, book.diags)
     if web_pages:
         web(book, codes, book.diags, english=False)

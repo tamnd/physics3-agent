@@ -847,3 +847,134 @@ def test_a_picture_drawn_in_a_small_document_is_the_picture_of_one_large_documen
     assert figs.compile_tikz("M1", items, str(small), jobs=2) == []
     for name, _ in items:
         assert (one / f"{name}.svg").read_text() == (small / f"{name}.svg").read_text()
+
+
+def _svg(width: float, text: bool = True, glyph: str = "glyph-0-1", unit: str = "pt", sha: str = "ab" * 32) -> str:
+    shape = f'<g id="{glyph}"><path d="M 0 0 L 1 1"/></g>' if text else '<g id="clip-1"><path d="M 0 0"/></g>'
+    return (f'<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="{width}{unit}" '
+            f'height="100{unit}" viewBox="0 0 {width} 100">\n<metadata id="m3-figure">{{"sha256": "{sha}"}}</metadata>'
+            f'\n<defs>{shape}</defs>\n</svg>\n')
+
+
+BLOCKS = '''---
+title: A section
+---
+
+# A section
+
+::: figure fig:wide {fig=t6-wide width=0.5}
+Wide.
+:::
+
+::: figure fig:fit {fig=t6-fit}
+Fits.
+:::
+
+::: figure fig:bare {fig=t6-bare width=0.3}
+No text.
+:::
+
+::: figure fig:full {fig=t6-full width=1}
+The full width.
+:::
+
+::: figure fig:huge {fig=t6-huge width=1}
+Wider than the text block.
+:::
+'''
+
+
+def _f007(root, lang=None) -> list[str]:
+    import types
+
+    from phb import check
+    from phb.diag import Diags
+
+    d = Diags()
+    check._label_sizes(types.SimpleNamespace(root=root), "T6", d, lang)
+    assert all(x.code == "F007" for x in d)
+    return [f"{x.level} {x.path}:{x.line} {x.msg} ({x.hint})" for x in d]
+
+
+def test_a_figure_block_that_prints_its_labels_under_9_pt(tmp_path):
+    """F007: the PDF sets a picture that is wider than `width=` of its block times the text block at that width, so
+    its 9 pt labels shrink. A picture that fits, a picture of the full width (5.3 in and the 2 pt border), a picture
+    of the default size at the default width, and a picture with no text give no fault. With a language, the blocks
+    of the translation and the pictures of the language."""
+    import types
+
+    root = str(tmp_path)
+    write(root, {"content/T6-test/01-a/01-b.md": BLOCKS, "figs/T6/t6-wide.svg": _svg(377.25),
+                 "figs/T6/t6-fit.svg": _svg(4.25 * 72 + 4), "figs/T6/t6-bare.svg": _svg(300, text=False),
+                 "figs/T6/t6-full.svg": _svg(5.3 * 72 + 4), "figs/T6/t6-huge.svg": _svg(500),
+                 "i18n/vi/T6-test/01-a/01-b.md": BLOCKS.replace("width=0.5", "width=0.6"),
+                 "figs/T6/t6-wide.vi.svg": _svg(377.25), "figs/T6/t6-huge.vi.svg": _svg(380)})
+    assert [(u.label, u.width) for name in ("t6-wide", "t6-fit") for u in figs.uses(root, "T6")[name]] == [
+        ("fig:wide", 0.5), ("fig:fit", 0.8)]
+    assert figs.LINE_PT == style.TEXT_WIDTH * 72
+    md = "content/T6-test/01-a/01-b.md"
+    assert _f007(root) == [
+        f"fault {md}:7 the picture figs/T6/t6-wide.svg is 377 pt wide, and width=0.5 gives it 193 pt of the line: its "
+        "9 pt labels print at 4.6 pt, under the least of 8.9 pt (set width=0.98 on the block, or draw the figure 2.62 "
+        "in wide or less (the size= of its @figure), and run phb figs)",
+        f"fault {md}:23 the picture figs/T6/t6-huge.svg is 500 pt wide, and width=1 gives it 385 pt of the line: its 9 "
+        "pt labels print at 6.9 pt, under the least of 8.9 pt (draw the figure 5.29 in wide or less (the size= of its "
+        "@figure), and run phb figs)"]
+    vi = "i18n/vi/T6-test/01-a/01-b.md"
+    assert _f007(root, types.SimpleNamespace(folder="vi")) == [
+        f"fault {vi}:7 the picture figs/T6/t6-wide.vi.svg is 377 pt wide, and width=0.6 gives it 231 pt of the line: "
+        "its 9 pt labels print at 5.5 pt, under the least of 8.9 pt (set width=0.98 on the block, or draw the figure "
+        "3.15 in wide or less (the size= of its @figure), and run phb figs)"]
+
+
+def test_the_small_labels_of_an_old_picture_are_allowed_until_it_is_drawn_again(tmp_path):
+    """figs/<code>/small-labels.yaml allows the pictures that printed small labels when F007 came, while their
+    record has the hash of the entry and their labels are no smaller. A new drawing, a smaller place, or a picture
+    that now fits ends the entry: a fault at the block, or a warning at the entry."""
+    import types
+
+    root = str(tmp_path)
+    old, new = "ab" * 32, "cd" * 32
+    write(root, {"content/T6-test/01-a/01-b.md": BLOCKS, "figs/T6/t6-wide.svg": _svg(377.25, sha=old),
+                 "figs/T6/t6-huge.svg": _svg(500, sha=old), "figs/T6/t6-fit.svg": _svg(310, sha=old),
+                 "i18n/vi/T6-test/01-a/01-b.md": BLOCKS, "figs/T6/t6-wide.vi.svg": _svg(377.25, sha=old),
+                 "figs/T6/small-labels.yaml": f"""# F007: allowed until the figure is drawn again
+                     t6-wide: {old[:12]} 4.6   # 4.6 pt
+                     t6-huge: {old} 6.9
+                     t6-wide.vi: {old[:12]} 4.6
+                     """})
+    assert {k: (a.size, a.line) for k, a in figs.small_list(root, "T6").items()} == {
+        "t6-wide": (4.6, 2), "t6-huge": (6.9, 3), "t6-wide.vi": (4.6, 4)}
+    assert _f007(root) == [] and _f007(root, types.SimpleNamespace(folder="vi")) == []
+    # the program of t6-huge changed and the figure was drawn again, still too wide; t6-wide now fits its place
+    write(root, {"figs/T6/t6-huge.svg": _svg(500, sha=new),
+                 "content/T6-test/01-a/01-b.md": BLOCKS.replace("width=0.5", "width=1")})
+    md, listed = "content/T6-test/01-a/01-b.md", "figs/T6/small-labels.yaml"
+    assert _f007(root) == [
+        f"fault {md}:23 the picture figs/T6/t6-huge.svg is 500 pt wide, and width=1 gives it 385 pt of the line: its 9 "
+        f"pt labels print at 6.9 pt, under the least of 8.9 pt; {listed} allowed it before the figure was drawn again "
+        "(draw the figure 5.29 in wide or less (the size= of its @figure), and run phb figs)",
+        f"warning {listed}:2 the entry t6-wide holds no more: the picture figs/T6/t6-wide.svg prints its labels at 8.9 "
+        "pt or more now (remove the line)",
+        f"warning {listed}:3 the entry t6-huge holds no more: the picture figs/T6/t6-huge.svg was drawn again from "
+        "another version of its program (remove the line)"]
+    # a smaller place than the entry says is a fault too, with the same drawing
+    write(root, {"i18n/vi/T6-test/01-a/01-b.md": BLOCKS.replace("width=0.5", "width=0.4")})
+    assert [x.split(" the picture")[0] for x in _f007(root, types.SimpleNamespace(folder="vi"))] == [
+        "fault i18n/vi/T6-test/01-a/01-b.md:7"]
+
+
+def test_the_width_and_the_text_of_a_picture():
+    """picture_width reads the <svg> width in points (an SVG pixel is 0.75 pt), and None for a picture with no text:
+    the glyphs of pdftocairo, or the glyph paths of matplotlib (svg.fonttype "path")."""
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "x.svg")
+        for text, want in ((_svg(300), 300.0), (_svg(300, glyph="DejaVuSans-31"), 300.0),
+                           (_svg(300, glyph="LibertinusSerif-Regular-3b1"), 300.0), (_svg(400, unit=""), 300.0),
+                           (_svg(300, text=False), None)):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            assert figs.picture_width(path) == want
+    assert figs.picture_width("/no/such/picture.svg") is None

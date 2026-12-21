@@ -485,17 +485,20 @@ class Use:
     label: str       # fig:x, or "" for a figure block with no label
     path: str        # from the root of the handbook
     line: int
+    width: float = 0.8      # the width= of the block: the share of the line that the PDF gives the picture at most
 
 
 FIGURE = re.compile(r"^:::+\s*figure\b(?:\s+(fig:[\w-]+))?[^\n{]*\{([^}\n]*)\}", re.M)
 FIGNAME = re.compile(r"(?:^|\s)fig=([\w-]+)")
+FIGWIDTH = re.compile(r"(?:^|\s)width=([\d.]+)(?=\s|$)")
 
 
-def uses(root: str, code: str = "all") -> dict[str, list[Use]]:
-    """For each figure name, the figure blocks of the text that use it: `::: figure fig:x {fig=name}`."""
+def uses(root: str, code: str = "all", folder: str = "content") -> dict[str, list[Use]]:
+    """For each figure name, the figure blocks of the text that use it: `::: figure fig:x {fig=name}`. folder is
+    content, or i18n/<folder> for the blocks of a translation."""
     out: dict[str, list[Use]] = {}
     pattern = ["*"] if code == "all" else [f"{c.strip()}-*" for c in code.split(",")]
-    for vol in sorted(x for pat in pattern for x in glob.glob(os.path.join(root, "content", pat))):
+    for vol in sorted(x for pat in pattern for x in glob.glob(os.path.join(root, folder, pat))):
         for f in sorted(glob.glob(os.path.join(vol, "**", "*.md"), recursive=True)):
             text = open(f, encoding="utf-8").read()
             rel = os.path.relpath(f, root).replace(os.sep, "/")
@@ -503,7 +506,82 @@ def uses(root: str, code: str = "all") -> dict[str, list[Use]]:
                 n = FIGNAME.search(m.group(2))
                 if n:
                     line = text.count("\n", 0, m.start()) + 1
-                    out.setdefault(n.group(1), []).append(Use(m.group(1) or "", rel, line))
+                    w = FIGWIDTH.search(m.group(2))
+                    try:
+                        width = float(w.group(1)) if w else 0.8
+                    except ValueError:
+                        width = 0.8     # S004 of the converter
+                    out.setdefault(n.group(1), []).append(Use(m.group(1) or "", rel, line, width))
+    return out
+
+
+# ---------------------------------------------------------------------------------------------- the size of the labels
+LABEL_PT = 9.0                  # the least size of a label (figlib.style.LABEL_MIN)
+SLACK_PT = 0.1                  # a label of 8.9 pt passes: the 2 pt border of a picture of the default size
+LINE_PT = 5.35 * 72             # the text block of the PDF, figlib.style.TEXT_WIDTH, in points of 1/72 in
+SVG_WIDTH = re.compile(r"<svg\b[^>]*?\swidth=\"([\d.]+)(pt)?\"")
+# the text of a picture: the glyphs of pdftocairo (TikZ), or the glyph paths of matplotlib (svg.fonttype "path")
+SVG_TEXT = re.compile(r'\sid="(?:glyph-?\d|[A-Z][A-Za-z]*(?:-[A-Za-z]+)?-[0-9a-f]{2,5}")')
+
+
+def picture_width(path: str) -> float | None:
+    """The width of a picture in points of 1/72 in, from the width of its <svg> element; None for a picture with no
+    text (a picture with no labels can shrink) or with no width."""
+    try:
+        text = open(path, encoding="utf-8").read()
+    except OSError:
+        return None
+    m = SVG_WIDTH.search(text[:4000])
+    if not m or not SVG_TEXT.search(text):
+        return None
+    return float(m.group(1)) if m.group(2) else float(m.group(1)) * 0.75     # an SVG pixel is 0.75 pt
+
+
+SMALL_LIST = "small-labels.yaml"
+SMALL_ENTRY = re.compile(r"^([\w-]+(?:\.[A-Za-z-]+)?):\s*([0-9a-f]{12,64})\s+([\d.]+)\s*(?:#.*)?$")
+
+
+@dataclass
+class Allowed:
+    sha: str         # the start of the sha256 of the record of the picture when it was allowed
+    size: float      # the size of its 9 pt labels in print then
+    line: int
+
+
+def small_list(root: str, code: str) -> dict[str, Allowed]:
+    """The pictures of figs/<code>/ that printed their labels under 8.9 pt when F007 came (phb 0.1.7), from
+    figs/<code>/small-labels.yaml: one line `<name>[.<folder>]: <sha256 of the record, 12 hex or more> <size in pt>`.
+    The entry holds while the record of the picture has that hash, so it ends when the program changes and the
+    figure is drawn again. phb writes no entry: a new figure is drawn at the width of its place."""
+    out: dict[str, Allowed] = {}
+    try:
+        lines = open(os.path.join(root, "figs", code, SMALL_LIST), encoding="utf-8").read().split("\n")
+    except OSError:
+        return out
+    for i, line in enumerate(lines, 1):
+        m = SMALL_ENTRY.match(line.strip())
+        if m:
+            out[m.group(1)] = Allowed(m.group(2), float(m.group(3)), i)
+    return out
+
+
+def small_labels(root: str, code: str, suffix: str = "",
+                 folder: str = "content") -> list[tuple[Use, str, float, float]]:
+    """The figure blocks of volume `code` whose picture prints its labels under 9 pt, as (use, the picture from the
+    root, its width in points, the size of its 9 pt labels in print). The figure library sets each label at 9 pt or
+    more (a number on a tick at 8 pt) at the size of the figure. The PDF (\\phbfig of tex/physics3.sty) sets a
+    picture that is wider than `width=` times the text block (5.35 in, 385.2 pt) at that width, so its labels shrink
+    by the same ratio; a narrower picture keeps its size. suffix is ".vi" for the pictures of a language, with the
+    blocks of the translation (folder i18n/vi); a block whose picture of the language is missing is the business of
+    I006."""
+    out = []
+    for name, found in uses(root, code, folder).items():
+        rel = f"figs/{code}/{name}{suffix}.svg"
+        wide = picture_width(os.path.join(root, rel))
+        for u in found if wide else []:
+            size = LABEL_PT * min(1.0, u.width * LINE_PT / wide)
+            if size < LABEL_PT - SLACK_PT:
+                out.append((u, rel, wide, size))
     return out
 
 
