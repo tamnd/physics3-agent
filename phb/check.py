@@ -44,7 +44,10 @@ registry (I002, a warning), the labels of the figures that no sidecar translates
 strings (I003), and the dry run of the reader of the language (P001).
 
 A comment `<!-- phb:allow CODE reason -->` (in YAML `# phb:allow CODE reason`) on the line before allows the
-diagnostics of that code on its line. The reason is required. `phb check --allowed` lists the allowances.
+diagnostics of that code on its line. The reason is required. `phb check --allowed` lists the allowances. A comment
+that allows nothing is a warning (S004). `--lang` does not run the checks of the units (U), the computed examples (N)
+and Lean (L), so a translated file can keep the comment of its English file for such a code: the comment is a
+warning only when the English file has no phb:allow comment for the code.
 
 The diagnostics come out sorted by file and line. A fault fails the check; a warning does not.
 """
@@ -67,6 +70,12 @@ from .diag import FAULT, WARNING, Diag, Diags
 
 ALLOW = re.compile(r"^\s*(?:<!--|#)\s*phb:allow\s+([A-Z][0-9]{3}(?:\s*,\s*[A-Z][0-9]{3})*)\s*(.*?)\s*(?:-->)?\s*$")
 WARNINGS = ("W003", "W004", "W005", "W006", "W008")
+# The families of the codes that only `phb check` gives, on the English files: the units and the constants (U), the
+# computed examples (N) and Lean (L) read the mathematics, which a translation keeps from its English file, so
+# `phb check --lang` does not run them. A translated file can keep the phb:allow comment of its English file for such
+# a code: the language check does not call it a comment that allows nothing, when the English file has the code in a
+# phb:allow comment too.
+ENGLISH_ONLY = ("U", "N", "L")
 
 
 @dataclass(frozen=True)
@@ -308,9 +317,11 @@ def _records(book: Book, diags: Diags):
                        hint if "the field" in msg else "")
 
 
-def allowances(book: Book, diags: Diags, files=None) -> tuple[Diags, list[Allowance]]:
+def allowances(book: Book, diags: Diags, files=None, english=None) -> tuple[Diags, list[Allowance]]:
     """Drop the diagnostics that a comment on the line before allows. A comment with no reason is a fault, and a
-    comment that allows nothing is a warning."""
+    comment that allows nothing is a warning. `english` (for the files of a translation) gives the English file of a
+    translated file: a comment whose codes are all ENGLISH_ONLY allows nothing in the language check, and it is a
+    warning only when the English file has no phb:allow comment for one of its codes."""
     texts: dict[str, list[str]] = {}
 
     def lines(rel: str) -> list[str]:
@@ -341,7 +352,18 @@ def allowances(book: Book, diags: Diags, files=None) -> tuple[Diags, list[Allowa
                 keep.fault(rel, i, 1, "S004", "an phb:allow comment needs a code, as <!-- phb:allow W003 reason -->")
             elif not m.group(2):
                 keep.fault(rel, i, 1, "S004", "an phb:allow comment needs a reason after the code")
-            elif (rel, i) not in found:
+            elif (rel, i) in found:
+                continue
+            elif english is not None and all(c.strip()[0] in ENGLISH_ONLY for c in m.group(1).split(",")):
+                en = english(rel)
+                theirs = {c.strip() for x in (lines(en) if en else []) if (e := ALLOW.match(x)) and e.group(2)
+                          for c in e.group(1).split(",")}
+                missing = [c.strip() for c in m.group(1).split(",") if c.strip() not in theirs]
+                if missing:
+                    keep.warn(rel, i, 1, "S004", f"the phb:allow comment allows nothing: phb check --lang does not "
+                              f"give {', '.join(missing)}, and {en or 'the English file'} has no phb:allow comment "
+                              f"for {', '.join(missing)}", "remove the comment, or allow the code in the English file")
+            else:
                 keep.warn(rel, i, 1, "S004", f"the phb:allow comment allows nothing: the next line has no "
                           f"{m.group(1)}")
     return keep, sorted(found.values(), key=lambda a: (a.path, a.line))
@@ -727,7 +749,9 @@ def check_lang(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
         web(book, codes, book.diags, english=False)
     mine = (f"i18n/{lang.folder}/", "phb/i18n/")
     found = Diags(d for d in dict.fromkeys(book.diags) if d.path.startswith(mine))
-    kept, allowed = allowances(book, found, list(translation.files(book.root, lang)))
+    base = f"i18n/{lang.folder}/"
+    kept, allowed = allowances(book, found, list(translation.files(book.root, lang)),
+                               lambda rel: "content/" + rel.removeprefix(base) if rel.startswith(base) else None)
     out = Diags(sorted(kept, key=lambda d: (d.path, d.line, d.col, d.code, d.msg)))
     out.allowed = allowed
     return out

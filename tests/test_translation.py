@@ -248,6 +248,32 @@ def test_whole_and_behind(copy):
     assert languages.counts(states)["behind"] == 1
 
 
+def test_s004_an_allow_of_a_code_that_only_english_checks(copy):
+    """`phb check --lang` does not run the checks of the units (U), the computed examples (N) and Lean (L), because a
+    translation keeps the mathematics of its English file. A translated file can keep the phb:allow comment of its
+    English file for such a code. The comment is a warning when the English file does not allow the code."""
+    en = "content/Z0-even-and-odd/01-parity/01-even-and-odd.md"
+
+    def s004() -> list[str]:
+        return [x.msg for x in check(Book(copy, "vi")) if x.code == "S004" and x.path == HOME]
+
+    edit(copy, HOME, "Các số nguyên là", "<!-- phb:allow U008 the value is the definition -->\nCác số nguyên là")
+    got = s004()
+    assert len(got) == 1 and f"phb check --lang does not give U008, and {en} has no phb:allow comment" in got[0]
+    edit(copy, en, "The integers are", "<!-- phb:allow U008 the value is the definition -->\nThe integers are")
+    assert s004() == []
+    assert not [x for x in check(Book(copy, "vi")) if x.level == "fault"]
+    # the English check still says that the comment of the English file allows nothing
+    assert [x.code for x in check(Book(copy)) if x.path == en and x.code == "S004"] == ["S004"]
+    # each code of the comment needs a comment in the English file
+    edit(copy, HOME, "phb:allow U008 the", "phb:allow U008, N002 the")
+    assert len(got := s004()) == 1 and "does not give N002, and" in got[0] and "U008" not in got[0]
+    # a code that the language check gives, alone or with an English-only code, allows nothing as before
+    for codes in ("I004", "U008, I004"):
+        edit(copy, HOME, "phb:allow U008, N002" if codes == "I004" else "phb:allow I004", f"phb:allow {codes}")
+        assert len(got := s004()) == 1 and f"allows nothing: the next line has no {codes}" in got[0]
+
+
 def test_the_vietnamese_order_of_the_index():
     words = ["tính", "đồng", "ơ", "o", "ô", "a", "ă", "â", "dê", "tỉnh", "tinh", "tĩnh", "tình", "tịnh"]
     got = sorted(words, key=lambda w: index.sort_key(w, "vi"))
