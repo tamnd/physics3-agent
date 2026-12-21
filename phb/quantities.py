@@ -16,7 +16,9 @@ letter of the notation with an index is one value of the quantity of the letter,
 when the meaning of the letter names that constant: in shelf M, where a is the acceleration, a_0 is an initial
 acceleration and not the Bohr radius. A bold symbol and a plain one are not the same symbol: the meaning of
 \\mathbf{m} in the notation is not a meaning of m (a bold symbol with no meaning of its own takes those of its plain
-letter). The entries of another shelf count only when the shelf has none, so a clash is one inside a shelf.
+letter). The entries of another shelf count only when the shelf has none, so a clash is one inside a shelf. This
+holds for an index too: when all the entries of I_1 are of another shelf (an intensity of M2/12) and the letter I has
+an entry here, I_1 in E1 takes the entry of I (a current).
 
 A handbook without quantities.yaml has no units check. A volume with `units: natural` in its volume.yaml has none
 either: its table puts the units back (a later check).
@@ -326,8 +328,11 @@ class Scope(dims.Ctx):
         bold = text in BOLD
         letter = self.meanings(base, bold) if base != key else []
         indexed = bool(letter) and not self.meanings(key, bold) and bool(re.fullmatch(r"_\d+", key[len(base):]))
+        keys = (key, base)
+        if base != key and self._far(key) and base in self.qs.by_key and not self._far(base):
+            keys = (base, key)  # I_1 of M2/12 (an intensity) is not I_1 of E1, where the letter I is a current
         q = None
-        for k in dict.fromkeys((key, base)):
+        for k in dict.fromkeys(keys):
             q = self._entries(k, self.meanings(k, bold), bold)
             c = self.qs.const_by_symbol.get(k)
             if q is None and c is not None and (k != key or not indexed or any(_names(m, c) for m in letter)):
@@ -335,6 +340,13 @@ class Scope(dims.Ctx):
             if q is not None:
                 break
         return None if q is None else dims.Q(q.dims, q.val if self.values else None)
+
+    def _far(self, key: str) -> bool:
+        """Whether `key` has entries, and all of them are of volumes that are not the volume, a prerequisite or of the
+        shelf: a clash is a clash only inside one shelf."""
+        es = self.qs.by_key.get(key)
+        return bool(es) and not any(e.home.split("/")[0] in self.volumes or shelf_of(e.home) == self.shelf
+                                    for e in es)
 
     def own(self, key: str) -> bool:
         return key in self.qs.by_key or key in self.qs.const_by_symbol
