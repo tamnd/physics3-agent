@@ -61,7 +61,7 @@ def test_the_summary_of_the_units_warnings(handbook, capsys):
         "| Total | 1 | 1 | 2 | 1 | 5 |"]
 
 
-INSTALL = "install with uv tool install --force --python 3.14 git+https://github.com/tamnd/physics3-agent@"
+INSTALL = "run the pin with uvx --python 3.14 --from git+https://github.com/tamnd/physics3-agent@"
 
 
 def pin(root: str, version: str) -> None:
@@ -77,7 +77,7 @@ def test_the_edition_pins_a_version(handbook, capsys, monkeypatch):
     pin(root, "v0.0.0")
     assert main(["check", "--root", root]) == 0
     err = capsys.readouterr().err
-    assert err.startswith(f"phb: warning: running phb {__version__}, the handbook pins v0.0.0: {INSTALL}v0.0.0\n")
+    assert err.startswith(f"phb: warning: running phb {__version__}, the handbook pins v0.0.0: {INSTALL}v0.0.0 phb\n")
     for p in (f"v{__version__}", "pending", ""):
         pin(root, p)
         assert edition_warning(root) == ""
@@ -92,7 +92,7 @@ def test_an_editable_checkout_or_a_git_ref_is_not_the_release_of_the_pin(handboo
                      ("git @ main (0123456789ab)", "main"), ("from the folder /src/physics3-agent", "")):
         monkeypatch.setattr(cli, "phb_source", lambda how=how, tag=tag: (how, tag))
         assert edition_warning(root) == (f"phb: warning: running phb {__version__} ({how}), the handbook pins "
-                                         f"v{__version__}: {INSTALL}v{__version__}")
+                                         f"v{__version__}: {INSTALL}v{__version__} phb")
     for how, tag in (("", ""), ("editable @ 0123456789ab", f"v{__version__}"),
                      (f"git @ v{__version__} (0123456789ab)", f"v{__version__}")):
         monkeypatch.setattr(cli, "phb_source", lambda how=how, tag=tag: (how, tag))
@@ -107,7 +107,7 @@ def test_strict_and_ci_stop_on_another_phb_than_the_pin(handbook, tmp_path, caps
     root = handbook()
     pin(root, "v0.0.0")
     monkeypatch.setattr(cli, "phb_source", lambda: ("editable @ 0123456789ab", ""))
-    stop = f"phb: running phb {__version__} (editable @ 0123456789ab), the handbook pins v0.0.0: {INSTALL}v0.0.0"
+    stop = f"phb: running phb {__version__} (editable @ 0123456789ab), the handbook pins v0.0.0: {INSTALL}v0.0.0 phb"
     with pytest.raises(SystemExit) as e:
         main(["check", "--root", root, "--strict"])
     assert e.value.code == stop + " (--strict or CI stops here)"

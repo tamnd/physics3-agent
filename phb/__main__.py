@@ -15,7 +15,7 @@ Each command takes --root DIR, the checkout of the handbook. Without it the root
 folder above the current folder with an EDITION file, else the current folder. The exit code is 0 for success, 1
 when a check or a build fails, and 2 for a wrong command line. When this phb is not the release that `agent_version`
 in EDITION pins (another version, or an editable checkout or a git ref that is not the tag of the pin), the first line
-on stderr says so with the command that installs the pin, and the command still runs. `phb check --strict` and
+on stderr says so with the command that runs the pin, and the command still runs. `phb check --strict` and
 `phb site build|pages|sync --strict` stop there with exit code 1, and so do they when CI is set.
 """
 
@@ -107,7 +107,8 @@ def in_ci() -> bool:
 def edition_warning(root: str) -> str:
     """A warning when this phb is not the release of physics3-agent that EDITION pins, else "". It is another version,
     or the version of the pin from a checkout or a ref that is not the tag of the pin (an editable install of main
-    reports the version of the last release). The warning gives the command that installs the pin."""
+    reports the version of the last release). The warning gives the command that runs the pin: uvx keeps one
+    environment for each release, so it never changes the phb of another run, as `uv tool install --force` does."""
     p = os.path.join(root, "EDITION")
     try:
         ed = yaml.safe_load(open(p, encoding="utf-8")) or {}
@@ -123,8 +124,8 @@ def edition_warning(root: str) -> str:
     repo = str(ed.get("agent_repo") or "tamnd/physics3-agent")
     python = str(ed.get("python") or "3.14")
     running = f"phb {__version__}" + (f" ({how})" if how else "")
-    return (f"phb: warning: running {running}, the handbook pins {pin}: install with "
-            f"uv tool install --force --python {python} git+https://github.com/{repo}@{pin}")
+    return (f"phb: warning: running {running}, the handbook pins {pin}: run the pin with "
+            f"uvx --python {python} --from git+https://github.com/{repo}@{pin} phb")
 
 
 def edition_guard(root: str, strict: bool) -> None:

@@ -22,9 +22,15 @@ To use `phb` in another folder, install it as a tool:
 uv tool install --from git+https://github.com/tamnd/physics3-agent phb
 ```
 
+To run the release that a handbook pins (`agent_version` in its `EDITION`), use uvx, which keeps one environment for each release:
+
+```sh
+uvx --python 3.14 --from git+https://github.com/tamnd/physics3-agent@v0.1.6 phb check
+```
+
 ## Usage
 
-Each command works on one handbook. Give its folder with `--root`; without it, `phb` takes `$PHB_ROOT`, else the nearest folder above the current one with an `EDITION` file, else the current folder. When this `phb` is not the release that `agent_version` in `EDITION` pins, the first line of the output is a warning with the command that installs the pin, and the command still runs. Another version is not the pin. An editable checkout is the pin only at the tag of the pin with no changes, a `git+URL@ref` install only when the ref is the tag, and an install from a folder never, because a checkout of main reports the version of the last release. `phb check --strict` and `phb site build|pages|sync --strict` stop with exit code 1 there, and so do they when the environment variable `CI` is set (GitHub Actions sets `CI=true`). Install the pin with `uv tool install --force --python 3.14 git+https://github.com/tamnd/physics3-agent@vX.Y.Z`, as the CI of the handbook does.
+Each command works on one handbook. Give its folder with `--root`; without it, `phb` takes `$PHB_ROOT`, else the nearest folder above the current one with an `EDITION` file, else the current folder. When this `phb` is not the release that `agent_version` in `EDITION` pins, the first line of the output is a warning with the command that runs the pin, and the command still runs. Another version is not the pin. An editable checkout is the pin only at the tag of the pin with no changes, a `git+URL@ref` install only when the ref is the tag, and an install from a folder never, because a checkout of main reports the version of the last release. `phb check --strict` and `phb site build|pages|sync --strict` stop with exit code 1 there, and so do they when the environment variable `CI` is set (GitHub Actions sets `CI=true`). Run the pin with `uvx --python 3.14 --from git+https://github.com/tamnd/physics3-agent@vX.Y.Z phb check`. uvx keeps one environment for each release in the uv cache and never changes it, so a run with another pin on the same host does not change it. `uv tool install --force` replaces the one `phb` on PATH of the account, under the runs that use it.
 
 ```sh
 phb check --root ../physics3-handbook              # all volumes
