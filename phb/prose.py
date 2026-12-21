@@ -10,7 +10,8 @@ to read.
   makes a noun of them ("this kind of matrix" is fine).
 - W006 (warning): a word of the banned list that is banned only in one sense (an entry with `context`), as "deep"
   as praise; the check cannot see the sense, so the second reading decides. A phrase of the `allow` list of the entry
-  or of the `terms` of phb (i18n/<lang>/style.yaml, as "deep water" and "deep well") is a term, not that sense.
+  or of the `terms` of phb (i18n/<lang>/style.yaml, as "deep water" and "deep well") is a term, not that sense, and
+  a word of its `measures` after a quantity is a measure ("$\\qty{4000}{m}$ deep", "1.5 cm deep").
 
 The banned list of the handbook is `entries:` with `phrase`, `group`, `reason`, `use` and `context`, or the older
 `banned:` with `word`. Entries of the group `marks` (the dashes and the ellipsis character) are left to W001.
@@ -51,6 +52,8 @@ _MASKS = [
 # The attributes of a span, as [force]{.idx}, are blank: the words of the span are in the sentence already.
 _SPAN = _MASKS[6]
 _SKIP = re.compile(r"^\s*(:::|\||<!--|\$\$)")
+# the end of the prose before a measure: a quantity in mathematics (masked to X), or a number and a unit of length
+_QUANTITY = re.compile(r"(?:(?<!\w)X|\d\s*(?:nm|µm|mm|cm|m|km|in|ft))\s+$")
 # The head of a box, as ::: pitfall pit:label (Title) {attributes}: its title is prose; the site shows it.
 _BOX_TITLE = re.compile(r"^(\s*:::+\s*[A-Za-z][\w-]*(?:\s+[a-z]+:[\w.:-]+)?\s*\()(.*)\)(\s*\{.*\})?\s*$")
 
@@ -63,6 +66,7 @@ class Words:
     determiners: set[str]
     abbreviations: list[str]
     allowed: dict[str, re.Pattern | None] | None = None    # word: the phrases with it that are allowed
+    measures: frozenset[str] = frozenset()                  # words that are a measure after a quantity: 4 km deep
 
 
 def _phrase(w: str) -> re.Pattern:
@@ -113,7 +117,8 @@ def load_words(root: str = "", lang: str = "en") -> Words:
         terms = [str(t) for t in (d.get("terms") or {}).get(w.lower()) or []] if e.get("context") else []
         allowed[w] = _allow(allowed_phrases(w, e) + terms)
     return Words(out, [(_phrase(w), w) for w in d.get("informal") or []], set(d.get("participles") or []),
-                 set(d.get("determiners") or []), list(d.get("abbreviations") or []), allowed)
+                 set(d.get("determiners") or []), list(d.get("abbreviations") or []), allowed,
+                 frozenset(str(w).lower() for w in d.get("measures") or []))
 
 
 def mask(line: str) -> str:
@@ -224,6 +229,8 @@ def check(text: str, words: Words) -> list[Fault]:
             for m in rx.finditer(body):
                 if any(a <= m.start() and m.end() <= b for a, b in spans):
                     continue          # inside a phrase that the entry allows, as "simply connected"
+                if context and word.lower() in words.measures and _QUANTITY.search(body[:m.start()]):
+                    continue          # a measure, as $\qty{4000}{m}$ deep or 1.5 cm deep
                 hint = f"use {use}" if use else "leave it out or say it in plain words"
                 if context:
                     out.append(Fault(n, m.start() + 1, "W006", f"\"{m.group(0)}\" is banned {context} ({reason})",

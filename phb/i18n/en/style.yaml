@@ -91,5 +91,7 @@ terms:
   deep: [deep water, deep waters, deep ocean, deep sea, deep lake, deep pond, deep well, deep wells,
     deep potential well, deep potential wells, deep space, deep field, deep sky, deep inelastic, deep ultraviolet,
     deep core, deep interior, deep mantle, deep layer, deep layers]
+# W006: the words that are a measure after a quantity, as "$\qty{4000}{m}$ deep" or "1.5 cm deep"
+measures: [deep]
 # Abbreviations whose full stop does not end a sentence
 abbreviations: [e.g., i.e., etc., cf., vs., Fig., Eq., Thm., Sec., Ch., Vol., No., pp., p., Dr., Mr., Mrs., Ms., St.]

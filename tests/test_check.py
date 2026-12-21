@@ -436,13 +436,15 @@ def test_a_phrase_that_the_context_allows_is_not_a_hit(handbook):
 
 def test_deep_in_a_term_of_physics_is_not_a_hit(handbook):
     """The `terms` of phb allow "deep water", "deep well" and the like with the banned list of the handbook, which has
-    no `allow` for them; "deep" as praise is still a hit. A word that is banned in all senses has no terms."""
+    no `allow` for them, and "deep" after a quantity is a measure; "deep" as praise is still a hit. A word that is
+    banned in all senses has no terms."""
     root = handbook({"style/banned.yaml": "entries:\n"
                      "  - {phrase: deep, group: hype, reason: praise, context: as praise}\n",
                      SETS: "---\ntitle: Sets\n---\n\nWaves on deep water. A deep potential well. The Deep Field.\n\n"
-                     "A deep pond and deep-water waves. Deep wells. A deep result.\n"})
+                     "A deep pond and deep-water waves. Deep wells. A deep result.\n\n"
+                     "An ocean $\\qty{4000}{m}$ deep, a pond 1.5 cm deep, and 2 or deep ideas.\n"})
     got = [(d.code, d.line, d.col) for d in check(Book(root)) if d.path == SETS and d.code == "W006"]
-    assert got == [("W006", 7, 49)]                                       # a deep result
+    assert got == [("W006", 7, 49), ("W006", 9, 61)]                      # a deep result, 2 or deep ideas
     w = prose.load_words(root)
     assert w.allowed["deep"].search("deep  space") and not w.allowed["deep"].search("deep idea")
     with open(os.path.join(root, "style", "banned.yaml"), "w", encoding="utf-8") as f:
