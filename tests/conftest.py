@@ -313,3 +313,4 @@ def _pages_store(tmp_path_factory, monkeypatch):
     monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
     monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
     monkeypatch.delenv("PHB_PACK", raising=False)
+    monkeypatch.delenv("CI", raising=False)        # the pin guard stops in CI (phb/__main__.py, edition_guard)

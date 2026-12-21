@@ -251,8 +251,11 @@ def add_parser(sub, common) -> None:
     s = sub.add_parser("site", parents=[common], help="build, check and deploy the website (tamnd/physics3)")
     acts = s.add_subparsers(dest="action", required=True)
     site = {"default": "", "help": "the checkout of tamnd/physics3 (default: $PHYSICS3_SITE, else the current folder)"}
+    strict = {"action": "store_true", "help": "stop when this phb is not the release that EDITION of the handbook pins "
+              "(also when CI is set)"}
     b = acts.add_parser("build", help="assemble public/, render the math with KaTeX")
     b.add_argument("--site", **site)
+    b.add_argument("--strict", **strict)
     b.add_argument("--check", action="store_true", help="then check the output")
     c = acts.add_parser("check", help="check public/ as it is")
     c.add_argument("--site", **site)
@@ -265,6 +268,7 @@ def add_parser(sub, common) -> None:
     d.add_argument("--dry-run", action="store_true", help="let wrangler check the settings, and upload nothing")
     p = acts.add_parser("pages", parents=[common], help="write the web reader of the handbook into site/read/")
     p.add_argument("--site", **site)
+    p.add_argument("--strict", **strict)
     p.add_argument("--out", default="", help="the output folder (default <site>/site/read)")
     p.add_argument("--layout", default="", help="the page template (default <site>/shell/layout/page.html)")
     p.add_argument("--volume", default="all")
@@ -276,6 +280,7 @@ def add_parser(sub, common) -> None:
                    help="all: English and each active language (default); en: English only; or a list of tags")
     y = acts.add_parser("sync", parents=[common], help="the handbook at a ref, its figures and the reader, then build")
     y.add_argument("--site", **site)
+    y.add_argument("--strict", **strict)
     y.add_argument("--ref", default="main", help="the branch, tag or commit of physics3-handbook (default main)")
     y.add_argument("--volume", default="all")
     y.add_argument("--split", choices=("auto", "section", "chapter"), default="auto")
@@ -286,13 +291,18 @@ def add_parser(sub, common) -> None:
 
 
 def cmd_site(args) -> int:
+    from .__main__ import edition_guard, find_root, in_ci
     site = site_dir(args.site)
     args.root = getattr(args, "root", "")
     args.cmd_action = args.action
+    strict = getattr(args, "strict", False) or in_ci()
+    if args.action in ("build", "pages"):
+        edition_guard(find_root(args.root), strict)
     if args.action == "pages":
         return pages(args, site)
     if args.action == "sync":
         root = handbook(args.root, args.ref)
+        edition_guard(root, strict)
         return sync(site, root, volume=args.volume, split=args.split, downloads=args.downloads,
                     build_site=not args.no_build, lang=args.lang)
     if args.action == "build":

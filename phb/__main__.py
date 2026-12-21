@@ -13,8 +13,10 @@
 
 Each command takes --root DIR, the checkout of the handbook. Without it the root is $PHB_ROOT, else the nearest
 folder above the current folder with an EDITION file, else the current folder. The exit code is 0 for success, 1
-when a check or a build fails, and 2 for a wrong command line. When `agent_version` in EDITION is another version
-than this phb, the first line on stderr says so, and the command still runs.
+when a check or a build fails, and 2 for a wrong command line. When this phb is not the release that `agent_version`
+in EDITION pins (another version, or an editable checkout or a git ref that is not the tag of the pin), the first line
+on stderr says so with the command that installs the pin, and the command still runs. `phb check --strict` and
+`phb site build|pages|sync --strict` stop there with exit code 1, and so do they when CI is set.
 """
 
 from __future__ import annotations
@@ -66,18 +68,72 @@ def version_of(root: str) -> str:
     return out[1:] if out.startswith("v") else out or "0.0.0"
 
 
+def phb_source() -> tuple[str, str]:
+    """Where this phb comes from, as (how, tag). how is "" for an install of a wheel or of a package index, where
+    __version__ tells the release. Else it is "editable @ <commit>" for a checkout of physics3-agent (with ", changed"
+    when the checkout has changes), "git @ <ref> (<commit>)" for an install of git+URL@ref, or "from the folder X".
+    tag is the release tag of that source when there is one: the tag of a checkout at a tag with no changes, or the
+    ref of git+URL@ref. A checkout of main reports the version of the last release with code that is not in it."""
+    src = os.path.dirname(HERE)
+    if os.path.exists(os.path.join(src, ".git")):
+        def git(*a: str) -> str:
+            try:
+                r = subprocess.run(["git", "-C", src, *a], capture_output=True, text=True, timeout=10)
+            except (OSError, subprocess.SubprocessError):
+                return ""
+            return r.stdout.strip() if r.returncode == 0 else ""
+        sha = git("rev-parse", "--short=12", "HEAD") or "unknown"
+        changed = bool(git("status", "--porcelain", "--untracked-files=no"))
+        tag = "" if changed else git("describe", "--tags", "--exact-match", "HEAD")
+        return f"editable @ {sha}" + (", changed" if changed else ""), tag
+    from importlib import metadata
+    try:
+        url = json.loads(metadata.distribution("phb").read_text("direct_url.json") or "{}")
+    except (metadata.PackageNotFoundError, ValueError, OSError):
+        return "", ""
+    if isinstance(vcs := url.get("vcs_info"), dict):
+        rev, sha = str(vcs.get("requested_revision") or ""), str(vcs.get("commit_id") or "")[:12]
+        return (f"git @ {rev} ({sha})" if rev else f"git @ {sha}"), rev
+    if "dir_info" in url:
+        return f"from the folder {str(url.get('url', '')).removeprefix('file://')}", ""
+    return "", ""
+
+
+def in_ci() -> bool:
+    """A CI runner sets CI (GitHub Actions sets CI=true)."""
+    return os.environ.get("CI", "").strip().lower() in ("1", "true", "yes")
+
+
 def edition_warning(root: str) -> str:
-    """A warning when EDITION pins another version of physics3-agent than this phb, else "". phb still runs: the pin
-    decides which release the handbook expects, and a different version may report other faults."""
+    """A warning when this phb is not the release of physics3-agent that EDITION pins, else "". It is another version,
+    or the version of the pin from a checkout or a ref that is not the tag of the pin (an editable install of main
+    reports the version of the last release). The warning gives the command that installs the pin."""
     p = os.path.join(root, "EDITION")
     try:
-        pin = str((yaml.safe_load(open(p, encoding="utf-8")) or {}).get("agent_version") or "")
+        ed = yaml.safe_load(open(p, encoding="utf-8")) or {}
+        pin = str(ed.get("agent_version") or "")
     except (OSError, yaml.YAMLError, AttributeError):
         return ""
     want = pin.removeprefix("v")
-    if not want or want == "pending" or want == __version__:
+    if not want or want == "pending":
         return ""
-    return f"phb: warning: EDITION pins physics3-agent {pin}, but this is phb {__version__}"
+    how, tag = phb_source()
+    if want == __version__ and (not how or tag.removeprefix("v") == want):
+        return ""
+    repo = str(ed.get("agent_repo") or "tamnd/physics3-agent")
+    python = str(ed.get("python") or "3.14")
+    running = f"phb {__version__}" + (f" ({how})" if how else "")
+    return (f"phb: warning: running {running}, the handbook pins {pin}: install with "
+            f"uv tool install --force --python {python} git+https://github.com/{repo}@{pin}")
+
+
+def edition_guard(root: str, strict: bool) -> None:
+    """Print the warning of edition_warning; with strict (--strict, or CI set) stop with exit code 1."""
+    if not (w := edition_warning(root)):
+        return
+    if strict:
+        raise SystemExit(w.replace("phb: warning: ", "phb: ", 1) + " (--strict or CI stops here)")
+    print(w, file=sys.stderr)
 
 
 def load(args, lang: str = ""):
@@ -86,8 +142,7 @@ def load(args, lang: str = ""):
     root = find_root(args.root)
     if not os.path.isdir(os.path.join(root, "content")):
         raise SystemExit(f"phb: {root} has no content/ folder; give the handbook with --root")
-    if w := edition_warning(root):
-        print(w, file=sys.stderr)
+    edition_guard(root, hasattr(args, "strict") and (args.strict or in_ci()))
     lang = lang or getattr(args, "lang", "en") or "en"
     try:
         return Book(root, lang)
@@ -544,6 +599,8 @@ def main(argv=None) -> int:
     c.add_argument("--lang", default="en", help="check the translation into this language (as vi) instead of English")
     c.add_argument("--no-web", action="store_true", help="skip the dry run of the web reader (P001), which takes "
                    "pandoc and about 5 seconds a volume")
+    c.add_argument("--strict", action="store_true", help="stop when this phb is not the release that EDITION pins "
+                   "(also when CI is set)")
     b = sub.add_parser("build", parents=[common], help="write the PDF and the EPUB of each volume")
     b.add_argument("--volume", default="all")
     b.add_argument("--formats", default="pdf,epub", help="a list of tex, pdf and epub")
