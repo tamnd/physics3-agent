@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import shutil
 from fractions import Fraction
 
 import numpy as np
@@ -644,11 +645,12 @@ def test_the_drawings_at_once_follow_phb_fig_jobs(tmp_path, monkeypatch):
         assert figs.fig_jobs() == 3                             # not set: $PHB_JOBS
     import concurrent.futures
 
-    seen = []
+    seen, inits = [], []
 
     class Pool(concurrent.futures.ThreadPoolExecutor):        # a pool of threads that records its size
-        def __init__(self, workers, mp_context=None):
+        def __init__(self, workers, mp_context=None, initializer=None, initargs=()):
             seen.append(workers)
+            inits.append(initializer)                          # not run: the slots stay out of this process
             super().__init__(workers)
 
     monkeypatch.setattr(concurrent.futures, "ProcessPoolExecutor", Pool)
@@ -659,7 +661,76 @@ def test_the_drawings_at_once_follow_phb_fig_jobs(tmp_path, monkeypatch):
     write(root, {f"figs/{c}/{c.lower()}-line.py": 'def tikz():\n    return r"\\draw (0,0) -- (1,0);"\n'
                  for c in ("T6", "T7", "T8")})
     assert figs.run(root, "all") == (0, [])
-    assert seen[0] == 2 and sorted(seen[1:]) == [("inner", 1)] * 3
+    # each volume may run 2 documents of tectonic at once; the shared slots keep all of them to 2
+    assert seen[0] == 2 and sorted(seen[1:]) == [("inner", 2)] * 3 and inits == [figs._init_slots]
+    assert figs._SLOTS is None
+
+
+def test_the_pictures_of_a_volume_go_in_documents_of_at_most_chunk():
+    """M1 had 294 TikZ figures in one document, and one tectonic ran 33 minutes on a cold store of server3. Now a
+    document has at most CHUNK pictures, as many documents as jobs when each keeps MIN_CHUNK, in the order of the
+    pictures."""
+    items = list(range(294))
+    docs = figs.chunks(items, 2)
+    assert [len(d) for d in docs] == [30] * 9 + [24] and sum(docs, []) == items
+    assert [len(d) for d in figs.chunks(items, 16)] == [19] * 15 + [9]
+    assert [len(d) for d in figs.chunks(list(range(40)), 4)] == [10] * 4
+    assert [len(d) for d in figs.chunks(list(range(20)), 8)] == [8, 8, 4]       # MIN_CHUNK
+    assert figs.chunks(list(range(5)), 4) == [list(range(5))]
+    assert figs.chunks(list(range(5)), 0) == [list(range(5))]
+
+
+def _fake_tools(monkeypatch, slow: float = 0.0):
+    """tectonic, pdfseparate and pdftocairo as Python: a picture with BAD fails the document. Give back the record
+    of the runs: the pictures of each document, and the most runs of tectonic at once."""
+    import subprocess
+    import threading
+    import time
+
+    lock = threading.Lock()
+    runs = {"docs": [], "now": 0, "most": 0}
+
+    def run(cmd, cwd=None, capture_output=False, text=False, check=False):
+        if cmd[0] == "tectonic":
+            tex = open(os.path.join(cwd, "f.tex")).read()
+            with lock:
+                runs["now"] += 1
+                runs["most"] = max(runs["most"], runs["now"])
+            time.sleep(slow)
+            with lock:
+                runs["now"] -= 1
+                runs["docs"].append(tex.count("\\begin{tikzpicture}"))
+            if "BAD" in tex:
+                return subprocess.CompletedProcess(cmd, 1, "! Undefined control sequence.", "")
+            open(os.path.join(cwd, "f.pdf"), "w").write(str(tex.count("\\begin{tikzpicture}")))
+        elif cmd[0] == "pdfseparate":
+            for i in range(int(open(os.path.join(cwd, "f.pdf")).read())):
+                open(os.path.join(cwd, f"p-{i + 1}.pdf"), "w").write("page")
+        elif cmd[0] == "pdftocairo":
+            open(cmd[-1], "w").write("<svg/>")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(figs.subprocess, "run", run)
+    return runs
+
+
+def test_the_documents_of_a_volume_compile_at_once_and_a_bad_picture_fails_alone(tmp_path, monkeypatch, capsys):
+    """The documents of a volume run `jobs` at a time, and within the slots of run_volumes when it has them. A
+    document that fails is cut in halves until the bad picture is alone; the other pictures of it are drawn."""
+    import threading
+
+    runs = _fake_tools(monkeypatch, slow=0.05)
+    items = [(f"f{i}", r"\draw (0,0) -- (1,0);") for i in range(100)]
+    items[37] = ("f37", r"\BAD")
+    assert figs.compile_tikz("M1", items, str(tmp_path), jobs=4) == ["f37"]
+    assert "figure f37 failed" in capsys.readouterr().err
+    assert sorted(os.listdir(tmp_path)) == sorted([f"f{i}.{x}" for i in range(100) if i != 37 for x in ("pdf", "svg")])
+    # 4 documents of 25 at once; then f25 to f49 in halves: 12 and 13, 6 and 7, 3 and 3, 1 (f37) and 2
+    assert sorted(runs["docs"]) == sorted([25] * 4 + [12, 13, 6, 7, 3, 3, 1, 2]) and runs["most"] == 4
+    runs = _fake_tools(monkeypatch, slow=0.05)
+    monkeypatch.setattr(figs, "_SLOTS", threading.BoundedSemaphore(2))
+    assert figs.compile_tikz("M1", items[:37] + items[38:], str(tmp_path), jobs=4) == []
+    assert runs["most"] == 2
 
 
 def test_a_volume_whose_worker_cannot_run_is_drawn_in_this_process(tmp_path, monkeypatch):
@@ -689,3 +760,22 @@ def test_the_copy_of_a_figure_replaces_the_old_one_and_leaves_the_store_as_it_wa
     assert dst.read_text() == "<svg>store</svg>"
     dst.write_text("<svg>changed</svg>")          # a clone on APFS: the store keeps its bytes
     assert src.read_text() == "<svg>store</svg>"
+
+
+@pytest.mark.skipif(not (shutil.which("tectonic") and shutil.which("pdftocairo")), reason="needs Tectonic")
+def test_a_picture_drawn_in_a_small_document_is_the_picture_of_one_large_document(tmp_path, monkeypatch):
+    """The documents of tectonic change only where the work goes: each picture has one page, and its SVG is the same
+    in a document of 2 pictures as in one document of all of them, so the store and the pictures beside the
+    programs do not change."""
+    items = [(f"f{i}", rf"\draw (0,0) -- ({i + 1},0); \node at (0,1) {{$x_{i} = {i}\,\mathrm{{m}}$}};")
+             for i in range(5)]
+    one, small = tmp_path / "one", tmp_path / "small"
+    one.mkdir()
+    small.mkdir()
+    assert figs.compile_tikz("M1", items, str(one), jobs=1) == []
+    monkeypatch.setattr(figs, "CHUNK", 2)
+    monkeypatch.setattr(figs, "MIN_CHUNK", 1)
+    assert len(figs.chunks(items, 2)) == 3
+    assert figs.compile_tikz("M1", items, str(small), jobs=2) == []
+    for name, _ in items:
+        assert (one / f"{name}.svg").read_text() == (small / f"{name}.svg").read_text()

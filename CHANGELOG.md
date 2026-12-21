@@ -6,6 +6,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ### Changed
 
+- The TikZ figures of a volume compile in documents of at most 30 figures (`figs.CHUNK`), and the documents of a volume run `$PHB_FIG_JOBS` at a time. Before, all the TikZ figures of a volume were one document for one tectonic: on a cold store, M1 (294 TikZ figures) ran one tectonic for 33 minutes on server3 in a dry run of a release. The processes of the volumes share `$PHB_FIG_JOBS` slots for tectonic and pdftocairo, so the last large volume uses all of them; before, each volume had `jobs // volumes`, which is 1 in a release. A document that fails is cut in halves down to the bad figure; before, the volume was compiled again one figure at a time. The key of each figure in the store does not change, and its SVG is the same as from one large document, so a warm store draws nothing again.
 - U008 (a constant typed by hand) also reads an integer of 3 or 4 significant digits when the text gives it the unit of the constant, after it or in its `\qty`: `6378 km` and `\qty{6378}{km}` are R_E (6.3781e6 m) typed by hand. Before, an integer needed 5 digits, so the radius of the Earth passed. The zeros at the end of the integer do not count, so `\qty{100}{kPa}` and `\qty{6400}{km}` pass. A number with no unit, with a unit of another dimension or of a pure number, and a number in `\const` pass as before, and `<!-- phb:allow U008 reason -->` allows a line. For v0.1.5. (#73)
 
 ### Fixed

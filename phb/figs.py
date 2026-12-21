@@ -10,8 +10,9 @@ A figure program is a Python file in one of three forms:
 The first two forms make one figure, named after the file. A module with the decorator makes one figure for each
 decorated function, named in the decorator. Files whose names start with "_" are helpers.
 
-The TikZ figures of a volume are compiled in one standalone document with Tectonic, one figure per page. pdfseparate
-splits the pages into <name>.pdf, and pdftocairo makes <name>.svg. The cache keeps <name>.hash, the sha256 of the
+The TikZ figures of a volume are compiled in standalone documents with Tectonic, one figure per page and at most
+CHUNK figures per document, and the documents run fig_jobs() at a time (chunks()). pdfseparate splits the pages into
+<name>.pdf, and pdftocairo makes <name>.svg. The cache keeps <name>.hash, the sha256 of the
 program, of the helpers of its folder, of the preamble and of the library, so a figure is drawn again only when one
 of them changes. Each drawing also goes to a store outside the clone, keyed by that hash (store_dir()), so that
 each clone of the handbook on a computer takes the figures that did not change from there.
@@ -397,34 +398,69 @@ def _load(path: str, code: str):
                 del sys.modules[k]
 
 
-def compile_tikz(code: str, items: list[tuple[str, str]], outdir: str, jobs: int = 0) -> list[str]:
-    """Compile the pictures [(name, tikz)] of one volume into outdir; give back the names that failed. `jobs` is
-    the pdftocairo runs at once (0: fig_jobs())."""
-    if not items:
-        return []
-    jobs = jobs or fig_jobs()
+CHUNK = 30        # the most pictures in one document of tectonic
+MIN_CHUNK = 8     # the fewest when there are more: each run of tectonic loads the fonts again, a few seconds
+_SLOTS = None     # the runs of tectonic and pdftocairo at once over all the processes of run_volumes, or None
+
+
+def chunks(items: list, jobs: int) -> list[list]:
+    """Cut the pictures of a volume into documents for tectonic: at most CHUNK each, and as many as `jobs` when each
+    still has MIN_CHUNK. The order of the pictures stays, so the same pictures give the same documents."""
+    size = max(MIN_CHUNK, min(CHUNK, -(-len(items) // max(1, jobs))))
+    return [items[i:i + size] for i in range(0, len(items), size)]
+
+
+def _slot():
+    """A place among the drawings at once of all the volumes (run_volumes), or no limit in one process."""
+    return _SLOTS if _SLOTS is not None else contextlib.nullcontext()
+
+
+def _init_slots(slots) -> None:
+    global _SLOTS
+    _SLOTS = slots
+
+
+def _compile_doc(code: str, items: list[tuple[str, str]], outdir: str) -> list[str]:
+    """Compile one document of the pictures [(name, tikz)] and put <name>.pdf in outdir; give back the names that
+    failed. When the document fails, its halves are compiled again, down to the single bad pictures."""
     with tempfile.TemporaryDirectory() as tmp:
         open(os.path.join(tmp, "f.tex"), "w").write(document(code, [t for _, t in items]))
-        r = subprocess.run(["tectonic", "-X", "compile", "f.tex"], cwd=tmp, capture_output=True, text=True)
+        with _slot():
+            r = subprocess.run(["tectonic", "-X", "compile", "f.tex"], cwd=tmp, capture_output=True, text=True)
         if r.returncode:
             if len(items) == 1:
                 print(f"figure {items[0][0]} failed:\n{(r.stdout + r.stderr)[-3000:]}", file=sys.stderr)
                 return [items[0][0]]
-            bad = []   # find the bad figures one by one
-            for it in items:
-                bad += compile_tikz(code, [it], outdir, jobs)
-            return bad
+            half = len(items) // 2     # find the bad figures by halves
+            return _compile_doc(code, items[:half], outdir) + _compile_doc(code, items[half:], outdir)
         subprocess.run(["pdfseparate", "f.pdf", "p-%d.pdf"], cwd=tmp, check=True)
         for i, (name, _) in enumerate(items, 1):
             shutil.move(os.path.join(tmp, f"p-{i}.pdf"), os.path.join(outdir, f"{name}.pdf"))
+    return []
+
+
+def compile_tikz(code: str, items: list[tuple[str, str]], outdir: str, jobs: int = 0) -> list[str]:
+    """Compile the pictures [(name, tikz)] of one volume into outdir; give back the names that failed. The pictures
+    go in documents of at most CHUNK (chunks()); `jobs` is the documents and the pdftocairo runs at once
+    (0: fig_jobs())."""
+    if not items:
+        return []
+    jobs = jobs or fig_jobs()
+    docs = chunks(items, jobs)
+    if len(docs) == 1:
+        bad = _compile_doc(code, items, outdir)
+    else:
+        with ThreadPoolExecutor(min(jobs, len(docs))) as ex:
+            bad = [n for b in ex.map(lambda d: _compile_doc(code, d, outdir), docs) for n in b]
 
     def svg(name):
-        subprocess.run(["pdftocairo", "-svg", os.path.join(outdir, f"{name}.pdf"),
-                        os.path.join(outdir, f"{name}.svg")], check=True)
+        with _slot():
+            subprocess.run(["pdftocairo", "-svg", os.path.join(outdir, f"{name}.pdf"),
+                            os.path.join(outdir, f"{name}.svg")], check=True)
 
     with ThreadPoolExecutor(jobs) as ex:
-        list(ex.map(svg, [n for n, _ in items]))
-    return []
+        list(ex.map(svg, [n for n, _ in items if n not in set(bad)]))
+    return bad
 
 
 def trim(png: str, pad: int = 24):
@@ -766,7 +802,9 @@ def run_volumes(root: str, codes: list[str], only: str = "", jobs: int = 0, forc
     """Draw the figures of the volumes in a pool of `jobs` processes, one volume to a process at a time, the volumes
     with the most programs first, so that a large volume does not start last. The counts of the workers add to
     COUNTS. A volume whose worker could not run (no process, or a worker that died) is drawn afterwards in this
-    process, where its error shows as it would without the pool."""
+    process, where its error shows as it would without the pool. The runs of tectonic and pdftocairo of all the
+    workers share `jobs` slots (_SLOTS), so a volume that is left alone at the end uses all of them; the programs
+    themselves (matplotlib, the TikZ text) run one in each worker."""
     import multiprocessing
     from concurrent.futures import ProcessPoolExecutor, as_completed
 
@@ -776,12 +814,14 @@ def run_volumes(root: str, codes: list[str], only: str = "", jobs: int = 0, forc
     jobs = jobs or fig_jobs()
     order = sorted(codes, key=lambda c: (-size(c), c))
     workers = max(1, min(jobs, len(order)))
-    inner = max(1, jobs // workers)         # the pdftocairo of a volume, when fewer volumes than cores
     drawn, failed, done = 0, [], set()
     try:
         ctx = multiprocessing.get_context("spawn")      # no fork of a parent that may hold threads or locks
-        with ProcessPoolExecutor(workers, mp_context=ctx) as ex:
-            futures = {ex.submit(_volume_job, root, c, only, inner, force, lang): c for c in order}
+        # each volume may run `jobs` documents of tectonic at once, and the slots keep the runs of all the volumes
+        # to `jobs`: the last large volume then has all of them, as M1 with its 300 TikZ figures on a cold store
+        slots = ctx.BoundedSemaphore(jobs)
+        with ProcessPoolExecutor(workers, mp_context=ctx, initializer=_init_slots, initargs=(slots,)) as ex:
+            futures = {ex.submit(_volume_job, root, c, only, jobs, force, lang): c for c in order}
             for f in as_completed(futures):
                 try:
                     d, bad, counts = f.result()
