@@ -126,7 +126,7 @@ Each picture carries a record of where it comes from:
 - The PDF has the same record in its document information: `Title` is the name, `Subject` is the source and the function (`figs/S1/s1-tally-cars.py:tally_cars`), `Keywords` are the labels, and the key `M3Figure` holds the JSON.
 - A PNG has the JSON in a text chunk with the key `m3-figure`.
 
-The check F003 of `phb check` faults when the picture beside a program is missing, or when its `sha256` is not the hash of the program now. The fault points at the program and says to run `phb figs --volume <code>` and commit the picture. Pictures drawn before `phb` wrote records have no record; they give one warning for each volume until `phb figs` draws them again.
+The check F003 of `phb check` faults when the picture beside a program is missing, or when its `sha256` is not the hash of the program now. It also faults when the `labels` of the record of a picture (in English or in a language) are not the labels of the figure blocks of the text that use the program. A picture drawn before its block had a label has such a record, and `phb figs --volume <code>` writes the labels of the text into it. It draws again only a figure that is not in the store. The fault points at the program and says to run `phb figs --volume <code>` and commit the picture. Pictures drawn before `phb` wrote records have no record; they give one warning for each volume until `phb figs` draws them again.
 
 ## The labels in other languages
 

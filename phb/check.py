@@ -211,10 +211,13 @@ def _pictures(book: Book, code: str, diags: Diags):
     """F003: the picture beside each figure program exists and has the sha256 of the program and its helpers. A
     picture with no record (drawn before phb wrote records) gives one warning for the volume, not a fault. So does a
     picture whose record has the legacy hash of phb 0.2.16 (all the helpers of the folder): it is current, but each
-    run of `phb figs` writes it again, so a writer of one volume finds pictures of another volume in the diff."""
+    run of `phb figs` writes it again, so a writer of one volume finds pictures of another volume in the diff. A
+    picture (in English or in a language) whose record has other labels than the figure blocks of the text is a
+    fault too: it was drawn before its block had a label, and the next run of `phb figs` changes it."""
     from . import figs
 
     bare, legacy = [], []
+    used = figs.uses(book.root, code)
     for p in figs.programs(book.root, code):
         why = figs.stale(book.root, p)
         rel = os.path.relpath(p.path, book.root).replace(os.sep, "/")
@@ -222,6 +225,15 @@ def _pictures(book: Book, code: str, diags: Diags):
             bare.append(rel)
         elif why:
             diags.fault(rel, p.line, 1, "F003", why, f"run phb figs --volume {code}, and commit the picture")
+        drift = figs.label_drift(p, used)
+        if drift:
+            path, old, new = drift[0]
+            what = os.path.relpath(path, book.root).replace(os.sep, "/")
+            more = f" (and {len(drift) - 1} more of its pictures)" if len(drift) > 1 else ""
+            had, has = ", ".join(old) or "none", ", ".join(new) or "none"
+            diags.fault(rel, p.line, 1, "F003", f"the record of the picture {what}{more} has the labels {had}, but "
+                        f"the figure blocks of the text have {has}", f"run phb figs --volume {code}, and commit the "
+                        "pictures")
         legacy += [os.path.relpath(x[0], book.root).replace(os.sep, "/") for x in figs.legacy_pictures(p)]
     if legacy:
         n = len(legacy)

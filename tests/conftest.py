@@ -283,7 +283,7 @@ def pictures(root):
     for p in figs.programs(root):
         svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1pt" height="1pt"></svg>'
         with open(os.path.join(p.folder, p.name + ".svg"), "w", encoding="utf-8") as f:
-            f.write(figs.stamp_svg(svg, figs.record(root, p, {})))
+            f.write(figs.stamp_svg(svg, figs.record(root, p, figs.uses(root, p.code))))
 
 
 def make(root, extra: dict[str, str | None] | None = None) -> str:
