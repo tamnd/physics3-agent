@@ -200,6 +200,21 @@ phbFigure("gnomons", {
 
 The classes of `site/figures/figures.css` give the colours of the page in light and dark: `bg`, `axis`, `tick`, `grid`, `ref` (dashed), `path` (the curve, in the accent colour), `alt` (a second curve, dashed), `vel` and `head` (an arrow), `dot`, `dot-a` (a dot in the accent colour), `soft`, `muted`, `num` (the numbers of an axis), `lab` (a label), `it` (italic), `sub`, `line` (a solid line in ink), `body` (a block, a cart or a ball: paper with an ink edge), `ground` (a floor or a slope), `force` (a force arrow in the accent colour), the fills `fill-a`, `fill-ink`, `fill-soft` and `fill-grid` (bars and areas), and `a` on a text (in the accent colour). The model and the picture follow the program of `fig=`: the still picture is the state at the start values. The code is in `phb/interactive.py` and `site/figures/figures.js`, and `uv run pytest tests/test_interactive.py` tests them, with the figures of the about page against `site/gen.py`.
 
+### A model that runs a Go simulation
+
+A model that is too large for JavaScript can run the Go simulation of the handbook in WebAssembly. Each volume of the handbook has one bundle, the Go command `sims/web/<code>/` (for example `sims/web/M1/`). It puts an object for each simulation on `phbSim` (for example `phbSim.orbit`) and then calls `phbSimReady("<code>")`; `docs/plan/52-webassembly.md` and `sims/README.md` of the handbook give the functions of each bundle. Write `sim: M1` in `figure.yaml`, and call the functions in `model`:
+
+```js
+model: function (v) {
+  var p = phbSim.orbit.period(1, 0, v.a);       // null when the arguments are bad
+  return { T: p === null ? null : p[0] };
+},
+```
+
+- `phb site pages` builds the bundle with Go (`go` on PATH, or `PHB_GO`), with `GOOS=js GOARCH=wasm`, and keeps it in `~/.cache/phb/wasm/` (or `$PHB_WASM_DIR`) until a Go file of `sims/` or the version of Go changes. It writes the bundle to `figures/wasm/<code>.<hash>.wasm` and `wasm_exec.js` of the same Go beside it, and only on the sites that use them. A page with such a figure names the two files in the meta tags `phb-wasm-<code>` and `phb-wasm-exec`. With no Go the build gives a warning, and the figures stay still.
+- `figures.js` loads the bundle when the figure comes within 300 pixels of the screen, so a page that the reader does not scroll down loads no bundle. Until the bundle runs, and when it does not load, the page shows the still picture. The CSP of the site must allow `'wasm-unsafe-eval'`.
+- `phb check` builds the bundle and runs the checks of `figure.yaml` on it in Node. With no Go, K006 does not check these figures.
+
 ## Tools
 
 - `uv sync --extra plots` installs matplotlib for `backend="mpl"`. The TikZ figures need only numpy, Tectonic and poppler (`pdfseparate`, `pdftocairo`).

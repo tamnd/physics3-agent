@@ -4,7 +4,11 @@
    figure.yaml, and the page loads this file and the figure.js of each of its moving figures. This file joins them:
    it reads the inputs, calls model and draw, writes the readout and shows the controls. With JavaScript off, the
    page shows the still picture of the figure, as the PDF does. In Node, require() gives the figures and their
-   models to the tests of phb. */
+   models to the tests of phb.
+   A figure with data-sim="<code>" (sim: in figure.yaml) runs the WebAssembly bundle of a volume (phb/wasm.py). It
+   starts when it comes near the screen: this file loads wasm_exec.js and the bundle named in the meta tags
+   phb-wasm-exec and phb-wasm-<code>, and the bundle calls phbSimReady(code) when its phbSim objects are ready. When
+   the bundle does not load, the figure keeps the still picture. */
 (function (root) {
   "use strict";
 
@@ -99,9 +103,81 @@
     render();
   }
 
+  // The bundles of the simulations, by code: a promise each, made when a figure first needs it.
+  var bundles = {};
+  var waiting = {};       // the resolve function of each bundle that has not yet called phbSimReady
+  var exec = null;        // the promise of wasm_exec.js
+  var watch = null;       // the IntersectionObserver of the figures with a bundle
+  var held = typeof Map === "function" ? new Map() : null;   // the figures of each element that watch watches
+
+  function meta(name) {
+    var m = document.querySelector('meta[name="phb-wasm-' + name + '"]');
+    return m ? m.getAttribute("content") : null;
+  }
+
+  function script(src) {
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = function () { reject(new Error(src + " does not load")); };
+      document.head.appendChild(s);
+    });
+  }
+
+  function bundle(code) {
+    if (bundles[code]) return bundles[code];
+    var url = meta(code);
+    var js = meta("exec");
+    if (!url || !js || typeof WebAssembly !== "object" || typeof fetch !== "function") {
+      bundles[code] = Promise.reject(new Error("no bundle " + code));
+      return bundles[code];
+    }
+    exec = exec || script(js);
+    bundles[code] = exec.then(function () {
+      return new Promise(function (resolve, reject) {
+        waiting[code] = resolve;
+        var go = new root.Go();
+        fetch(url).then(function (r) {
+          if (!r.ok) throw new Error(url + ": " + r.status);
+          return r.arrayBuffer();
+        }).then(function (b) {
+          return WebAssembly.instantiate(b, go.importObject);
+        }).then(function (r) {
+          go.run(r.instance).then(function () { reject(new Error("the bundle " + code + " stops")); }, reject);
+        }).catch(reject);
+      });
+    });
+    return bundles[code];
+  }
+
+  function load(fig) {
+    bundle(fig.getAttribute("data-sim")).then(function () { start(fig); }, function () { /* the still picture */ });
+  }
+
+  // A figure with a bundle starts when it comes within 300px of the screen, or at once with no IntersectionObserver.
+  // The figure of a simulation is hidden until it starts (figures.css), so the box around it is watched.
+  function later(fig) {
+    if (!fig.getAttribute("data-sim")) return start(fig);
+    if (typeof IntersectionObserver !== "function" || typeof Map !== "function") return load(fig);
+    var target = fig.offsetParent === null && fig.parentNode ? fig.parentNode : fig;
+    watch = watch || new IntersectionObserver(function (seen) {
+      seen.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        watch.unobserve(e.target);
+        (held.get(e.target) || []).forEach(load);
+        held.delete(e.target);
+      });
+    }, { rootMargin: "300px" });
+    var figs = held.get(target) || [];
+    if (figs.indexOf(fig) < 0) figs.push(fig);
+    held.set(target, figs);
+    watch.observe(target);
+  }
+
   function startAll(name) {
     var sel = name ? 'figure[data-figure="' + name + '"]' : "figure[data-figure]";
-    document.querySelectorAll(sel).forEach(start);
+    document.querySelectorAll(sel).forEach(later);
   }
 
   function phbFigure(name, spec) {
@@ -114,6 +190,10 @@
     module.exports = { figures: figures, num: num, f2: f2, fill: fill };
     return;
   }
+  root.phbSimReady = function (code) {
+    if (waiting[code]) waiting[code]();
+    delete waiting[code];
+  };
   // The script of each figure runs after this one (defer keeps the order), so the figures start when the page is
   // ready; a figure script that comes later starts its own figures.
   function init() {

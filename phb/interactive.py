@@ -9,6 +9,10 @@ phb ships the figures of site/figures/ (orbit, projectile), and a handbook adds 
 figure of the text names one with `interactive=<name>` (md.py); the PDF and the EPUB show the still picture of
 `fig=`, and the web page shows the same picture, with the controls of this module under it, which
 site/figures/figures.js starts. docs/figures.md tells a writer how to add one.
+
+A figure with `sim: <code>` in figure.yaml runs the WebAssembly bundle of a volume (wasm.py): its model calls
+phbSim.<name> of the bundle, figure.js loads the bundle when the figure comes near the screen, and the checks run on
+the bundle in Node.
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ from functools import lru_cache
 
 import yaml
 
+from . import wasm
 from .paths import asset
 
 FOLDER = "interactive"          # the moving figures of a handbook, beside content/ and figs/
@@ -35,6 +40,7 @@ LANGS = ("en", "vi")
 RUNTIME = ("figures.js", "figures.css")
 FIGURE = re.compile(r'(<figure\b[^>]*\sdata-figure="([^"]*)"[^>]*>)(.*?)(<figcaption\b|</figure>)', re.S)
 FIGURE_NAME = re.compile(r'<figure\b[^>]*\sdata-figure="([^"]+)"')
+FIGURE_SIM = re.compile(r'<figure\b[^>]*\sdata-sim="([A-Z][0-9]+)"')
 
 
 @dataclass
@@ -45,6 +51,7 @@ class Figure:
     readout: list[dict] = field(default_factory=list)
     say: dict[str, dict[str, str]] = field(default_factory=dict)
     checks: list[dict] = field(default_factory=list)
+    sim: str = ""                   # the code of the WebAssembly bundle that the model runs (wasm.py), or ""
 
     @property
     def script(self) -> str:
@@ -150,7 +157,12 @@ def load(folder: str) -> tuple[Figure | None, list[str]]:
         if "say" in c["out"] and c["out"]["say"] not in fig.say:
             faults.append(f"{w}: the say key {c['out']['say']} is not in say:")
         fig.checks.append(c)
-    unknown = set(data) - {"inputs", "readout", "say", "checks"}
+    if "sim" in data:
+        if isinstance(data["sim"], str) and wasm.CODE.match(data["sim"]):
+            fig.sim = data["sim"]
+        else:
+            faults.append(f"{where}/figure.yaml: sim is the code of a volume, as M1")
+    unknown = set(data) - {"inputs", "readout", "say", "checks", "sim"}
     if unknown:
         faults.append(f"{where}/figure.yaml: unknown keys {', '.join(sorted(unknown))}")
     return (None if faults else fig), faults
@@ -240,18 +252,25 @@ def apply(page: str, figs: dict[str, Figure], lang: str, help_text: str, reset: 
             used.append(name)
         ident = re.search(r'\sid="([^"]+)"', m.group(1))
         ident = f"{ident.group(1) if ident else name}-{len(used)}"
-        return m.group(1) + m.group(3) + controls(fig, lang, ident, help_text, reset) + m.group(4)
+        tag = m.group(1)
+        if fig.sim and " data-sim=" not in tag:
+            tag = f'{tag[:-1]} data-sim="{fig.sim}">'
+        return tag + m.group(3) + controls(fig, lang, ident, help_text, reset) + m.group(4)
 
     return FIGURE.sub(one, page), used
 
 
-def head(prefix: str, used: list[str]) -> str:
-    """The links of a page with the moving figures used: the style sheet, the runtime, then one script each."""
+def head(prefix: str, used: list[str], bundles: dict[str, str] | None = None) -> str:
+    """The links of a page with the moving figures used: the style sheet, the runtime, then one script each. bundles
+    gives the files of the WebAssembly bundles of the page (wasm.publish), by code and wasm.EXEC for wasm_exec.js:
+    one meta tag each, which figures.js reads when it loads a bundle."""
     if not used:
         return ""
     out = [f'<link rel="stylesheet" href="{prefix}figures/figures.css">',
            f'<script src="{prefix}figures/figures.js" defer></script>']
     out += [f'<script src="{prefix}figures/{n}.js" defer></script>' for n in used]
+    if bundles and wasm.EXEC in bundles and len(bundles) > 1:
+        out += [f'<meta name="phb-wasm-{k}" content="{prefix}figures/{v}">' for k, v in sorted(bundles.items())]
     return "\n".join(out) + "\n"
 
 
@@ -275,15 +294,34 @@ def write_scripts(out: str, figs: dict[str, Figure], used) -> list[str]:
 
 # The checks of the models, in Node: each check of figure.yaml gives the inputs (the start values for the others)
 # and the values the model must give; the model must also give each key of the readout at the start values, and
-# draw must return a text.
+# draw must return a text. The WebAssembly bundles of the figures with sim: run first, as in the browser, and each
+# calls phbSimReady(code) when its phbSim objects are ready.
 NODE_CHECK = r"""
+const fs = require("fs");
 let data = "";
-process.stdin.on("data", (c) => { data += c; }).on("end", () => {
+process.stdin.on("data", (c) => { data += c; }).on("end", async () => {
   const job = JSON.parse(data);
   const rt = require(job.runtime);
   const out = [];
   const tools = { num: (x, d) => rt.num(x, d, false), f2: rt.f2, lang: "en" };
+  const bad = {};
+  if (Object.keys(job.bundles).length) require(job.exec);
+  for (const [code, path] of Object.entries(job.bundles)) {
+    try {
+      await new Promise((resolve, reject) => {
+        globalThis.phbSimReady = (c) => { if (c === code) resolve(); };
+        const go = new Go();
+        WebAssembly.instantiate(fs.readFileSync(path), go.importObject).then((r) => {
+          go.run(r.instance).then(() => reject(new Error("it stops before phbSimReady")), reject);
+        }, reject);
+      });
+    } catch (e) { bad[code] = e.message; }
+  }
   for (const f of job.figures) {
+    if (f.sim && bad[f.sim] !== undefined) {
+      out.push(`${f.name}: the bundle ${f.sim} fails: ${bad[f.sim]}`);
+      continue;
+    }
     try { require(f.script); } catch (e) { out.push(`${f.name}: figure.js fails: ${e.message}`); continue; }
     const spec = rt.figures[f.name];
     if (!spec || typeof spec.model !== "function" || typeof spec.draw !== "function" || typeof spec.view !== "string") {
@@ -314,21 +352,42 @@ process.stdin.on("data", (c) => { data += c; }).on("end", () => {
       }
     });
   }
-  process.stdout.write(JSON.stringify(out));
+  fs.writeSync(1, JSON.stringify(out));
+  process.exit(0);    // a bundle waits for calls for ever
 });
 """
 
 
-def check_models(figs: dict[str, Figure], node: str | None = None) -> list[str] | None:
-    """Run the checks of figure.yaml on the models of figure.js in Node. The faults, or None with no Node."""
+def check_models(figs: dict[str, Figure], node: str | None = None, go: str | None = None) -> list[str] | None:
+    """Run the checks of figure.yaml on the models of figure.js in Node. The faults, or None with no Node. A figure
+    with sim: needs Go to build its bundle (wasm.py) from the sims/ of its handbook; with no Go it is not checked."""
     node = node or shutil.which("node")
     if not node or not figs:
         return None if not node else []
-    job = {"runtime": os.path.abspath(os.path.join(shipped(), "figures.js")), "figures": [
-        {"name": f.name, "script": os.path.abspath(f.script), "checks": f.checks,
-         "start": {x["key"]: x["start"] for x in f.inputs}, "readout": [x["key"] for x in f.readout],
-         "say": list(f.say)} for f in figs.values()]}
-    r = subprocess.run([node, "-e", NODE_CHECK], input=json.dumps(job), capture_output=True, text=True, timeout=120)
-    if r.returncode != 0:
-        return [f"node could not run the checks of the moving figures: {r.stderr.strip()[:500]}"]
-    return json.loads(r.stdout or "[]")
+    faults: list[str] = []
+    bundles: dict[str, str] = {}
+    go = go or wasm.go_cmd()
+    sims = [f for f in figs.values() if f.sim]
+    if sims and go:
+        for f in sims:
+            root = os.path.dirname(os.path.dirname(os.path.abspath(f.folder)))  # the handbook of interactive/<name>/
+            if f.sim not in bundles:
+                path, fault = wasm.build(root, f.sim, go)
+                if path is None:
+                    faults.append(f"{f.name}: {fault}")
+                    continue
+                bundles[f.sim] = path
+    figs = {n: f for n, f in figs.items() if not f.sim or f.sim in bundles}
+    if not figs:
+        return faults
+    job = {"runtime": os.path.abspath(os.path.join(shipped(), "figures.js")), "bundles": bundles,
+           "exec": wasm.exec_js(go) if bundles else None, "figures": [
+               {"name": f.name, "script": os.path.abspath(f.script), "checks": f.checks, "sim": f.sim,
+                "start": {x["key"]: x["start"] for x in f.inputs}, "readout": [x["key"] for x in f.readout],
+                "say": list(f.say)} for f in figs.values()]}
+    if bundles and job["exec"] is None:
+        return faults + [f"{f.name}: no wasm_exec.js of Go to run the bundle {f.sim}" for f in figs.values() if f.sim]
+    r = subprocess.run([node, "-e", NODE_CHECK], input=json.dumps(job), capture_output=True, text=True, timeout=300)
+    if r.returncode != 0 or not r.stdout.strip():
+        return faults + [f"node could not run the checks of the moving figures: {r.stderr.strip()[:500]}"]
+    return faults + json.loads(r.stdout)

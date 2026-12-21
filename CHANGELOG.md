@@ -4,6 +4,10 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- A moving figure can run a Go simulation of the handbook in WebAssembly: `sim: <code>` in `figure.yaml` names the bundle of a volume, the Go command `sims/web/<code>/` of the handbook, and `model` calls its functions on `phbSim`. `phb/wasm.py` builds the bundle with `GOOS=js GOARCH=wasm` into a cache, `phb site pages` writes it to `figures/wasm/` with the hash of the file in its name, and `figures.js` loads it when the figure comes near the screen, with the still picture until then and when it does not load. `phb check` runs the checks of `figure.yaml` on the bundle in Node. docs/figures.md tells how. (#73)
+
 ### Changed
 
 - The TikZ figures of a volume compile in documents of at most 30 figures (`figs.CHUNK`), and the documents of a volume run `$PHB_FIG_JOBS` at a time. Before, all the TikZ figures of a volume were one document for one tectonic: on a cold store, M1 (294 TikZ figures) ran one tectonic for 33 minutes on server3 in a dry run of a release. The processes of the volumes share `$PHB_FIG_JOBS` slots for tectonic and pdftocairo, so the last large volume uses all of them; before, each volume had `jobs // volumes`, which is 1 in a release. A document that fails is cut in halves down to the bad figure; before, the volume was compiled again one figure at a time. The key of each figure in the store does not change, and its SVG is the same as from one large document, so a warm store draws nothing again.
