@@ -781,8 +781,7 @@ def test_the_drawings_at_once_follow_phb_fig_jobs(tmp_path, monkeypatch):
             super().__init__(workers)
 
     monkeypatch.setattr(concurrent.futures, "ProcessPoolExecutor", Pool)
-    monkeypatch.setattr(figs, "_volume_job", lambda root, c, only, jobs, force, lang: (seen.append(("inner", jobs))
-                                                                                         or (0, [], {})))
+    monkeypatch.setattr(figs, "_volume_job", lambda r, c, only, jobs, *_: seen.append(("inner", jobs)) or (0, [], {}))
     monkeypatch.setenv("PHB_FIG_JOBS", "2")
     root = str(tmp_path)
     write(root, {f"figs/{c}/{c.lower()}-line.py": 'def tikz():\n    return r"\\draw (0,0) -- (1,0);"\n'

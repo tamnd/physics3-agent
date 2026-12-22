@@ -1426,6 +1426,11 @@ class Converter:
             base += self.fig_variant     # the picture with the labels of the language (phb figs --lang)
         pdf = next((base + e for e in (".pdf", ".png") if os.path.exists(base + e)), base + ".pdf")
         svg = next((base + e for e in (".svg", ".png") if os.path.exists(base + e)), base + ".svg")
+        if self.fig_variant and self.text_lang != "en" and not base.endswith(self.fig_variant):
+            # not in the cache (phb figs does not draw a picture that is current by its record): the web pages take
+            # the picture of the language beside the program
+            beside = os.path.join(self.root, "figs", self.volume.code, prog + self.fig_variant)
+            svg = next((beside + e for e in (".svg", ".png") if os.path.exists(beside + e)), svg)
         width = o.attrs.get("width", "")
         try:
             w = float(width) if width else 0.8
