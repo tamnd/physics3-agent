@@ -217,14 +217,19 @@ def cmd_figs(args) -> int:
         for path in figs.rehash(root, args.volume):
             print(path)
         return 0
-    drawn, failed = figs.run(root, args.volume, only=args.only, force=args.force)
-    print(f"{drawn} figures drawn, {len(failed)} failed", file=sys.stderr)
+
+    def kept() -> str:
+        n, figs.COUNTS["kept"] = figs.COUNTS["kept"], 0
+        return f", {n} not in the cache but current by the record of the picture (--force draws them)" if n else ""
+
+    drawn, failed = figs.run(root, args.volume, only=args.only, force=args.force, keep=True)
+    print(f"{drawn} figures drawn, {len(failed)} failed{kept()}", file=sys.stderr)
     for tag in figs.picture_langs(root) if args.lang == "" else [] if args.lang == "en" else [args.lang]:
         try:
-            n, bad = figs.run(root, args.volume, only=args.only, force=args.force, lang=tag)
+            n, bad = figs.run(root, args.volume, only=args.only, force=args.force, lang=tag, keep=True)
         except ValueError as e:
             raise SystemExit(f"phb: {e}") from None
-        print(f"{n} figures drawn with the labels of {tag} (the sidecars of i18n/), {len(bad)} failed",
+        print(f"{n} figures drawn with the labels of {tag} (the sidecars of i18n/), {len(bad)} failed{kept()}",
               file=sys.stderr)
         failed += bad
     for f in failed:
@@ -620,10 +625,11 @@ def main(argv=None) -> int:
     b.add_argument("--lang", default="en", help="build the volume in this language (as vi): the English volume with "
                    "the translated text, and English where a file is not translated yet")
     f = sub.add_parser("figs", parents=[common],
-                       help="draw the figures of figs/<code>/ beside their programs and into .cache/figs/")
+                       help="draw the changed figures of figs/<code>/ beside their programs and into .cache/figs/")
     f.add_argument("--volume", default="all")
     f.add_argument("--only", default="", help="draw only the figures whose names contain this text")
-    f.add_argument("--force", action="store_true", help="draw again even when the cache is current")
+    f.add_argument("--force", action="store_true", help="draw again even when the cache has the figure or the "
+                   "record of its picture is current")
     f.add_argument("--rehash", action="store_true", help="write the hash of the program, the helpers it imports and "
                    "the data files they read into the records of the pictures that have the hash of phb 0.2.16 or "
                    "0.1.6, and the hash of the sidecar into the records of the pictures of a language with none, and "

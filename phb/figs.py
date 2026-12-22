@@ -15,7 +15,8 @@ CHUNK figures per document, and the documents run fig_jobs() at a time (chunks()
 <name>.pdf, and pdftocairo makes <name>.svg. The cache keeps <name>.hash, the sha256 of the
 program, of the helpers of its folder, of the preamble and of the library, so a figure is drawn again only when one
 of them changes. Each drawing also goes to a store outside the clone, keyed by that hash (store_dir()), so that
-each clone of the handbook on a computer takes the figures that did not change from there.
+each clone of the handbook on a computer takes the figures that did not change from there. `phb figs` also leaves out a
+figure that neither has when the picture beside the program is current by its record (_keep()); the builds draw it.
 
 The picture beside the program, figs/<code>/<name>.svg, is the SVG of the cache made small (numbers rounded) and
 stamped with a <metadata id="m3-figure"> element: the name, the source path, the function, the labels of the
@@ -414,7 +415,8 @@ def uses_figlib(p: Program) -> bool:
 
 
 _RENDERER: list[str] = []
-COUNTS = {"drawn": 0, "reused": 0, "failed": 0}     # the count of this process, for the summary of a publish
+# the count of this process, for the summary of a publish; "kept" is of run(keep=True)
+COUNTS = {"drawn": 0, "reused": 0, "failed": 0, "kept": 0}
 
 
 def renderer() -> str:
@@ -978,30 +980,54 @@ def rehash(root: str, code: str = "all") -> list[str]:
     record of phb 0.1.6 is a fault (F003) for phb check: its picture can be from an older table of data. Rehash it
     only when the data files did not change after the picture was drawn, and the pictures of a language only when
     they follow their sidecars; else run phb figs."""
-    changed = []
-    for p in programs(root, code):
-        for path, rec, now in _old_pictures(root, p):
-            try:
-                old, new = Record(**rec).json(), Record(**now).json()
-            except TypeError:                                    # a key that this phb does not know
-                continue
-            data = open(path, "rb").read()
-            if path.endswith(".svg"):
-                esc = {"&": "&amp;", "<": "&lt;", ">": "&gt;"}
-                old, new = ("".join(esc.get(c, c) for c in t) for t in (old, new))
-                data = data.replace(old.encode(), new.encode()) if data.count(old.encode()) == 1 else None
-            else:
-                data = _png_replace(data, old, new)
-            if data is None:
-                continue
-            tmp = path[:-4] + ".rehash" + path[-4:]
-            open(tmp, "wb").write(data)
-            if read_record(tmp) == now:                          # only the record changed
-                os.replace(tmp, path)
-                changed.append(os.path.relpath(path, root).replace(os.sep, "/"))
-            else:
-                os.remove(tmp)
-    return changed
+    return [os.path.relpath(path, root).replace(os.sep, "/") for p in programs(root, code)
+            for path, rec, now in _old_pictures(root, p) if _write_record(path, rec, now)]
+
+
+def _write_record(path: str, rec: dict, now: dict) -> bool:
+    """Put the record `now` in the place of the record `rec` of a picture, and change nothing else in the file. False,
+    with the file as it was, when that is not possible."""
+    try:
+        old, new = Record(**rec), Record(**now)
+    except TypeError:                                    # a key that this phb does not know
+        return False
+    data = open(path, "rb").read()
+    if path.endswith(".svg"):
+        esc = {"&": "&amp;", "<": "&lt;", ">": "&gt;"}
+        a, b = ("".join(esc.get(c, c) for c in r.json()).encode() for r in (old, new))
+        data = data.replace(a, b) if data.count(a) == 1 else None
+    else:
+        data = _png_replace(data, old.json(), new.json())
+    if data is None:
+        return False
+    tmp = path[:-4] + ".rehash" + path[-4:]
+    open(tmp, "wb").write(data)
+    if read_record(tmp) == now:                          # only the record changed
+        os.replace(tmp, path)
+        return True
+    os.remove(tmp)
+    return False
+
+
+def _keep(root: str, p: Program, used: dict[str, list[Use]], suffix: str = "") -> bool:
+    """The picture beside the program (with a suffix such as ".vi", of a language) is current by its record, so
+    `phb figs` does not draw it for a cache that lacks it. The labels of the text and the hash of this phb go into
+    its record, and an old drawing leaves the cache, so that the web pages take the picture beside the program. A
+    picture with no hash of its sidecar is not kept (unsealed()), nor one of a folder with figs/<code>/data/, which
+    only the stamp of the cache covers."""
+    if stale(root, p, suffix) or suffix and unsealed(root, p, suffix) or os.path.isdir(os.path.join(p.folder, "data")):
+        return False
+    out = os.path.join(p.folder, p.name + suffix)
+    path = next(out + e for e in (".svg", ".png") if os.path.exists(out + e))
+    rec = read_record(path)
+    now = {**rec, "labels": text_labels(p, used), "sha256": source_hash(p)}
+    if now != rec and not _write_record(path, rec, now):
+        return False
+    base = os.path.join(cache_dir(root, p.code), p.name + suffix)
+    for e in (".pdf", ".svg", ".png", ".hash", ".ticks"):
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(base + e)
+    return True
 
 
 def _png_replace(data: bytes, old: str, new: str) -> bytes | None:
@@ -1069,22 +1095,24 @@ def _produce(p: Program, loaded: dict, base: str, alts: dict[str, str], words: d
 
 
 def run(root: str, code: str = "all", only: str = "", jobs: int = 0, force: bool = False,
-        lang: str = "") -> tuple[int, list[str]]:
+        lang: str = "", keep: bool = False) -> tuple[int, list[str]]:
     """Draw the figures that are not current in the cache, and write the pictures beside the programs. Give back the
-    number drawn and the names that failed. With `lang`, draw the translated pictures instead (run_lang). The
+    number drawn and the names that failed. With `lang`, draw the translated pictures instead (run_lang). With `keep`
+    (phb figs), a figure that is not in the cache but whose picture beside the program is current by its record is
+    not drawn (_keep), and COUNTS["kept"] counts it. A build needs the drawing in the cache, so it has no `keep`. The
     volumes of `code` ("all", or codes with commas) are drawn `jobs` at a time, each in its own process (run_volumes);
     one volume, or jobs=1, draws in this process. `jobs` 0 is fig_jobs()."""
     jobs = jobs or fig_jobs()
     codes = volume_codes(root, code)
     if jobs > 1 and len(codes) > 1:
-        return run_volumes(root, codes, only, jobs, force, lang)
+        return run_volumes(root, codes, only, jobs, force, lang, keep)
     if len(codes) > 1:
         drawn, failed = 0, []
         for c in codes:
-            d, bad = run(root, c, only, jobs, force, lang)
+            d, bad = run(root, c, only, jobs, force, lang, keep)
             drawn, failed = drawn + d, failed + bad
         return drawn, failed
-    return run_volume(root, codes[0] if codes else code, only, jobs, force, lang)
+    return run_volume(root, codes[0] if codes else code, only, jobs, force, lang, keep)
 
 
 def volume_codes(root: str, code: str = "all") -> list[str]:
@@ -1094,7 +1122,7 @@ def volume_codes(root: str, code: str = "all") -> list[str]:
 
 
 def run_volumes(root: str, codes: list[str], only: str = "", jobs: int = 0, force: bool = False,
-                lang: str = "") -> tuple[int, list[str]]:
+                lang: str = "", keep: bool = False) -> tuple[int, list[str]]:
     """Draw the figures of the volumes in a pool of `jobs` processes, one volume to a process at a time, the volumes
     with the most programs first, so that a large volume does not start last. The counts of the workers add to
     COUNTS. A volume whose worker could not run (no process, or a worker that died) is drawn afterwards in this
@@ -1117,7 +1145,7 @@ def run_volumes(root: str, codes: list[str], only: str = "", jobs: int = 0, forc
         # to `jobs`: the last large volume then has all of them, as M1 with its 300 TikZ figures on a cold store
         slots = ctx.BoundedSemaphore(jobs)
         with ProcessPoolExecutor(workers, mp_context=ctx, initializer=_init_slots, initargs=(slots,)) as ex:
-            futures = {ex.submit(_volume_job, root, c, only, jobs, force, lang): c for c in order}
+            futures = {ex.submit(_volume_job, root, c, only, jobs, force, lang, keep): c for c in order}
             for f in as_completed(futures):
                 try:
                     d, bad, counts = f.result()
@@ -1134,25 +1162,25 @@ def run_volumes(root: str, codes: list[str], only: str = "", jobs: int = 0, forc
     except (OSError, RuntimeError):     # no processes on this computer: the volumes left are drawn here
         pass
     for c in (c for c in order if c not in done):
-        d, bad = run_volume(root, c, only, jobs, force, lang)
+        d, bad = run_volume(root, c, only, jobs, force, lang, keep)
         drawn, failed = drawn + d, failed + bad
     return drawn, failed
 
 
-def _volume_job(root: str, code: str, only: str, jobs: int, force: bool, lang: str):
+def _volume_job(root: str, code: str, only: str, jobs: int, force: bool, lang: str, keep: bool):
     """The work of one process of run_volumes: the figures of one volume, and its counts (a process of the pool draws
     several volumes, one after the other)."""
     for k in COUNTS:
         COUNTS[k] = 0
-    d, bad = run_volume(root, code, only, jobs, force, lang)
+    d, bad = run_volume(root, code, only, jobs, force, lang, keep)
     return d, bad, dict(COUNTS)
 
 
 def run_volume(root: str, code: str, only: str = "", jobs: int = 0, force: bool = False,
-               lang: str = "") -> tuple[int, list[str]]:
+               lang: str = "", keep: bool = False) -> tuple[int, list[str]]:
     """Draw the figures of one volume (or of `code` as programs() reads it) in this process."""
     if lang:
-        return run_lang(root, lang, code, only, jobs, force)
+        return run_lang(root, lang, code, only, jobs, force, keep)
     tikz: dict[str, list[tuple[Program, str]]] = {}
     drawn, failed = 0, []
     used = uses(root, code)
@@ -1174,6 +1202,9 @@ def run_volume(root: str, code: str, only: str = "", jobs: int = 0, force: bool 
             alts[p.name] = alt
             _done(root, p, used, alts)
             COUNTS["reused"] += 1
+            continue
+        if keep and not force and _keep(root, p, used):
+            COUNTS["kept"] += 1
             continue
         out = cache_dir(root, p.code)
         os.makedirs(out, exist_ok=True)
@@ -1239,7 +1270,7 @@ def lang_stamp(p: Program, side: str) -> str:
 
 
 def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int = 0,
-             force: bool = False) -> tuple[int, list[str]]:
+             force: bool = False, keep: bool = False) -> tuple[int, list[str]]:
     """Draw <name>.<folder>.pdf and .svg (or .png) in the cache for each figure whose program has a sidecar in
     i18n/<folder>/figs/ (see phb/figlib/i18n.py), and write the picture figs/<code>/<name>.<folder>.svg (or .png)
     beside the English one, for readers of the repository. A picture whose sidecar went away is removed. Give back the
@@ -1251,6 +1282,7 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
     drawn, failed = 0, []
     loaded: dict[str, tuple] = {}
     sides: list[Program] = []
+    used: dict[str, list[Use]] | None = None
     for p in programs(root, code):
         if only and only not in p.name:
             continue
@@ -1274,6 +1306,12 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
             open(base + ".hash", "w").write(h)
             COUNTS["reused"] += 1
             continue
+        if keep and not force:
+            used = uses(root, code) if used is None else used
+            if _keep(root, p, used, f".{folder}"):
+                COUNTS["kept"] += 1
+                sides.pop()
+                continue
         os.makedirs(os.path.dirname(base), exist_ok=True)
         try:
             t = _produce(p, loaded, base, {}, i18n.load(side), comma=folder in i18n.DECIMAL_COMMA)
@@ -1304,7 +1342,7 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
     COUNTS["drawn"] += drawn
     COUNTS["failed"] += len(failed)
     bad = set(failed)
-    used = uses(root, code) if sides else {}
+    used = uses(root, code) if sides and used is None else used or {}
     for p in sides:
         if f"{p.code}/{p.name}" not in bad:
             beside(root, p, record(root, p, used, _alt_now(p, loaded), f".{folder}"), f".{folder}")

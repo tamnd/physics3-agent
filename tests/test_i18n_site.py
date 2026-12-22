@@ -196,7 +196,7 @@ def test_i005_in_a_sidecar(copy):
 @pytest.mark.skipif(not TOOLS, reason="needs pandoc and tectonic")
 def test_figs_draws_the_vietnamese_pictures(copy, capsys):
     cache = os.path.join(copy, ".cache", "figs", "Z0")
-    assert main(["figs", "--root", copy, "--volume", "Z0", "--lang", "vi"]) == 0
+    assert main(["figs", "--root", copy, "--volume", "Z0", "--lang", "vi", "--force"]) == 0
     assert "1 figures drawn with the labels of vi" in capsys.readouterr().err
     vi = os.path.join(cache, "z0-pairs.vi.svg")
     assert os.path.exists(os.path.join(cache, "z0-pairs.vi.pdf")) and os.path.exists(vi)
@@ -229,8 +229,8 @@ def test_figs_with_no_lang_keeps_the_vietnamese_pictures_current(copy, capsys):
     """A change of a program (or of a helper that it imports) made the Vietnamese picture stale until someone ran
     `phb figs --lang vi`. Now `phb figs` with no --lang draws it again too; `--lang en` draws only English."""
     pairs = next(p for p in figs.programs(copy, "Z0") if p.name == "z0-pairs")
-    assert main(["figs", "--root", copy, "--volume", "Z0"]) == 0
-    assert "figures drawn with the labels of vi" in capsys.readouterr().err
+    assert main(["figs", "--root", copy, "--volume", "Z0", "--force"]) == 0
+    assert "1 figures drawn with the labels of vi" in capsys.readouterr().err
     assert figs.stale(copy, pairs, ".vi") == ""
     prog = os.path.join(copy, "figs", "Z0", "z0-pairs.py")
     write(copy, "figs/Z0/z0-pairs.py", open(prog, encoding="utf-8").read() + "\n# a change\n")
@@ -241,6 +241,63 @@ def test_figs_with_no_lang_keeps_the_vietnamese_pictures_current(copy, capsys):
     assert main(["figs", "--root", copy, "--volume", "Z0"]) == 0
     assert "1 figures drawn with the labels of vi" in capsys.readouterr().err
     assert figs.stale(copy, pairs, ".vi") == ""
+
+
+@pytest.mark.skipif(not TOOLS, reason="needs pandoc and tectonic")
+def test_phb_figs_does_not_draw_a_picture_that_is_current_by_its_record(copy, capsys, monkeypatch):
+    """After a new pin the cache has no drawing of this phb, but the records of the pictures are current (`phb figs
+    --rehash`). `phb figs` drew each figure of the volume again: 130 in English for F3, and then the Vietnamese ones
+    (issue #106). A build still draws them, because it needs the PDF."""
+    figdir = os.path.join(copy, "figs", "Z0")
+
+    def pictures() -> dict[str, str]:
+        return {n: open(os.path.join(figdir, n), encoding="utf-8").read() for n in sorted(os.listdir(figdir))
+                if n.endswith(".svg")}
+
+    def run(*more) -> str:
+        assert main(["figs", "--root", copy, "--volume", "Z0", *more]) == 0
+        return capsys.readouterr().err
+
+    figs.rehash(copy, "Z0")
+    before = pictures()
+    assert sorted(before) == ["z0-gnomons.svg", "z0-pairs.svg", "z0-pairs.vi.svg"]
+    compiled, real = [], figs.compile_tikz
+    monkeypatch.setattr(figs, "compile_tikz", lambda c, items, *a: compiled.extend(n for n, _ in items)
+                        or real(c, items, *a))
+    err = run()
+    assert compiled == [] and pictures() == before
+    assert "0 figures drawn, 0 failed, 2 not in the cache but current" in err
+    assert "0 figures drawn with the labels of vi (the sidecars of i18n/), 0 failed, 1 not in the cache" in err
+    # an old drawing in the cache does not come before the picture beside the program on the web pages
+    cache = os.path.join(copy, ".cache", "figs", "Z0")
+    os.makedirs(cache, exist_ok=True)
+    for name in before:
+        write(cache, name, "<svg>an old drawing</svg>")
+        write(cache, name[:-4] + ".pdf", "old")
+        write(cache, name[:-4] + ".hash", "old")
+    run()
+    assert compiled == [] and pictures() == before and os.listdir(cache) == []
+    # the labels of the text go into a record with other labels, with no new drawing
+    for name, labels in (("z0-pairs.svg", '["fig:old"]'), ("z0-pairs.vi.svg", "[]")):
+        write(copy, f"figs/Z0/{name}", re.sub(r'"labels": \[[^]]*\]', f'"labels": {labels}', before[name]))
+    run()
+    assert compiled == []
+    assert {n: figs.METAEL.sub("", t) for n, t in pictures().items()} == {
+        n: figs.METAEL.sub("", t) for n, t in before.items()}
+    pairs = next(p for p in figs.programs(copy, "Z0") if p.name == "z0-pairs")
+    assert figs.label_drift(pairs, figs.uses(copy, "Z0")) == []
+    # a picture whose sidecar changed, or that has no hash of its sidecar, is drawn, and only that one
+    write(copy, "figs/Z0/z0-pairs.vi.svg", re.sub(r', "sidecar": "[0-9a-f]+"', "", before["z0-pairs.vi.svg"]))
+    assert "1 figures drawn with the labels of vi" in run() and compiled == ["z0-pairs.vi"]
+    write(copy, SIDE, '"left over": "dư một"\n')
+    assert "1 figures drawn with the labels of vi" in run() and compiled == ["z0-pairs.vi"] * 2
+    # --force draws all, and figs.run, which a build calls, draws what the cache lacks
+    compiled.clear()
+    run("--force", "--lang", "en")
+    assert sorted(compiled) == ["z0-gnomons", "z0-pairs"]
+    shutil.rmtree(os.path.join(copy, ".cache"))
+    figs.prune_store(days=0)
+    assert figs.run(copy, "Z0") == (2, [])
 
 
 def test_the_words_of_a_reference_follow_the_language():
