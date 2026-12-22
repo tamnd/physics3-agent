@@ -121,6 +121,46 @@
 \setlength{\LTpre}{6pt}
 \setlength{\LTpost}{6pt}
 \renewcommand{\arraystretch}{1.15}
+% The output routine of longtable puts the head of the table at the top of each page after the first one. TeX can also
+% break the page in front of the table, at a heading above it, when the rows do not fit (\needspace makes that break
+% cheap). longtable has set its head by then, so the head came at the top of the new page, above the heading, and
+% again below it. \phb@ltmark holds the number of the table and goes on the page together with its first head. A page
+% that ends before this mark gets no head after it.
+\newmarks\phb@ltmark
+\let\phb@LT@output\LT@output
+\def\LT@output{%
+  \ifnum\outputpenalty<-\@Mi
+    \phb@LT@output
+  \else\ifnum\c@LT@tables=0\botmarks\phb@ltmark\relax
+    \phb@LT@output
+  \else
+    \@makecol\@outputpage
+    \global\vsize\@colroom
+  \fi\fi}
+\apptocmd\LT@start{\marks\phb@ltmark{\number\c@LT@tables}}{}{\PackageError{physics3}{no patch of \string\LT@start}{}}
+% \phbheadtable, from filters/phb.lua in front of a table that is the first block after a heading: the head and the
+% first row stay on the page of the heading. longtable alone leaves the heading at the foot of the page when they do
+% not fit. Here the skip and its penalty overfill the page, so TeX breaks it in front of the heading.
+\newif\ifphb@headtable
+\newcommand\phbheadtable{\global\phb@headtabletrue}
+\newdimen\phb@ltroom
+\newcommand\phb@ltneed{%
+  \global\phb@headtablefalse
+  \endgraf\nobreak
+  \begingroup
+  \vfuzz\maxdimen \vbadness\@M
+  \setbox\tw@\copy\z@
+  \setbox\tw@\vsplit\tw@ to \ht\@arstrutbox      % the first row
+  \setbox\tw@\vbox{\unvbox\tw@}%
+  \setbox\tw@\vbox{\offinterlineskip\copy\ifvoid\LT@firsthead\LT@head\else\LT@firsthead\fi
+    \copy\tw@\copy\LT@foot}%
+  \global\phb@ltroom\dimexpr\LTpre+\ht\tw@+\dp\tw@\relax
+  \endgroup
+  \ifdim\dimexpr\pagetotal+\phb@ltroom\relax>\pagegoal
+    \global\advance\phb@ltroom\dimexpr\pageshrink+1sp\relax
+    \vskip\phb@ltroom \penalty9999 \vskip-\phb@ltroom
+  \fi}
+\pretocmd\LT@start{\ifphb@headtable\phb@ltneed\fi}{}{\PackageError{physics3}{no patch of \string\LT@start}{}}
 
 % ------------------------------------------------------------------ words
 % main.tex sets these from the strings of the language
