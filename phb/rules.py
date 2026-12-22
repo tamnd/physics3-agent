@@ -181,6 +181,8 @@ RULES = (
          "entry of a sidecar is a label of its figures"),
     Rule("I007", FAULT, "A unit name in a translation has the written form of the language (phb/i18n/<folder>/"
          "units.yaml): in Vietnamese culông, niutơn, héc, kilô-, micrô-, not coulomb, newton, hertz, kilo-, micro-"),
+    Rule("I008", WARNING, "A number in the prose of a translation has the decimal mark of the language: in Vietnamese "
+         "1,176, not 1.176 (phb/i18n/<folder>/numbers.yaml)"),
 
     Rule("P001", FAULT, "The web reader makes the pages of each volume, in English and in each language of the site"),
     Rule("P002", FAULT, "The blurb of a volume in the plan (\"Why read it.\") is one the site can show: paired `$`, "

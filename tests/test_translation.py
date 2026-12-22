@@ -362,6 +362,46 @@ def test_i007_in_the_check_of_a_translation(copy):
         ("interactive/gnomons/figure.yaml", 21, "fault", "write “culông”")]
 
 
+# ------------------------------------------------------------------------------------------ I008, the decimal mark
+def _points(text: str) -> list[tuple[int, int, str]]:
+    from phb.diag import Diags
+    from phb.translation import decimal_checks, decimal_parts
+    d = Diags()
+    decimal_checks(decimal_parts("vi"), "f.md", text, d)
+    assert all(x.code == "I008" and x.level == "warning" for x in d)
+    return [(x.line, x.col, x.hint.split(",")[0] + "," + x.hint.split(",")[1]) for x in d]
+
+
+def test_i008_a_decimal_point_in_the_vietnamese_prose():
+    """Section 6, item 3 of docs/languages.md of the handbook: a comma in Vietnamese. M2/05 solutions had
+    "$\\omega_n/\\omega_0 = 0.618$, 1.176, 1.618 và 1.902" with the English point after the math."""
+    text = "$\\omega_n/\\omega_0 = 0.618$, 1.176, 1.618 và 1.902. Một số 0,5 và 12."
+    assert [(c, h) for _, c, h in _points(text)] == [
+        (text.index("1.176") + 1, "write “1,176”"), (text.index("1.618") + 1, "write “1,618”"),
+        (text.index("1.902") + 1, "write “1,902”")]
+
+
+def test_i008_skips_math_commands_citations_parts_and_names():
+    good = ("Mục 12.3 và 12.4, các mục 12.5 đến 12.7, Ví dụ 12.4, Định luật 11.1, Toán 3.0, Math 3.0, "
+            "[@griffiths2017, Table 7.1], \\qty{9.81}{m/s^2}, $g = 9.81$, `x = 1.5`, phb v0.1.6, 1.2.3, "
+            "https://example.org/1.5, {width=0.8}")
+    assert _points(good) == []
+    assert _points("---\ntitle: Mục 1.5\n---\n\n::: example ex:a (Một 2.5)\nmột 2.5 lần") == [
+        (6, 5, "write “2,5”")]
+    # code and display math over lines (E1 01, M2 09 of the handbook), and the map of Physics 3.0
+    code = "```go\nsw := 0.0\n```\n\n$$\nQ = 8.4 \\times 10^{25}\n$$\n\\[\nx = 1.5\n\\]\n"
+    assert _points(code + "Physics 3.0, Vật lý 3.0") == []
+    assert _points("$$\nx = 1.5\n$$\nmột 2.5") == [(4, 5, "write “2,5”")]
+
+
+def test_i008_in_the_check_of_a_translation(copy):
+    edit(copy, HOME, "Chia $n$ cho $2$.", "Chia $n$ cho $2$, 0.5 lần.")
+    got = [x for x in check(Book(copy, "vi")) if x.code == "I008"]
+    assert [(x.path, x.line, x.level) for x in got] == [("i18n/vi/Z0-even-and-odd/01-parity/01-even-and-odd.md",
+                                                         22, "warning")]
+    assert not [x for x in check(Book(copy)) if x.code == "I008"]
+
+
 def test_s014_double_encoded_utf8_in_each_kind_of_file(copy):
     # tamnd/physics3-handbook#597 had "micrÃ´tesla": the check of the language reads its prose and its sidecars, and
     # the English check the other Markdown and YAML files (the registries, interactive/, docs/)

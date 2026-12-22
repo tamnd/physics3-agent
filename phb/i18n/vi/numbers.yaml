@@ -1,0 +1,10 @@
+# The decimal mark of Vietnamese text outside math (I008 of `phb check --lang vi`). The rule is section 6, item 3 of
+# docs/languages.md of the handbook: a comma in Vietnamese (9,81 m/s²). phb writes it in \qty{} and \const{}; in
+# the prose a number with a point, as 1.176, is the English mark. The check reads the prose of i18n/vi/ outside math,
+# code, {attributes}, commands, citations and URLs.
+
+# a number with a point after one of these words is the number of a part or a name, not a decimal number: Mục 12.3,
+# Ví dụ 12.4, Toán 3.0, and the numbers after it with đến, và or a comma (Mục 12.2 đến 12.4)
+parts: [mục, chương, hình, bảng, ví dụ, định luật, định lý, phương trình, bài tập, bài, phần, tập, math, toán, physics, vật lý, section,
+        table, chapter, figure, equation, eq]
+joins: [đến, tới, và, hoặc, ",", "-"]
