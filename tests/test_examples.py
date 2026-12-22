@@ -139,7 +139,7 @@ def test_a_result_that_the_numbers_of_the_page_do_not_give(side, value, unit, co
     result used 19.809. A reader who does the arithmetic gets another number."""
     assert [c for _, c in run(ROUNDED % (side, value, unit))] == codes
     # after \\approx the numbers are rough on purpose: M2/10 04-dsp-water, g T / (2 \\pi) \\approx 10 \\times 10 / 6
-    rough = (ROUNDED % (side, value, unit)).replace("= %s =" % side, "\\approx %s \\approx" % side)
+    rough = (ROUNDED % (side, value, unit)).replace(f"= {side} =", f"\\approx {side} \\approx")
     assert [c for _, c in run(rough)] == [c for c in codes if c != "N005"]
 
 
