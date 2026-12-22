@@ -633,12 +633,15 @@ class Record:
     sha256: str = ""
     alt: str = ""
     text: str = ""       # "ticks" when the only text of the picture is tick numbers (mark_ticks)
+    sidecar: str = ""    # the picture of a language: the sha256 of the sidecar that translated it
 
     def json(self) -> str:
         d = {"name": self.name, "source": self.source, "function": self.function, "labels": self.labels,
              "sha256": self.sha256}
         if self.text:
             d["text"] = self.text
+        if self.sidecar:
+            d["sidecar"] = self.sidecar
         if self.alt:
             d["alt"] = self.alt
         return json.dumps(d, ensure_ascii=False, separators=(", ", ": "))
@@ -649,12 +652,24 @@ def text_labels(p: Program, used: dict[str, list[Use]]) -> list[str]:
     return sorted({u.label for u in used.get(p.name, []) if u.label})
 
 
+def sidecar_hash(root: str, p: Program, suffix: str) -> str:
+    """The sha256 of the sidecar of the program for the language of suffix (".vi": i18n/vi/figs/<code>/<name>.yaml,
+    as figlib.i18n.sidecar gives it), or "" when there is none."""
+    rel = os.path.relpath(p.path, root).replace(os.sep, "/")
+    try:
+        data = open(os.path.join(root, "i18n", suffix[1:], rel[:-3] + ".yaml"), "rb").read()
+    except OSError:
+        return ""
+    return hashlib.sha256(data).hexdigest()
+
+
 def record(root: str, p: Program, used: dict[str, list[Use]], alt: str = "", suffix: str = "") -> Record:
-    """The record of the picture of a program (with a suffix such as ".vi", of a language), from the drawing in the
-    cache."""
+    """The record of the picture of a program (with a suffix such as ".vi", of a language, with the hash of its
+    sidecar), from the drawing in the cache."""
     rel = os.path.relpath(p.path, root).replace(os.sep, "/")
     ticks = os.path.exists(os.path.join(cache_dir(root, p.code), p.name + suffix + ".ticks"))
-    return Record(p.name, rel, p.function, text_labels(p, used), source_hash(p), alt, "ticks" if ticks else "")
+    return Record(p.name, rel, p.function, text_labels(p, used), source_hash(p), alt, "ticks" if ticks else "",
+                  sidecar_hash(root, p, suffix) if suffix else "")
 
 
 NUM = re.compile(r"-?\d+\.\d+")
@@ -786,7 +801,7 @@ def beside(root: str, p: Program, rec: Record, suffix: str = "") -> bool:
 
 def stale(root: str, p: Program, suffix: str = "") -> str:
     """Why the picture beside the program is not current, or "" when it is. With a suffix such as ".vi", the picture
-    of a language."""
+    of a language: its record has the hash of the sidecar too, when phb 0.1.7 or later drew it (unsealed())."""
     out = os.path.join(p.folder, p.name + suffix)
     path = next((out + e for e in (".svg", ".png") if os.path.exists(out + e)), "")
     rel = os.path.relpath(out, root).replace(os.sep, "/")
@@ -798,6 +813,22 @@ def stale(root: str, p: Program, suffix: str = "") -> str:
     if rec.get("sha256") not in (source_hash(p), legacy_hash(p)):
         return (f"the picture {os.path.relpath(path, root)} was drawn from another version of its program: the "
                 "sha256 in its record is not the hash of the program and its helpers")
+    side = sidecar_hash(root, p, suffix) if suffix else ""
+    if side and rec.get("sidecar", side) != side:
+        return (f"the picture {os.path.relpath(path, root)} was drawn from another version of its sidecar: the "
+                "sidecar hash in its record is not the hash of the sidecar")
+    return ""
+
+
+def unsealed(root: str, p: Program, suffix: str) -> str:
+    """The picture of a language beside the program (from the root) whose record has no hash of its sidecar, as phb
+    0.1.6 and before drew it, or "". stale() cannot tell whether such a picture follows its sidecar."""
+    for e in (".svg", ".png"):
+        path = os.path.join(p.folder, p.name + suffix + e)
+        rec = read_record(path) if os.path.exists(path) else None
+        if rec is not None:
+            return os.path.relpath(path, root).replace(os.sep, "/") \
+                if "sidecar" not in rec and sidecar_hash(root, p, suffix) else ""
     return ""
 
 

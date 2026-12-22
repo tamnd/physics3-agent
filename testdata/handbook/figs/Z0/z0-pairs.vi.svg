@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="163.47pt" height="52.57pt" viewBox="0 0 163.47 52.57">
 <!-- figure z0-pairs from figs/Z0/z0-pairs.py; fig:pairs -->
-<metadata id="m3-figure">{"name": "z0-pairs", "source": "figs/Z0/z0-pairs.py", "function": "", "labels": ["fig:pairs"], "sha256": "1132057d94a3cc9149ddf46710e3c98a6b5d822ec4d19d88d6e4ba942af8018c"}</metadata>
+<metadata id="m3-figure">{"name": "z0-pairs", "source": "figs/Z0/z0-pairs.py", "function": "", "labels": ["fig:pairs"], "sha256": "1132057d94a3cc9149ddf46710e3c98a6b5d822ec4d19d88d6e4ba942af8018c", "sidecar": "a164437af704fa1b2f52fd9f800b3445412904a65c3f76c7b97fa413f5ccf29e"}</metadata>
 <defs>
 <g>
 <g id="glyph-0-0">
