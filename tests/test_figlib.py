@@ -536,6 +536,62 @@ def test_a_change_of_a_helper_draws_the_figure_again(tmp_path, monkeypatch):
     assert not figs.current(root, dot) and figs.current(root, sq)
 
 
+def test_a_change_of_a_data_file_makes_the_picture_stale(tmp_path):
+    """A program that reads a table of data/ or an output of sims/ is from those files too: before, a new table left
+    the old picture with a current hash (F003 passed)."""
+    root = str(tmp_path)
+    write(root, {
+        "figs/T6/_t6.py": '''
+            import os
+
+            HERE = os.path.dirname(os.path.abspath(__file__))
+            DATA = os.path.join(HERE, "..", "..", "data", "T6", "metals", "extract")
+
+
+            def rows():
+                return [open(os.path.join(DATA, f), encoding="utf-8").read().split() for f in sorted(os.listdir(DATA))]
+            ''',
+        "figs/T6/t6-plot.py": '''
+            import json
+            import os
+
+            from _t6 import HERE, rows
+
+            RUN = json.load(open(os.path.join(HERE, "../../sims/T6/fall/out/summary.json"), encoding="utf-8"))
+
+
+            def tikz():
+                return rf"\\draw (0,0) -- ({len(rows())},{RUN['t']});"
+            ''',
+        "figs/T6/t6-word.py": '''
+            def tikz():
+                return r"\\node {T6};" + "\\node {" + "data" + "};"
+            ''',
+        "data/T6/metals/extract/zinc.csv": "1 2\n",
+        "data/T6/metals/extract/iron.csv": "1\n",
+        "data/T6/metals/fetch.py": "URL = 'https://example.org'\n",
+        "sims/T6/fall/out/summary.json": '{"t": 1}\n',
+        "sims/T6/fall/out/steps.csv": "0\n",
+        "sims/T6/fall/main.go": "package main\n",
+    })
+    names = {p.name: p for p in figs.programs(root, "T6")}
+    plot, word = names["t6-plot"], names["t6-word"]
+    # a folder whose files the program does not name (it lists them) gives all its files
+    assert figs.data_files(plot) == ["data/T6/metals/extract/iron.csv", "data/T6/metals/extract/zinc.csv",
+                                     "sims/T6/fall/out/summary.json"]
+    assert figs.data_files(word) == []
+    assert figs.run(root, "T6") == (2, [])
+    assert not figs.stale(root, plot)
+    write(root, {"sims/T6/fall/main.go": "package main\n\nfunc main() {}\n",
+                 "sims/T6/fall/out/steps.csv": "0\n1\n", "data/T6/metals/fetch.py": "URL = ''\n"})
+    assert not figs.stale(root, plot) and figs.run(root, "T6") == (0, [])
+    write(root, {"data/T6/metals/extract/iron.csv": "1\n2\n"})
+    assert "the data files that they read" in figs.stale(root, plot) and not figs.stale(root, word)
+    assert figs.run(root, "T6") == (1, []) and not figs.stale(root, plot)
+    write(root, {"sims/T6/fall/out/summary.json": '{"t": 2}\n'})
+    assert figs.stale(root, plot) and figs.run(root, "T6") == (1, [])
+
+
 def test_a_record_with_the_hash_of_all_the_helpers_is_current(tmp_path):
     """phb 0.2.16 and before hashed all the helpers _*.py of the folder. Those records stay current, so no picture
     needs a new commit; `phb figs` writes the new hash."""
