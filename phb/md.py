@@ -762,12 +762,15 @@ class Converter:
 
     def ref_text(self, key: str, part: str = "", bare: bool = False) -> tuple[str, Label | None]:
         """The text of a reference to a label: "Theorem 4.2", "Theorem 4.2(b)", "(4.1)", "A1, Theorem 4.2". `bare` is
-        for a reference that stands alone in round brackets: an equation is "4.1" there, so (@eq:x) prints "(4.1)"."""
+        for a reference that stands alone in round brackets: an equation is "4.1" there, so (@eq:x) prints "(4.1)". An
+        equation of another volume keeps its brackets, "(A1, (4.1))", because "A1, 4.1" reads as a section."""
         lab = self.labels.get(key)
         if lab is None:
             return self.open_text(key, part, bare), None
         if lab.kind == "equation":
-            text = lab.number + part if bare else self.s("ref.equation", number=lab.number + part)
+            text = lab.number + part
+            if not bare or lab.volume != self.volume.code:
+                text = self.s("ref.equation", number=text)
         elif lab.kind == "section" and "." not in lab.number and lab.number:
             word = "appendix" if lab.number.isalpha() else "chapter"
             text = self.s("ref.number", word=self.s(f"kind.{word}"), number=lab.number + part)
