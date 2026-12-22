@@ -104,6 +104,51 @@ def test_the_decimal_mark_of_the_language(consts):
     assert constants.expand(md, consts, "middle", "vi") == r"A drop falls at $9{,}81\ \mathrm{m}/\mathrm{s}^{2}$."
 
 
+@pytest.mark.parametrize("src, vi", [
+    (r"$\mathrm{Re} = 4.7 \times 10^{3}$", r"$\mathrm{Re} = 4{,}7 \times 10^{3}$"),
+    ("$$\nx = \\frac{0.5}{1.25^{0.75}} . $$", "$$\nx = \\frac{0{,}5}{1{,}25^{0{,}75}} . $$"),
+    (r"| $1.5$ | $10^{-0.4 m}$, $0.125\,48$ |", r"| $1{,}5$ | $10^{-0{,}4 m}$, $0{,}125\,48$ |"),
+    (r"$1.5 \times \qty{2.5}{m} = 3.75\ \mathrm{m}$", r"$1{,}5 \times 2{,}5\ \mathrm{m} = 3{,}75\ \mathrm{m}$"),
+    (r"$x = 0.5\text{ (Go 1.25) and } y = 1.5$", r"$x = 0{,}5\text{ (Go 1.25) and } y = 1{,}5$"),
+    (r"$10^{-0.4 (2.64 - M_{X,\odot})}$", r"$10^{-0{,}4 (2{,}64 - M_{X,\odot})}$"),
+    (r"$\left(\frac{1.0167}{0.9833}\right)^2, \quad 2.5$", r"$\left(\frac{1{,}0167}{0{,}9833}\right)^2, \quad 2{,}5$"),
+    (r"$a = 1.5, b = 2.5$", r"$a = 1{,}5, b = 2{,}5$"),
+    (r"$(1.5; 2)$ and $(1{,}5 + 0.5)$", r"$(1{,}5; 2)$ and $(1{,}5 + 0{,}5)$"),
+    ("$$ a = 1.5 \\tag{4.1}$$", "$$ a = 1{,}5 \\tag{4.1}$$"),
+])
+def test_the_decimal_mark_of_the_plain_numbers_of_a_formula(consts, src, vi):
+    """In Vietnamese the plain numbers of the mathematics have the comma of \\qty and \\const. The English text stays
+    to the byte."""
+    assert constants.expand(src, consts, "middle", "vi") == vi
+    if "\\qty" not in src:
+        assert constants.expand(src, consts, "middle", "en") == src
+
+
+@pytest.mark.parametrize("src", [
+    pytest.param("`$1.5$`", id="code"),
+    pytest.param("```text\n$x = 1.5$\n```\n", id="a block of code"),
+    pytest.param("In 1.5 m, \\$1.50 and \\$2.50.", id="prose"),
+    pytest.param(r"$1{,}496$ and $10{,}5 + 2$", id="a number that has the comma"),
+    pytest.param(r"$\text{Go 1.25}$ and $\text{a \textbf{1.5}}$", id="text"),
+    pytest.param(r"$a \hspace{0.5em} b \kern 0.5pt c \mspace{1.5mu} \rule[0.5ex]{1.5em}{0.4pt}$", id="lengths"),
+    pytest.param("$$\na \\\\[0.5ex] b\n$$", id="the space after a row"),
+    pytest.param(r"$\begin{array}[t]{p{1.5cm}l} a & b \end{array}$", id="options and columns"),
+    pytest.param(r"$\color[gray]{0.5} x$", id="a colour"),
+    pytest.param(r"$v1.2.3$", id="a version"),
+    pytest.param("Section 4.1, Mục 4.1, Hình 2.3 and [(4.1)](#eq-x).", id="the numbers of parts"),
+    pytest.param("$$ x = y \\tag{4.1}$$", id="the number of an equation"),
+    pytest.param(r"$\label{eq:1.5} \ref{fig:2.5} \eqref{4.1}$", id="label and ref"),
+    pytest.param(r"$f(1.5, 2)$", id="arguments"),
+    pytest.param(r"$(0.707, -1, 0.707)$ and $\left(x, \frac{1.5}{2}\right)$", id="coordinates"),
+    pytest.param(r"$[0.5, 1.5)$, $\{1.5, 2\}$ and $x_{1.5, 2}$", id="an interval, a set and an index"),
+    pytest.param(r"$x = 0.5, 1.5,\ 2.5$", id="a list with no brackets"),
+    pytest.param(r"$x = 2.$ and $1.\,5$", id="a full stop"),
+    pytest.param(r"$\qty{1.5}{furlongs}$ and $\num{1.5}$", id="a macro that phb does not write"),
+])
+def test_what_the_decimal_comma_does_not_touch(consts, src):
+    assert constants.expand(src, consts, "middle", "vi") == src
+
+
 def test_expand_in_prose_math_and_code(consts):
     md = ("Light runs at \\const{c}, and $v \\ll \\const{c}$.\n\n$$\nF = \\qty{1.5e3}{N}\n$$\n\n"
           "```text\n\\const{c}\n```\n\nWrite `\\const{c}` in the source; \\const{nothing} stays.\n")

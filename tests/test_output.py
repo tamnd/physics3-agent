@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 
 from PIL import Image
 
@@ -80,6 +81,14 @@ def test_no_fixed_word_in_the_style():
         sty = f.read()
     for word in ("Contents", "Figure", "Volume", "Proof", "Exercise"):
         assert f"{{{word}}}" not in sty
+
+
+def test_the_decimal_comma_of_the_epub_has_no_space_after_it():
+    """texmath writes the comma of 4{,}7 as the separator of f(1, 2), <mo>, and readers put a space after that."""
+    md = epub.mathml_safe("$x = 4{,}7$ and $f(1, 2)$")
+    assert md == r"$x = 4\mathord{,}7$ and $f(1, 2)$"
+    r = subprocess.run(["pandoc", "--math-method=mathml", "-t", "html"], input=md, capture_output=True, text=True)
+    assert "<mn>4</mn><mi>,</mi><mn>7</mn>" in r.stdout and "<mn>1</mn><mo>,</mo>" in r.stdout
 
 
 def test_fix_epub_makes_the_mathml_valid(tmp_path):

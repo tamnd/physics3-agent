@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 
 import pytest
@@ -175,6 +176,24 @@ def test_an_open_reference_in_a_draft_volume(handbook):
     # an equation prints only its name, as it prints only its number once it exists: "(4.1)"
     assert "By Theorem (limit algebra)(b) and (sum rule)." in md
     assert "??" not in md and "limit-algebra" not in md
+
+
+def test_an_equation_alone_in_round_brackets_has_one_pair(handbook):
+    """(@eq:x) prints "(1.1)", not "((1.1))"; with more in the brackets, for other labels, and for an equation of
+    another volume, "(Y1, (1.1))", nothing changes."""
+    text = ("One (@eq:two), @eq:two, (see @eq:two), (@eq:two, @eq:two), (@eq:two[a]), (@sec:pairs) and "
+            "(@eq:sum-rule).\n\n$$\n1 + 1 = 2\n$$ {#eq:two}")
+    two = page("Two sets", "By (@eq:sum) and by @eq:sum.")
+    root = handbook({PAIRS: page("Pairs", text), "content/Y1-counting/volume.yaml": Y1_DRAFT,
+                     "content/Y2-adding/01-sums/01-two-sets.md": two})
+    book = Book(root)
+    assert "By (Y1, (1.1)) and by Y1, (1.1)." in book.markdown(book.volume("Y2"))[0]
+    md = book.markdown(book.volume("Y1"))[0]
+    line = next(ln for ln in md.split("\n") if ln.startswith("One ("))
+    n = re.search(r"1 \+ 1 = 2\s*\\tag\{([\d.]+)\}", md)[1]
+    ref = f"[({n})](#eq-two)"
+    assert line.startswith(f"One ([{n}](#eq-two)), {ref}, (see {ref}), ({ref}, {ref}), ([{n}a](#eq-two)), ([")
+    assert line.endswith(" and (sum rule).")
 
 
 def test_an_open_reference_from_a_complete_volume_is_a_fault(handbook):
