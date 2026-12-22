@@ -17,7 +17,7 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
    volume that is not a prerequisite (C006), references to a Link section (C006), and the promises, forward references
    to concepts with no home (C009, listed).
 4. For each volume that the converter read: each concept homed in the volume has its bold term at its home and is
-   in the `concepts` of its chapter (C002); each chapter has the parts of its anatomy (S002); the pages keep to the
+   in the `concepts` of its chapter (C002); each chapter has the parts of its anatomy (S002) and a summary with an item for each section (S015); the pages keep to the
    budgets (B001, B002); and each figure program has its picture figs/<code>/<name>.svg beside it, drawn from the
    program as it is now (F003), and set in the PDF so that its labels print at 8.9 pt or more (F007); and
    the Lean checks of lean.py: each formal statement has a tie or a reason (L001), each tie has a proof at the
@@ -175,6 +175,33 @@ def _concepts(book: Book, v, conv, diags: Diags):
         for cid in sorted(homed - set(ch.concepts)):
             diags.fault(ch.yaml_rel, _line_of(book.root, ch.yaml_rel, "concepts"), 1, "C002",
                         f"the chapter is the home of the concept {cid}, but `concepts` does not list it")
+
+
+SUMMARY_SKIP = re.compile(r"^(?:#|:::|\||<!--|\$\$|\\\[|\s)")
+
+
+def summary_items(text: str) -> int:
+    """The items of a chapter summary before its first heading (## Symbols): each list item and each paragraph, one
+    line each (S005). A heading, a fenced block, a table, a comment or display math is no item."""
+    n = 0
+    for line in re.split(r"^## ", text, maxsplit=1, flags=re.M)[0].split("\n"):
+        if line.strip() and not SUMMARY_SKIP.match(line):
+            n += 1
+    return n
+
+
+def _summary_length(v, diags: Diags):
+    """S015 (a warning): the summary of a chapter has at least one item (a list item or a paragraph) for each
+    section of the chapter. A review found a summary of six lines for a chapter of seven sections."""
+    for ch in v.chapters:
+        if ch.summary is None or not ch.sections:
+            continue
+        n, m = summary_items(ch.summary.body), len(ch.sections)
+        if n < m:
+            diags.warn(ch.summary.rel, 1, 1, "S015", f"the summary has {n} item{'s' if n != 1 else ''} for the {m} "
+                       "sections of the chapter, fewer than one for each section",
+                       "give each section at least one item: its main result, with the conditions under which it "
+                       "holds")
 
 
 def _anatomy(v, diags: Diags):
@@ -566,6 +593,7 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
         cited |= conv.cited_all
         _concepts(book, v, conv, book.diags)
         _anatomy(v, book.diags)
+        _summary_length(v, book.diags)
         budget.check(book.root, v, all_codes, book.diags)
         _pictures(book, v.code, book.diags)
         _label_sizes(book, v.code, book.diags)

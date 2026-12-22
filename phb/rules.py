@@ -69,6 +69,8 @@ RULES = (
          "(`\\qty`, `\\unit`, `\\const`) and the macros of the notation registry"),
     Rule("S014", FAULT, "No double-encoded UTF-8: UTF-8 that was read as cp1252 or Latin-1 and written again, as "
          "the two characters U+00C3 U+00B4 for \"ô\" (a lone U+00C3, a Vietnamese capital letter, is no fault)"),
+    Rule("S015", WARNING, "The summary of a chapter has at least one item (a list item or a paragraph) for each "
+         "section of the chapter"),
 
     Rule("R001", FAULT, "Each label is unique in the book and has the prefix of its kind"),
     Rule("R002", FAULT, "Each `@label` exists, and a solution, a hint or an answer names an exercise or a check"),

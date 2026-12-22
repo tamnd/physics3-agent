@@ -15,7 +15,7 @@ from conftest import make
 from phb import budget, prose
 from phb.__main__ import main
 from phb.book import Book
-from phb.check import check
+from phb.check import check, summary_items
 
 SETS = "content/Y1-counting/01-small-numbers/01-sets.md"
 PAIRS = "content/Y1-counting/01-small-numbers/02-pairs.md"
@@ -161,7 +161,8 @@ def test_the_tables_against_the_registry(handbook):
             "| $\\abs{x}$ | the absolute value of $x$ | @sec:sets |\n")
     y2 = "| $n$ | the number of terms of a sum | @sec:two-sets |\n| $\\mathbb{Q}$ | the rational numbers | " \
          "@sec:two-sets |\n| $n$ | the size of a set | @sec:two-sets |\n"
-    root = handbook({"notation/registry.yaml": REGISTRY, Y1SUM: page("Summary", "You can count." + TABLE + rows),
+    y1 = page("Summary", "You can count.\n\nYou can pair." + TABLE + rows)
+    root = handbook({"notation/registry.yaml": REGISTRY, Y1SUM: y1,
                      Y2SUM: page("Summary", "You can add." + TABLE + y2)})
     got = [(d.code, d.path, d.line) for d in check(Book(root))]
     assert got == [("C007", Y2SUM, 10), ("C008", Y2SUM, 11)]
@@ -274,6 +275,19 @@ def test_the_anatomy_of_a_chapter(handbook):
     idx = page("Small numbers", "- count\n\n::: figure fig:dots {fig=y1-dots alt=\"Three dots.\"}\nDots.\n:::")
     assert found(handbook({"content/Y1-counting/01-small-numbers/index.md": idx})) == [
         ("S002", "content/Y1-counting/01-small-numbers/index.md", 5)]
+
+
+def test_a_summary_with_fewer_items_than_sections(handbook):
+    """S015 (a warning): a chapter summary has at least one item for each section. A list item and a paragraph are
+    items; the table of symbols, a heading and display math are not."""
+    two = page("Summary", "- You can count.\n- You can pair.\n\n## Symbols" + TABLE + "| $n$ | a count | @sec:sets |\n")
+    assert summary_items(two.split("---\n", 2)[2]) == 2
+    assert found(handbook({Y1SUM: two})) == []
+    one = page("Summary", "You can count.\n\n$$\n1 + 1 = 2\n$$\n\n## Symbols\n\nYou can pair.")
+    root = handbook({Y1SUM: one})
+    assert [(d.code, d.level, d.path, d.line, d.msg) for d in check(Book(root))] == [
+        ("S015", "warning", Y1SUM, 1, "the summary has 1 item for the 2 sections of the chapter, fewer than one for each "
+         "section")]
 
 
 def test_released_labels_and_figures_and_records(handbook):

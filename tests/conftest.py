@@ -123,6 +123,8 @@ BASE = {
         ---
 
         You can count to three.
+
+        You can tell a pair from one thing.
     """,
     "content/Y1-counting/01-small-numbers/exercises.md": """
         ---
