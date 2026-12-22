@@ -3,7 +3,8 @@
     key: axler2024
     type: book            # book | article | inproceedings | thesis | report | standard | software | web | chapter
     authors: [Sheldon Axler]
-    last_names: []        # the last names, when they are not the last words of the authors
+    last_names: []        # the last names, when they are not the last words of the authors; a collaboration, a
+                          # consortium, a team or a group keeps its whole name with no entry here
     title: Linear Algebra Done Right
     edition: 4
     publisher: Springer
@@ -23,7 +24,8 @@ commit (of software), accessed (the date a web page was read) and open (the work
 on any other field (R006).
 
 A citation in the text is [@axler2024], [@axler2024, Chapter 3] or [@axler2024; @strang2023]. It prints as
-"[Axler 2024, Chapter 3]" and links to the entry in the works cited at the end of the chapter.
+"[Axler 2024, Chapter 3]" and links to the entry in the works cited at the end of the chapter. A group as the first
+author keeps its whole name: "[Gaia Collaboration et al. 2023]".
 """
 
 from __future__ import annotations
@@ -62,8 +64,16 @@ def _strings(s=None):
 _ENGLISH = None
 
 
+# the last word of the name of a group of authors: such a name has no last name
+GROUP = re.compile(r"\s(?:collaborations?|consortium|team|group)$", re.I)
+
+
 def _last(name: str) -> str:
+    """The name of an author in a citation: the last name of a person, the whole name of a group (the Gaia
+    Collaboration, a working group, a team)."""
     name = name.strip()
+    if GROUP.search(name):
+        return name
     if "," in name:
         return name.split(",")[0].strip()
     parts = name.split()
