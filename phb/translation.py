@@ -32,6 +32,9 @@ The checks of a translated file, beside the text rules of style.py (W001 dashes,
   (in Vietnamese "coulomb" for culông, "kilo" for the prefix kilô), with the form to write. It reads the prose, the
   values of the sidecars and the `vi:` lines of interactive/*/figure.yaml, outside math, code, {attributes},
   commands and URLs; a word with a capital letter is a name of a person and stays.
+- I008 (warning): a number with a decimal point in the prose of a language whose decimal mark is a comma,
+  phb/i18n/<folder>/numbers.yaml (in Vietnamese 1.176 for 1,176), outside math, code, {attributes}, commands,
+  citations, URLs and the numbers of parts and names (Mục 12.3, Toán 3.0).
 """
 
 from __future__ import annotations
@@ -434,6 +437,45 @@ def unit_checks(names: UnitNames | None, rel: str, text: str, diags: Diags, kind
             _unit_text(names, rel, i, len(m.group(1)), m.group(2), diags)
 
 
+# ------------------------------------------------------------------ the decimal mark (I008)
+_POINT = re.compile(r"(?<![\w.,])(\d+)\.(\d+)(?![\w.])")
+_CITE = re.compile(r"\[[^\[\]\n]*@[^\[\]\n]*\]")
+
+
+def decimal_parts(folder: str) -> re.Pattern | None:
+    """The numbers of parts and names of the language of `folder` (phb/i18n/<folder>/numbers.yaml), as Mục 12.2
+    đến 12.4, which keep their point; None when the language has no list."""
+    try:
+        data = yaml.safe_load(open(os.path.join(_HERE, "i18n", folder, "numbers.yaml"), encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return None
+    parts = sorted((str(w) for w in data.get("parts") or []), key=len, reverse=True)
+    if not parts:
+        return None
+    joins = "|".join(re.escape(str(w)) for w in data.get("joins") or []) or "(?!)"
+    num = r"\d+(?:\.\d+)*"
+    alt = "|".join(re.escape(w).replace(r"\ ", r"\s+") for w in parts)
+    return re.compile(rf"(?<!\w)(?:{alt})\s+{num}(?:\s*(?:{joins})\s*{num})*", re.I)
+
+
+def decimal_checks(parts: re.Pattern | None, rel: str, text: str, diags: Diags) -> None:
+    """I008 (a warning): a number with a decimal point in the prose of a translation whose decimal mark is a comma,
+    outside math, code, {attributes}, commands, citations, URLs and the numbers of parts (Mục 12.3)."""
+    if parts is None:
+        return
+    body = content.front(text)[2]
+    for i, ln in enumerate(text.split("\n"), 1):
+        if i < body or ln.startswith(":::"):
+            continue
+        keep = [*_UNIT_KEEP.finditer(ln), *_CITE.finditer(ln), *parts.finditer(ln)]
+        for m in _POINT.finditer(ln):
+            if any(k.start() <= m.start() < k.end() for k in keep):
+                continue
+            diags.warn(rel, i, m.start() + 1, "I008", f"“{m.group()}” has the decimal point of English",
+                       f"write “{m.group(1)},{m.group(2)}”, the decimal comma of the language, or the value as "
+                       "\\qty{}{} with its unit")
+
+
 def files(root: str, lang: languages.Language):
     """(path, relative path) of each Markdown and YAML file under i18n/<folder>/ but strings.yaml and the lists."""
     base = os.path.join(root, "i18n", lang.folder)
@@ -459,6 +501,7 @@ def check(book, lang: languages.Language, codes: list[str] | None, diags: Diags)
                    if codes is None or v.code in codes)
     figs = f"i18n/{lang.folder}/figs/"
     units = unit_names(lang.folder)
+    parts = decimal_parts(lang.folder)
     for path, rel in files(root, lang):
         if rel.startswith(figs):        # the labels of the figures (figlib/i18n.py, I006)
             code = rel[len(figs):].split("/", 1)[0]
@@ -480,6 +523,7 @@ def check(book, lang: languages.Language, codes: list[str] | None, diags: Diags)
         text_checks(root, rel, text, words, diags)
         if rel.endswith(".md"):
             unit_checks(units, rel, text, diags, "md")
+            decimal_checks(parts, rel, text, diags)
         en = english.get(rel)
         if en is None:
             diags.fault(rel, 0, 0, "I001", "the file translates no English file of the book",
