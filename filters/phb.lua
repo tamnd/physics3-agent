@@ -3,6 +3,7 @@
 --   Header level 2                  LaTeX: \phbsection{num}{title}{id}; .unnumbered gives no number
 --   Header level 3                  LaTeX: \phbsubsection{title}{id}
 --   Header level 4                  LaTeX: \phbparagraph{title}{id}
+--   Table right after a Header      LaTeX: \phbheadtable, then the table: its first row stays with the heading
 --   Div  latex-env=NAME             LaTeX: \begin{NAME} ... \end{NAME}, after the label of the Div
 --   Div  .box title=T               a box (pitfall, check, note, ...): LaTeX \begin{NAME}{T}; EPUB a title line
 --   Div  .phbfig num word pdf svg width alt   a figure: LaTeX \phbfig[width]{pdf}{num}{caption}{id}; EPUB the SVG
@@ -68,6 +69,26 @@ function Header(el)
     return pandoc.RawBlock("latex", "\\phbsubsection{" .. title .. "}{" .. id .. "}")
   end
   return pandoc.RawBlock("latex", "\\phbparagraph{" .. title .. "}{" .. id .. "}")
+end
+
+-- A table that is the next block after a heading of level 2 to 4 gets \phbheadtable in front of it, so that the PDF
+-- keeps the heading, the head of the table and its first row on one page (tex/physics3.sty). pandoc runs this filter
+-- after Header and Div, so a heading is a RawBlock here, and an empty RawBlock is a Div with no label.
+function Blocks(blocks)
+  if not is_latex then return nil end
+  local out, after = pandoc.Blocks({}), false
+  for _, b in ipairs(blocks) do
+    if b.t == "Table" and after then out:insert(pandoc.RawBlock("latex", "\\phbheadtable")) end
+    if b.t == "RawBlock" then
+      if b.text ~= "" then
+        after = b.text:match("^\\phbsection{") or b.text:match("^\\phbsubsection{") or b.text:match("^\\phbparagraph{")
+      end
+    else
+      after = false
+    end
+    out:insert(b)
+  end
+  return out
 end
 
 local function md_inlines(text)
