@@ -261,9 +261,10 @@ def _pictures(book: Book, code: str, diags: Diags):
 
 
 def _label_sizes(book: Book, code: str, diags: Diags, lang=None):
-    """F007 (a fault): a figure block that prints the labels of its picture under 8.9 pt. The figure library draws
-    each label at 9 pt; the picture is wider than the place that its block gives it (`width=` of the line), and the
-    PDF sets it at that width (figs.small_labels). With a language, the blocks of the translation and the pictures of
+    """F007 (a fault): a figure block that prints the labels of its picture under 8.9 pt, or the tick numbers of a
+    picture with no other text under 7.9 pt. The figure library draws each label at 9 pt and each tick number at
+    8 pt; the picture is wider than the place that its block gives it (`width=` of the line), and the PDF sets it
+    at that width (figs.small_labels). With a language, the blocks of the translation and the pictures of
     the language. The pictures of figs/<code>/small-labels.yaml (figs.small_list) are allowed while their record
     has the hash of the entry and their labels are no smaller than the entry says. The English check warns on an
     entry that holds no more: its picture prints at 8.9 pt or more, or was drawn again."""
@@ -272,7 +273,7 @@ def _label_sizes(book: Book, code: str, diags: Diags, lang=None):
     allowed = figs.small_list(book.root, code)
     suffix, folder = (f".{lang.folder}", f"i18n/{lang.folder}") if lang else ("", "content")
     listed = f"figs/{code}/{figs.SMALL_LIST}"
-    for u, rel, wide, size in figs.small_labels(book.root, code, suffix, folder):
+    for u, rel, wide, size, drawn in figs.small_labels(book.root, code, suffix, folder):
         key = os.path.basename(rel)[:-4]
         entry = allowed.get(key)
         sha = (figs.read_record(os.path.join(book.root, rel)) or {}).get("sha256", "")
@@ -282,23 +283,26 @@ def _label_sizes(book: Book, code: str, diags: Diags, lang=None):
         need = math.ceil(round(wide / figs.LINE_PT * 100, 6)) / 100
         fix = f"set width={need:g} on the block, or " if need <= 1 else ""
         why = f"; {listed} allowed it before the figure was drawn again" if entry else ""
+        what = "labels" if drawn == figs.LABEL_PT else "tick numbers"
+        least = drawn - figs.SLACK_PT
+        shown = f"{size:.1f}" if round(size, 1) < least else f"{size:.2f}"     # not "8.9 pt, under 8.9 pt"
         diags.fault(u.path, u.line, 1, "F007", f"the picture {rel} is {wide:.0f} pt wide, and width={u.width:g} "
-                    f"gives it {slot:.0f} pt of the line: its 9 pt labels print at {size:.1f} pt, under the least of "
-                    f"8.9 pt{why}", f"{fix}draw the figure {(slot - 4) / 72:.2f} in wide or less (the size= of its "
-                    "@figure), and run phb figs")
+                    f"gives it {slot:.0f} pt of the line: its {drawn:g} pt {what} print at {shown} pt, under the "
+                    f"least of {least:g} pt{why}", f"{fix}draw the figure {(slot - 4) / 72:.2f} in wide or less "
+                    "(the size= of its @figure), and run phb figs")
     if lang is not None or not allowed:
         return
     small: dict[str, float] = {}
     for f in {k.partition(".")[2] for k in allowed}:
         args = (f".{f}", f"i18n/{f}") if f else ("", "content")
-        for _, rel, _, size in figs.small_labels(book.root, code, *args):
+        for _, rel, _, size, _ in figs.small_labels(book.root, code, *args):
             key = os.path.basename(rel)[:-4]
             small[key] = min(size, small.get(key, size))
     for key, entry in allowed.items():
         rel = f"figs/{code}/{key}.svg"
         sha = (figs.read_record(os.path.join(book.root, rel)) or {}).get("sha256", "")
         if key not in small:
-            why = f"the picture {rel} prints its labels at 8.9 pt or more now" if sha else f"no picture {rel}"
+            why = f"the picture {rel} prints its labels large enough now" if sha else f"no picture {rel}"
         elif not sha.startswith(entry.sha):
             why = f"the picture {rel} was drawn again from another version of its program"
         else:

@@ -144,9 +144,10 @@ RULES = (
     Rule("F005", PLANNED, "Text in a figure uses only symbols of the notation registry"),
     Rule("F006", WARNING, "Each figure has alt text: `alt=` on the block, or the alt of its program; in a translation, "
          "the sidecar of the program translates it (a warning until M1 is released in v0.5.0, then a fault)"),
-    Rule("F007", FAULT, "Each label of a figure prints at 8.9 pt or more in the PDF (9 pt as drawn): a picture that is "
-         "wider than the place of its block (`width=` times the text block of 5.35 in) is set at that width, and its "
-         "labels shrink with it; with `--lang`, the pictures of the language. The pictures of "
+    Rule("F007", FAULT, "Each label of a figure prints at 8.9 pt or more in the PDF (9 pt as drawn), and the tick "
+         "numbers of a picture with no other text at 7.9 pt or more (8 pt as drawn): a picture that is wider than the "
+         "place of its block (`width=` times the text block of 5.35 in) is set at that width, and its text shrinks "
+         "with it; with `--lang`, the pictures of the language. The pictures of "
          "`figs/<code>/small-labels.yaml` are allowed until their program changes; an entry that holds no more is a "
          "warning"),
 
