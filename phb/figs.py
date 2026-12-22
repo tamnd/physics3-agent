@@ -372,15 +372,16 @@ def _file_hash(path: str) -> bytes:
     return _FILES[key]
 
 
-def source_hash(p: Program, every: bool = False) -> str:
+def source_hash(p: Program, every: bool = False, data: bool = True) -> str:
     """The sha256 of the program file, of the helpers that it imports (see helpers()) and of the files of data/ and
     sims/ that they read (see data_files()): what the picture beside it is from. A new table of data or a new output
-    of a simulation makes the picture stale, as a change of the program does."""
+    of a simulation makes the picture stale, as a change of the program does. data=False gives the hash of phb 0.1.6
+    and before, with no data files (see rehash())."""
     h = hashlib.sha256(open(p.path, "rb").read())
     for f in helpers(p, every):
         h.update(os.path.basename(f).encode() + b"\0" + open(f, "rb").read())
     root = os.path.dirname(os.path.dirname(os.path.abspath(p.folder)))
-    for rel in data_files(p, every):
+    for rel in data_files(p, every) if data else []:
         h.update(b"\0data\0" + rel.encode() + b"\0" + _file_hash(os.path.join(root, rel)))
     return h.hexdigest()
 
@@ -949,13 +950,28 @@ def legacy_pictures(p: Program) -> list[tuple[str, dict, str, str]]:
     return out
 
 
+def _old_pictures(p: Program) -> list[tuple[str, dict, str, str]]:
+    """The pictures of a program (in each language) whose record has the legacy_hash of phb 0.2.16, or the hash of
+    phb 0.1.6 with no data files, where that hash is not the source_hash: (path, record, old hash, new hash)."""
+    new = source_hash(p)
+    olds = {legacy_hash(p), source_hash(p, data=False), source_hash(p, every=True, data=False)} - {new}
+    out = []
+    for path in pictures_of(p) if olds else []:
+        rec = read_record(path)
+        if rec and rec.get("sha256") in olds:
+            out.append((path, rec, rec["sha256"], new))
+    return out
+
+
 def rehash(root: str, code: str = "all") -> list[str]:
     """Write the source_hash into the record of each picture beside a program (in each language) that still has the
-    legacy_hash of phb 0.2.16, and change nothing else in the file. Give back the paths changed. After this, a new
-    helper changes only the pictures of the figures that import it."""
+    legacy_hash of phb 0.2.16, or the hash of phb 0.1.6 with no data files, and change nothing else in the file. Give
+    back the paths changed. After this, a new helper changes only the pictures of the figures that import it. A
+    record of phb 0.1.6 is a fault (F003) for phb check: its picture can be from an older table of data. Rehash it
+    only when the data files did not change after the picture was drawn; else run phb figs."""
     changed = []
     for p in programs(root, code):
-        for path, rec, old, new in legacy_pictures(p):
+        for path, rec, old, new in _old_pictures(p):
             data = open(path, "rb").read()
             data = data.replace(old.encode(), new.encode()) if path.endswith(".svg") else _png_replace(data, old, new)
             if data is None:

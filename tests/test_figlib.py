@@ -590,6 +590,15 @@ def test_a_change_of_a_data_file_makes_the_picture_stale(tmp_path):
     assert figs.run(root, "T6") == (1, []) and not figs.stale(root, plot)
     write(root, {"sims/T6/fall/out/summary.json": '{"t": 2}\n'})
     assert figs.stale(root, plot) and figs.run(root, "T6") == (1, [])
+    # a record of phb 0.1.6 has no data files in its hash: a fault, and phb figs --rehash writes the new hash
+    svg = os.path.join(root, "figs", "T6", "t6-plot.svg")
+    text = open(svg, encoding="utf-8").read()
+    old, new = figs.source_hash(plot, data=False), figs.source_hash(plot)
+    assert old != new and new in text and figs.source_hash(word, data=False) == figs.source_hash(word)
+    open(svg, "w", encoding="utf-8").write(text.replace(new, old))
+    assert "another version of its program" in figs.stale(root, plot) and not figs.legacy_pictures(plot)
+    assert figs.rehash(root, "T6") == ["figs/T6/t6-plot.svg"] and figs.rehash(root, "T6") == []
+    assert open(svg, encoding="utf-8").read() == text and not figs.stale(root, plot)
 
 
 def test_a_record_with_the_hash_of_all_the_helpers_is_current(tmp_path):

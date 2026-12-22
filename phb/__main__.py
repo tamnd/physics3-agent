@@ -624,8 +624,9 @@ def main(argv=None) -> int:
     f.add_argument("--volume", default="all")
     f.add_argument("--only", default="", help="draw only the figures whose names contain this text")
     f.add_argument("--force", action="store_true", help="draw again even when the cache is current")
-    f.add_argument("--rehash", action="store_true", help="write the hash of phb 0.2.17 (the program and the helpers "
-                   "it imports) into the records of the pictures that have the hash of 0.2.16, and draw nothing")
+    f.add_argument("--rehash", action="store_true", help="write the hash of the program, the helpers it imports and "
+                   "the data files they read into the records of the pictures that have the hash of phb 0.2.16 or "
+                   "0.1.6, and draw nothing")
     f.add_argument("--index", action="store_true", help="also write figs/<code>/README.md, the map of the figures")
     f.add_argument("--lang", default="", help="also draw the pictures with the labels of this language (as vi), "
                    "for the programs with a sidecar i18n/<folder>/figs/<code>/<program>.yaml; with no --lang, of each "
