@@ -44,11 +44,16 @@ The codes:
 - N004, a warning at all times: a new value of a symbol, a printed value with = after a result of the symbol, in the
   unit of its last printed value, that is not that value. phb takes it as a new value, which holds from there, as B
   of another string. A wrong restatement of the result looks the same, so phb says so, and the writer marks a true
-  new value with `phb:allow N004` and a reason.
+  new value with `phb:allow N004` and a reason;
+- N005, a warning at all times: a printed result that is the computed one, but that a side of the same relation with
+  only numbers, as $17.68 \\times 3.60$, does not give at the printed precision. A step before printed a value
+  rounded (3.60), and the formula used it unrounded (3.604): the reader who does the arithmetic of the page gets
+  63.6, not the 63.7 of the page. Print the value with more digits.
 """
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 
@@ -58,6 +63,7 @@ from .content import Volume
 from .diag import Diags
 
 KINDS = ("example", "estimate")
+WARNINGS = ("N004", "N005")         # the codes that are warnings at all times
 DEFAULTS = {"g": "g"}               # a symbol with no input in the block that takes the value of a constant
 FACTOR = 3.0
 _EXACT = {"=", "≈", "≃"}            # the relations that print the result at its precision
@@ -68,7 +74,9 @@ _HINTS = {"N001": "give each input in the block as $x = \\qty{value}{unit}$, or 
           "N002": "compute the result again from the inputs of the block, and round it only at the end",
           "N003": "an estimate is within a factor of 3 of the value that its inputs give",
           "N004": "if this is the result again, compute it again; if it is a new value of the symbol, say so with "
-                  "`<!-- phb:allow N004 reason -->`"}
+                  "`<!-- phb:allow N004 reason -->`",
+          "N005": "print the value that this step uses to more digits, so that the numbers on the page give the "
+                  "printed result; round only the result"}
 
 
 @dataclass
@@ -254,6 +262,36 @@ def _later(fs: list[quantities.Formula], scope: Values, expand) -> dict[str, dim
     return {k: q for k, q in inputs.items() if k not in results and q.val is not None}
 
 
+# the parts of a side that are no symbol: an operator, a space, a unit, a printed quantity or pi
+_NO_SYMBOL = re.compile(r"\\qty\s*\{(?:[^{}]|\{[^{}]*\})*\}\s*\{(?:[^{}]|\{[^{}]*\})*\}|\\(?:mathrm|text)\s*\{"
+                        r"(?:[^{}]|\{[^{}]*\})*\}|\\(?:times|cdot|[dt]?frac|sqrt|left|right|pi|[Bb]ig[lr]?|q?quad)"
+                        r"(?![a-zA-Z])|\\[,;:! ]")
+_UNIT_TEX = re.compile(r"\\(?:qty|mathrm|text)(?![a-zA-Z])")
+
+
+def numbers_only(tex: str) -> bool:
+    """Whether a side holds numbers and no symbol: $17.68 \\times 3.60$, $\\qty{6653}{km} - \\qty{6378}{km}$ or
+    $2\\pi \\sqrt{0.80 / 9.81}$. A \\const is a symbol: the page does not show its digits."""
+    t = _NO_SYMBOL.sub(" ", tex)
+    return bool(re.search(r"\d", tex)) and not re.search(r"[A-Za-z\\]", t)
+
+
+def _on_page(q: dims.Q, tex: str, p: Printed, x: float) -> float | None:
+    """The value of the numbers-only side `tex` in the unit of the printed value `p`, where the computed value is `x`.
+    Bare numbers are in the unit of the result or in that unit times a power of ten: $6653 - 6378 = \\qty{274}{km}$
+    is 275 km, and $1.2 \\times 3.0 = \\qty{3.6}{mm}$ can be in metres. None when phb cannot tell the unit."""
+    if q.val is None or q.val == 0 or x == 0:
+        return None
+    if _UNIT_TEX.search(tex):
+        if q.dims is not None and p.unit.dim not in q.dims:
+            return None                 # another dimension: the business of the units check (U003)
+        return _in_unit(q, p)
+    if q.val * x < 0:
+        return None
+    k = math.log10(x / q.val)
+    return q.val * 10.0 ** round(k) if abs(k - round(k)) < 0.01 else None
+
+
 def _show(x: float, p: Printed) -> str:
     sig = max(p.number.sig + 2, 3)
     u = f" {p.unit.tex}" if p.unit.tex else ""
@@ -330,11 +368,14 @@ def _result(r: dims.Result, estimate: bool, scope: Values) -> list[tuple[str, st
                                    f"{_show(_in_unit(ref, p), p)}"))
             ref = None
     missing = [k for k in scope.missing if k != key]
+    page: list[int] = []                # the sides after the formula that phb computes that hold only numbers
     for i in range(first, len(r.sides)):
         q = r.sides[i]
         if shown[i] is None:
             if ref is None and q.val is not None:
                 ref = q
+            elif q.val is not None and r.rels[i - 1] == "=" and numbers_only(r.side_tex[i]):
+                page.append(i)          # = 17.68 \times 3.60; after \approx the numbers are rough on purpose
             continue
         if ref is None:
             if scope.vec:
@@ -363,6 +404,8 @@ def _result(r: dims.Result, estimate: bool, scope: Values) -> list[tuple[str, st
             if not _matches(ref, p):
                 faults.append(("N002", f"the printed result {p.text} is not the computed {_show(x, p)} at the "
                                f"printed precision (±{tol:.2g})"))
+            elif not estimate:
+                faults.extend(_rounded_step(r, page, p, x))
     if key is not None and shown[-1] is not None:
         scope.units[key] = shown[-1].unit.tex
     if key is not None and not (key in scope.results and ref is scope.known.get(key)):
@@ -380,6 +423,20 @@ def _result(r: dims.Result, estimate: bool, scope: Values) -> list[tuple[str, st
     return faults
 
 
+def _rounded_step(r: dims.Result, page: list[int], p: Printed, x: float) -> list[tuple[str, str]]:
+    """N005 (a warning): the printed result `p` is the computed one, but a side with the numbers of the page before it
+    gives another value at the printed precision: a step before printed a value rounded, and this step used it
+    unrounded. A reader who does the arithmetic of the page gets another number. Only a side after = counts: after
+    \\approx, as $g T / (2\\pi) \\approx 10 \\times 10 / 6$, the numbers are rough on purpose."""
+    tol = p.tolerance() * (1 + 1e-9) + 1e-300
+    for i in page:
+        y = _on_page(r.sides[i], r.side_tex[i], p, x)
+        if y is not None and abs(y - p.number.value) > tol:
+            return [("N005", f"the printed result {p.text} is the computed one, but the numbers of the page, "
+                             f"{' '.join(r.side_tex[i].split())}, give {_show(y, p)}")]
+    return []
+
+
 def blocks(fs: list[quantities.Formula]) -> list[tuple[str, list[quantities.Formula]]]:
     """The formulas of each example and estimate block, by block (the innermost one when they nest)."""
     by: dict[int, tuple[str, list[quantities.Formula]]] = {}
@@ -392,8 +449,8 @@ def blocks(fs: list[quantities.Formula]) -> list[tuple[str, list[quantities.Form
 
 
 def check_volume(book, v: Volume, diags: Diags, qs: quantities.Quantities | None = None) -> None:
-    """N001 to N004 at the line of each result of the example and estimate blocks of `v`. N004 is a warning at all
-    times."""
+    """N001 to N005 at the line of each result of the example and estimate blocks of `v`. N004 and N005 are warnings
+    at all times."""
     if qs is None or quantities.natural(book.root, v):
         return
     vols = closure(book.volumes, v.code)
@@ -405,5 +462,5 @@ def check_volume(book, v: Volume, diags: Diags, qs: quantities.Quantities | None
         for kind, fs in blocks(quantities.formulas(f.body, f.line0)):
             scope = Values(qs, place, vols)
             for line, code, msg in check_block(fs, kind == "estimate", scope, expand):
-                (diags.warn if code == "N004" else constants.say(diags))(f.rel, line, 1, code, msg, _HINTS[code])
+                (diags.warn if code in WARNINGS else constants.say(diags))(f.rel, line, 1, code, msg, _HINTS[code])
 
