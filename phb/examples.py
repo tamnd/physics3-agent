@@ -453,13 +453,34 @@ def page_file(rel: str) -> bool:
     return name == "solutions.md" or name.endswith("-lab.md")
 
 
-def page_steps(fs: list[quantities.Formula], scope: Values, expand, every: bool) -> list[tuple[int, str]]:
+_PERCENT = re.compile(r"\s*(?:\\?%|per\s*cent)")
+
+
+def _percent(fm: quantities.Formula, lines: list[str], line0: int) -> bool:
+    """Whether the inline formula is followed by % or "percent": $\\qty{5}{mm}/\\qty{60}{mm} = 8.3$ % is a fraction."""
+    k = fm.line - line0
+    if fm.display or not 0 <= k < len(lines):
+        return False
+    ln, at = lines[k], f"${fm.tex}$"
+    i = ln.find(at)
+    while i >= 0:
+        if _PERCENT.match(ln, i + len(at)):
+            return True
+        i = ln.find(at, i + 1)
+    return False
+
+
+def page_steps(fs: list[quantities.Formula], scope: Values, expand, every: bool, lines: list[str] | None = None,
+               line0: int = 1) -> list[tuple[int, str]]:
     """N005 (a warning) outside the example and estimate blocks, as (line, message): a side with only numbers that
     does not give the printed value after it at the printed precision. With `every`, each formula of the file counts
-    (a solutions file or a lab section), else only the formulas of a lab block."""
+    (a solutions file or a lab section), else only the formulas of a lab block. `lines` are the lines of the body
+    from `line0`: a formula followed by % or "percent" is not read."""
     out: list[tuple[int, str]] = []
     for fm in fs:
         if any(k in KINDS for k in fm.kinds) or not (every or any(k in PAGE_KINDS for k in fm.kinds)):
+            continue
+        if lines is not None and _percent(fm, lines, line0):
             continue
         tex = expand(f"$${fm.tex}$$")[2:-2]
         for s in dims.statements(tex) or []:
@@ -522,7 +543,8 @@ def check_volume(book, v: Volume, diags: Diags, qs: quantities.Quantities | None
             continue
         place = quantities.place_of(v, f.rel)
         every = quantities.formulas(f.body, f.line0)
-        for line, msg in page_steps(every, Values(qs, place, vols), expand, page_file(f.rel)):
+        for line, msg in page_steps(every, Values(qs, place, vols), expand, page_file(f.rel), f.body.split("\n"),
+                                    f.line0):
             diags.warn(f.rel, line, 1, "N005", msg, PAGE_HINT)
         for kind, fs in blocks(every):
             scope = Values(qs, place, vols)
