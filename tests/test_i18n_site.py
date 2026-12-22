@@ -255,6 +255,25 @@ def test_the_words_of_a_reference_follow_the_language():
     assert "Luận án tiến sĩ, MIT." in two.cite(vi)
 
 
+@pytest.mark.parametrize("authors, en, vi", [
+    (["Gaia Collaboration", "A. Vallenari", "A. G. A. Brown"], "Gaia Collaboration et al.",
+     "Gaia Collaboration và cs."),
+    (["Event Horizon Telescope Collaboration"], "Event Horizon Telescope Collaboration",
+     "Event Horizon Telescope Collaboration"),
+    (["W. B. Atwood", "Fermi LAT Collaboration"], "Atwood and Fermi LAT Collaboration",
+     "Atwood và Fermi LAT Collaboration"),
+    (["Saturn V Flight Evaluation Working Group"], "Saturn V Flight Evaluation Working Group",
+     "Saturn V Flight Evaluation Working Group"),
+    (["phyphox team"], "phyphox team", "phyphox team"),
+    (["J. H. J. de Bruijne", "A. Collaborator", "B. Teamer"], "de Bruijne et al.", "de Bruijne và cs."),
+])
+def test_a_group_as_author_keeps_its_whole_name(authors, en, vi):
+    """The citation of vallenari2023 was "Collaboration et al. 2023" (issue #107)."""
+    r = Ref("k", {"type": "article", "authors": authors, "title": "T", "journal": "J", "year": 2023}, "")
+    assert r.short == f"{en} 2023" and r.short_in(Strings("vi")) == f"{vi} 2023"
+    assert r.cite().startswith(authors[0]) and r.cite(Strings("vi")).startswith(authors[0])
+
+
 # ---------------------------------------------------------------------------------------------- symbol tables
 def test_a_translated_symbol_table():
     md = "| Ký hiệu | Ý nghĩa | Mục |\n|---|---|---|\n| $n$ | một số | @sec:even |\n"

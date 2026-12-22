@@ -7,6 +7,7 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 ### Fixed
 
 - The head of a table does not come above its heading in the PDF when a page breaks between them, as "Symbol Meaning Section" above the heading "Symbols" and again below it (F2 page 103). longtable puts the head on each page after the start of a table, also on a page that TeX broke in front of the heading; now only on a page after the first head of the table. This holds for each table, also with a paragraph between the heading and the table. A table right after a heading keeps its head and its first row on the page of the heading, so no heading is left alone at the foot of a page before its table. (#109)
+- A citation of a work whose author is a group keeps the whole name of the group: "[Gaia Collaboration et al. 2023]", in Vietnamese "[Gaia Collaboration và cs. 2023]", where the last word alone gave "[Collaboration et al. 2023]". A group is an author whose name ends in Collaboration, Consortium, Team or Group (as Working Group). (#110)
 
 ## [0.1.7] - 2026-12-22
 
