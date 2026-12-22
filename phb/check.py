@@ -43,9 +43,9 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
 With `--lang` (a book of another language), `check_lang` runs instead: the checks of translation.py on the files of
 i18n/<folder>/ (I001 for the structure and the front matter, I004 for a banned word, I005 for text that is not in NFC,
 and the text rules W001, S005 and S014), the faults that the converter finds in them (R002), the terms of the concept
-registry (I002, a warning), the labels of the figures that no sidecar translates (I006, a warning), the size of
-the labels of the pictures of the language in print (F007), and the strings (I003), and the dry run of
-the reader of the language (P001).
+registry (I002, a warning), the labels of the figures that no sidecar translates (I006, a warning), the pictures
+of the language as their programs and sidecars are now (F003), the size of the labels of the pictures of the
+language in print (F007), and the strings (I003), and the dry run of the reader of the language (P001).
 
 A comment `<!-- phb:allow CODE reason -->` (in YAML `# phb:allow CODE reason`) on the line before allows the
 diagnostics of that code on its line. The reason is required. `phb check --allowed` lists the allowances. A comment
@@ -745,13 +745,15 @@ def counts(diags: Diags) -> tuple[int, int]:
 
 
 def figure_labels(book: Book, v, diags: Diags) -> None:
-    """I006 (a warning): the labels of the figures of a translated volume that its sidecars do not translate, the
-    entries of a sidecar that are no label of its figures (phb/figlib/i18n.py), and a picture of the language beside
-    the program (figs/<code>/<name>.<folder>.svg) that is missing or drawn from another version of its program (by
-    the hash in its record, not the file times)."""
+    """I006 (a warning): the labels of the figures of a translated volume that its sidecars do not translate, and
+    the entries of a sidecar that are no label of its figures (phb/figlib/i18n.py). F003 (a fault): a picture of the
+    language beside the program (figs/<code>/<name>.<folder>.svg) that is missing, or drawn from another version of
+    its program or of its sidecar (by the hashes in its record, not the file times). A picture whose record has no
+    hash of its sidecar (phb 0.1.6 and before) gives one F003 warning for the volume."""
     from . import figs
 
     lang = book.lang
+    unsealed: list[str] = []
     for p, rel, missing, extra in figs.label_report(book.root, lang.tag, v.code):
         if missing:
             shown = ", ".join(f"“{x}”" for x in missing[:8]) + (", ..." if len(missing) > 8 else "")
@@ -761,12 +763,20 @@ def figure_labels(book: Book, v, diags: Diags) -> None:
         if os.path.exists(os.path.join(book.root, rel)):
             why = figs.stale(book.root, p, f".{lang.folder}")
             if why:
-                diags.warn(rel, 0, 0, "I006", f"figure {p.name}: {why}",
-                           f"run phb figs --volume {p.code} --lang {lang.tag}, and commit the picture")
+                diags.fault(rel, 0, 0, "F003", f"figure {p.name}: {why}",
+                            f"run phb figs --volume {p.code} --lang {lang.tag}, and commit the picture")
+            elif figs.unsealed(book.root, p, f".{lang.folder}"):
+                unsealed.append(rel)            # the sidecar: the check of a language keeps the diagnostics of i18n/
         for w in extra:
             diags.warn(rel, _line_of_key(book.root, rel, w), 1, "I006",
                        f"“{w}” is no label of the figures of {os.path.relpath(p.path, book.root)}",
                        "the program changed its labels, or the entry has a typo")
+    if unsealed:
+        n = len(unsealed)
+        what = "1 picture of" if n == 1 else f"{n} pictures of"
+        diags.warn(unsealed[0], 1, 1, "F003", f"{what} figs/{v.code}/ in {lang.tag} {'has' if n == 1 else 'have'} no "
+                   "hash of the sidecar in the record, so phb cannot tell whether the pictures follow their sidecars",
+                   f"run phb figs --volume {v.code} --lang {lang.tag}, and commit the pictures")
 
 
 _OTHER_FIGS = re.compile(r"""["']\.\.["']\s*,\s*["']([A-Z]\d+)["']""")

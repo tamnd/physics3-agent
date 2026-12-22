@@ -6,6 +6,7 @@ pages of the site in another language (/vi/read/, the hreflang links, the switch
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -118,9 +119,34 @@ def test_i006_an_entry_of_a_single_letter_is_a_label(copy):
     assert report["z0-pairs"] == ([], ["q"])      # h and S match their labels; q matches none
 
 
-def test_i006_a_picture_of_the_language_that_is_missing(copy):
+def f003(root: str) -> list[str]:
+    return [f"{d.level} {d.path}:{d.line} {d.msg}" for d in check(Book(root, "vi")) if d.code == "F003"]
+
+
+def test_f003_a_picture_of_the_language_that_is_missing(copy):
     os.remove(os.path.join(copy, "figs", "Z0", "z0-pairs.vi.svg"))
-    assert i006(copy) == ["figure z0-pairs: the picture figs/Z0/z0-pairs.vi.svg beside the program is missing"]
+    assert f003(copy) == [f"fault {SIDE}:0 figure z0-pairs: the picture figs/Z0/z0-pairs.vi.svg beside the program "
+                          "is missing"] and i006(copy) == []
+
+
+def test_f003_a_picture_of_the_language_follows_its_sidecar(copy):
+    """The record of a picture of a language has the sha256 of its sidecar: an edit of the sidecar with no new
+    drawing is a fault. A record with no hash of the sidecar (phb 0.1.6 and before) is one warning for the
+    volume."""
+    assert f003(copy) == []
+    write(copy, SIDE, '"left over": "dư một"\n')
+    assert f003(copy) == [f"fault {SIDE}:0 figure z0-pairs: the picture figs/Z0/z0-pairs.vi.svg was drawn from "
+                          "another version of its sidecar: the sidecar hash in its record is not the hash of the "
+                          "sidecar"]
+    shown = os.path.join(copy, "figs", "Z0", "z0-pairs.vi.svg")
+    text = open(shown, encoding="utf-8").read()
+    write(copy, "figs/Z0/z0-pairs.vi.svg", re.sub(r', "sidecar": "[0-9a-f]+"', "", text))
+    assert f003(copy) == [f"warning {SIDE}:1 1 picture of figs/Z0/ in vi has no hash of the sidecar in the record, "
+                          "so phb cannot tell whether the pictures follow their sidecars"]
+    p = next(p for p in figs.programs(copy, "Z0") if p.name == "z0-pairs")
+    side = hashlib.sha256('"left over": "dư một"\n'.encode()).hexdigest()
+    assert figs.record(copy, p, {}, "", ".vi").sidecar == side
+    assert figs.record(copy, p, {}).sidecar == "" and '"sidecar"' not in figs.record(copy, p, {}).json()
 
 
 def test_i006_runs_the_programs_of_a_volume_only_when_its_figures_or_sidecars_changed(copy, monkeypatch):
@@ -144,7 +170,7 @@ def test_i006_runs_the_programs_of_a_volume_only_when_its_figures_or_sidecars_ch
     assert i006(copy) == [] and runs == ["Z0", "Z0"]
     prog = os.path.join(copy, "figs", "Z0", "z0-pairs.py")
     write(copy, "figs/Z0/z0-pairs.py", open(prog, encoding="utf-8").read() + "\n")
-    assert "z0-pairs" in " ".join(i006(copy)) and runs == ["Z0", "Z0", "Z0"]      # the picture is stale now
+    assert "z0-pairs" in " ".join(f003(copy)) and runs == ["Z0", "Z0", "Z0"]      # the picture is stale now
     kit = 'import os, sys\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "Y9"))\n'
     write(copy, "figs/Z0/_z0kit.py", kit)         # as d3kit.py of D3, which imports from figs/D1/
     i006(copy)
