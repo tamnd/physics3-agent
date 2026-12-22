@@ -760,13 +760,14 @@ class Converter:
     def cite_anchor(self, key: str) -> str:
         return f"ref-{self.chap or self.scope or 'front'}-{key}".replace(".", "-")
 
-    def ref_text(self, key: str, part: str = "") -> tuple[str, Label | None]:
-        """The text of a reference to a label: "Theorem 4.2", "Theorem 4.2(b)", "(4.1)", "A1, Theorem 4.2"."""
+    def ref_text(self, key: str, part: str = "", bare: bool = False) -> tuple[str, Label | None]:
+        """The text of a reference to a label: "Theorem 4.2", "Theorem 4.2(b)", "(4.1)", "A1, Theorem 4.2". `bare` is
+        for a reference that stands alone in round brackets: an equation is "4.1" there, so (@eq:x) prints "(4.1)"."""
         lab = self.labels.get(key)
         if lab is None:
-            return self.open_text(key, part), None
+            return self.open_text(key, part, bare), None
         if lab.kind == "equation":
-            text = self.s("ref.equation", number=lab.number + part)
+            text = lab.number + part if bare else self.s("ref.equation", number=lab.number + part)
         elif lab.kind == "section" and "." not in lab.number and lab.number:
             word = "appendix" if lab.number.isalpha() else "chapter"
             text = self.s("ref.number", word=self.s(f"kind.{word}"), number=lab.number + part)
@@ -780,7 +781,7 @@ class Converter:
             return self.s("ref.other_volume", volume=lab.volume, ref=text), lab
         return text, lab
 
-    def open_text(self, key: str, part: str = "") -> str:
+    def open_text(self, key: str, part: str = "", bare: bool = False) -> str:
         """The text of an open reference, to a label that does not exist yet: "Theorem (limit algebra)", made of the
         kind of its prefix and the words of the label, with names of people as names ("Theorem
         (Bolzano-Weierstrass)"). An equation prints only its name, as "(sum rule)", as it prints only its number
@@ -789,7 +790,7 @@ class Converter:
         kind = {"chk": "check", "pit": "pitfall"}.get(prefix) or PREFIXES.get(prefix, "")
         name = self.name_words(words)
         if kind == "equation":
-            return self.s("ref.equation", number=name) + part
+            return (name if bare else self.s("ref.equation", number=name)) + part
         word = self.s(f"kind.{kind}") if kind else ""
         return self.s("ref.open", word=word, name=name).strip() + part
 
@@ -862,7 +863,8 @@ class Converter:
 
     def _xref(self, m: re.Match, i: int) -> str:
         key, part = m[1], (m[2] or "")[1:-1]
-        text, lab = self.ref_text(key, part)
+        alone = m.string[:m.start()].endswith("(") and m.string.startswith(")", m.end())
+        text, lab = self.ref_text(key, part, bare=alone)
         for o in self._open_blocks():
             o.block.refs.add(key)
         if lab is not None or key.split(":")[0] in PREFIXES or key.split(":")[0] in ("chk", "pit"):

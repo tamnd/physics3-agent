@@ -11,7 +11,7 @@ mathematics and in the prose (where it is put between dollars). `\\unit{unit}` i
 as $\\unit{1/s}$ or $\\unit{N}/(\\unit{m/s})$, in the same LaTeX as the unit part of `\\qty`. A constant has the
 significant digits of the level of the volume (`DIGITS`); from the undergraduate level on it has all its digits and
 its uncertainty. `\\const[4]{G}` asks for 4 digits and `\\const[full]{G}` for all of them. The decimal mark is
-that of the language (`DECIMAL`).
+that of the language (`DECIMAL`). Where it is a comma, `expand` also writes it in the plain numbers of the mathematics.
 
 `check_volume` gives the faults of the constants:
 
@@ -161,8 +161,53 @@ _CODE_SPAN = re.compile(r"(`+)[^`\n].*?\1")
 _MATH = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$[^$\n]+\$", re.S)
 
 
+# what keeps its point in a formula (comma_tex): the arguments of the commands of text, tags, references, lengths,
+# colours, numbers and units, the options and the columns of an array, a length after \kern and its kin, and the space
+# after a row (\\[0.5ex])
+_GROUP = r"\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}"
+_OPTS = r"\s*(?:\[[^\]]*\]\s*)?"
+_KEEP = (r"\\(?:text(?:rm|it|bf|sf|tt|normal|up|md)?|mbox|hbox|tag\*?|label|ref|eqref|href|url|[hv]space\*?|mspace|"
+         r"rule|raisebox|qty|num|const|unit|SI|si)(?![A-Za-z])" + _OPTS + "(?:" + _GROUP + ")*"
+         r"|\\(?:text)?color(?![A-Za-z])" + _OPTS + "(?:" + _GROUP + ")?"
+         r"|\\begin\{(?:array|alignedat|subarray|tabular)\}" + _OPTS + "(?:" + _GROUP + ")?"
+         r"|\\(?:m?kern|[hm]skip)(?![A-Za-z])\s*-?\s*[\d.]+|\\\\\s*\[[^\]]*\]")
+_TOKEN = re.compile(rf"(?P<keep>{_KEEP}|\{{,\}}|\\[A-Za-z]+|\\[^{{}}])|(?P<open>\\?\{{|[(\[])|(?P<close>\\?\}}|[)\]])"
+                    r"|(?P<comma>,)|(?P<num>\d+(?:\.\d+)+)")
+_LIST_GAP = r"\s*,(?:\s|\\[ ,;:])*"            # the comma of a list, with no wide space after it
+_BEFORE = re.compile(r"\d" + _LIST_GAP + r"[-+]?\s*$")
+_AFTER = re.compile(_LIST_GAP + r"[-+]?\s*\d")
+
+
 def decimal_of(lang: str) -> str:
     return DECIMAL.get(lang.split("-")[0], ".")
+
+
+def comma_tex(tex: str) -> str:
+    """The TeX of a formula with a decimal comma in each plain number: 4.7 is 4{,}7, and the braces keep TeX from
+    adding a space after the comma. The arguments of _KEEP stay, and a number with two points (1.2.3), a version. A
+    number in a list with commas keeps its point too, as in f(1.5, 2), because f(1,5, 2) reads as three numbers: any
+    number inside brackets or braces with a comma of their own, and a number next to another one after a comma."""
+    out, last = [], 0
+    commas = [False]                            # for each group: whether it has a comma of its own
+    stack = [0]                                 # the open groups, from the formula itself (0) inwards
+    points: list[tuple[int, list[int]]] = []    # the points to replace and the groups round them
+    for m in _TOKEN.finditer(tex):
+        kind, t = m.lastgroup, m[0]
+        if kind == "open":
+            commas.append(False)
+            stack.append(len(commas) - 1)
+        elif kind == "close" and len(stack) > 1:
+            stack.pop()
+        elif kind == "comma" and len(stack) > 1:
+            commas[stack[-1]] = True
+        elif kind == "num" and t.count(".") == 1 and not _BEFORE.search(tex[:m.start()]) \
+                and not _AFTER.match(tex, m.end()):
+            points.append((m.start() + t.index("."), stack[1:]))
+    for k, groups in points:
+        if not any(commas[g] for g in groups):
+            out += [tex[last:k], "{,}"]
+            last = k + 1
+    return "".join(out) + tex[last:]
 
 
 def rounded(n: dims.Number, digits: int) -> dims.Number:
@@ -219,10 +264,10 @@ def const_tex(c: Constant, level: str, lang: str = "en", option: str | None = No
 def expand(md: str, consts: dict[str, Constant], level: str, lang: str = "en") -> str:
     """Write each `\\const{}`, `\\qty{}{}` and `\\unit{}` of the Markdown `md` as LaTeX: in the mathematics as it is,
     in the prose between dollars. Code keeps its text. A macro that does not parse stays as it is (the check gives its
-    fault)."""
-    if "\\const" not in md and "\\qty" not in md and "\\unit" not in md:
-        return md
+    fault). In a language with a decimal comma the plain numbers of the mathematics get it too (comma_tex)."""
     dec = decimal_of(lang)
+    if dec == "." and "\\const" not in md and "\\qty" not in md and "\\unit" not in md:
+        return md
 
     def one(m: re.Match) -> str | None:
         try:
@@ -248,7 +293,8 @@ def expand(md: str, consts: dict[str, Constant], level: str, lang: str = "en") -
             continue
         pos = 0
         for m in _MATH.finditer(part):
-            out += [prose(part[pos:m.start()]), MACRO.sub(lambda m: one(m) or m.group(0), m.group(0))]
+            tex = MACRO.sub(lambda m: one(m) or m.group(0), m.group(0))
+            out += [prose(part[pos:m.start()]), comma_tex(tex) if dec == "," else tex]
             pos = m.end()
         out.append(prose(part[pos:]))
     return "".join(out)

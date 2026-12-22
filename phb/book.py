@@ -154,7 +154,7 @@ class Book:
 
     def units(self, md: str, v: Volume) -> str:
         """Each \\const{} and \\qty{}{} of the Markdown of `v` as LaTeX, with the digits of its level and the decimal
-        mark of its language (constants.py)."""
+        mark of its language, which the plain numbers of the formulas get too (constants.py)."""
         return constants.expand(md, self.const_table, v.level, v.lang)
 
     def _chapter(self, v: Volume, ch: Chapter, conv: Converter) -> str:
