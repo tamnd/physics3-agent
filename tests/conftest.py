@@ -125,6 +125,10 @@ BASE = {
         You can count to three.
 
         You can tell a pair from one thing.
+
+        You can say how far a stone falls in one second.
+
+        You can tell what is known from what is still open.
     """,
     "content/Y1-counting/01-small-numbers/exercises.md": """
         ---
