@@ -97,6 +97,8 @@ _MATHML = [
     # texmath has \big but not the relation sizes \bigm, \Bigm, \biggm, \Biggm (as in P(A \bigm| B))
     (re.compile(r"\\(big|Big|bigg|Bigg)m(?![A-Za-z])\s*(\\\||\\[A-Za-z]+|.)"),
      lambda m: "\\mathrel{\\" + m[1] + m[2] + "}"),
+    # the comma of 4{,}7 is a separator for texmath, as in f(1, 2), and readers put a space after it: "4, 7"
+    (re.compile(r"(?<=\d)\{,\}(?=\d)"), lambda m: "\\mathord{,}"),
 ]
 
 
