@@ -154,6 +154,59 @@ def test_the_numbers_of_the_page_in_the_message(tmp_path, monkeypatch):
     assert [(d.code, d.level) for d in check(Book(root)) if d.code[0] == "N"] == [("N005", "warning")]
 
 
+def steps(md: str, every: bool = True) -> list[tuple[int, str]]:
+    """(line, message) of N005 outside the example and estimate blocks of `md` (page_steps)."""
+    scope = examples.Values(qs(), "Y1/02-other", {"Y1"})
+    return examples.page_steps(quantities.formulas(md, 1), scope, lambda s: s, every, md.split("\n"))
+
+
+@pytest.mark.parametrize("tex, hit", [
+    ("$6653 - 6378 = \\qty{274}{km}$", True),           # M1 12 solutions: the numbers give 275 km
+    ("$6653 - 6378 = \\qty{275}{km}$", False),
+    ("$\\qty{6653}{km} - \\qty{6378}{km} = \\qty{274}{km}$", True),
+    ("$17.68 \\times 3.60 = 63.7$", True),               # M1 13 solutions: 63.65, so 63.6
+    ("$4 \\times 0.174 = 0.69$", True),                  # E1 02 solutions: 0.696, so 0.70
+    ("$4 \\times 0.174 = 0.70$", False),
+    ("$x = 17.68 \\times 3.60 = \\qty{63.6}{m}$", False),
+    ("$1.2 \\times 3.0 = \\qty{3.6}{mm}$", False),      # bare numbers in the unit of the result
+    ("$1.2 \\times 10^{-3} \\times 3.0 = \\qty{3.6}{mm}$", False),   # or times a power of ten
+    ("$\\qty{7200}{s} = \\qty{2.0}{h}$", False),         # a conversion
+    ("$\\qty{2.372e6}{s} = \\qty{27.45}{d}$", False),
+    ("$\\qty{2.0}{m} \\times \\qty{3.0}{m} = \\qty{6.0}{s}$", False),   # another dimension: U003
+    ("$12 \\times 25 = 300$", False),                    # the zeros of an integer are places
+    ("$12 \\times 26 = 300$", False),
+    ("$12 \\times 30 = 300$", True),
+    ("$\\qty{5}{mm}/\\qty{60}{mm} = 8.3$ % of it", False),   # a percent
+    ("$0.01183/7.15455 = 0.17$ percent", False),
+    ("$(5.19/25)^2 = 4\\%$", False),
+    ("$3 \\times 8.3 \\approx 25$", False),               # 24.9 at the printed precision
+    ("$3 \\times 8.3 \\approx 26$", True),
+    ("$g T \\approx 10 \\times 10 \\approx 99$", False),  # after \\approx the numbers are rough on purpose
+    ("$v = 2 g h = 7$", False),                           # symbols
+])
+def test_a_relation_of_the_solutions_with_only_numbers(tex, hit):
+    """N005 in the solutions and the labs (agent issue #66): a side with only numbers and the printed value after it.
+    The cases of the issue are lines of handbook main at 71b4a08."""
+    assert bool(steps(f"Then {tex}.\n")) == hit
+
+
+def test_the_numbers_of_the_solutions_in_the_message_and_the_places(tmp_path, monkeypatch):
+    md = "::: solution exr:a\nIt is $6653 - 6378 = \\qty{274}{km}$ above the ground.\n:::\n"
+    assert steps(md) == [(2, "the numbers of the page, 6653 - 6378, give 275 \\mathrm{km}, not the printed "
+                             "\\qty{274}{km}")]
+    example = "::: example ex:a (A)\nIt is $6653 - 6378 = \\qty{274}{km}$ up.\n:::\n"
+    assert steps(example) == []                       # an example block has its own check
+    lab = "::: lab lab:a (A lab) {kind=home kit=phone adult=false}\nIt is $6653 - 6378 = \\qty{274}{km}$.\n:::\n"
+    assert steps(md, every=False) == [] and [x for x, _ in steps(lab, every=False)] == [2]
+    assert examples.page_file("content/Y1-counting/01-small-numbers/solutions.md")
+    assert examples.page_file("content/E1-electricity-and-magnetism/11-inductance-ac/07-lac-transformer-lab.md")
+    assert not examples.page_file(SETS)
+    monkeypatch.setenv("PHB_NO_CHECK_CACHE", "1")
+    root = make(str(tmp_path), {"quantities.yaml": QUANTITIES, "constants.yaml": CONSTANTS,
+                                SETS: page("It is $6653 - 6378 = \\qty{274}{km}$ up.\n\n" + lab)})
+    assert [(d.code, d.line, d.level) for d in check(Book(root)) if d.code[0] == "N"] == [("N005", 8, "warning")]
+
+
 def test_a_new_value_is_a_warning_with_both_values():
     """N004 shows a wrong restatement of a result, which phb takes as a new value: v = 18.9 m/s after the computed
     19.8 m/s. The message gives the new value and the last one."""

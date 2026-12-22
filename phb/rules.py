@@ -116,7 +116,8 @@ RULES = (
     Rule("N004", WARNING, "A printed value with = of a symbol that the block computed, in the same unit, that is not "
          "the computed value is a new value of the symbol, marked with an allow, and not a wrong restatement"),
     Rule("N005", WARNING, "A printed result of an example that is the computed one is also the value of the numbers of "
-         "the page in the same relation, at the printed precision"),
+         "the page in the same relation, at the printed precision; in the solutions and the labs, a side with only "
+         "numbers gives the printed value after it"),
 
     Rule("L001", "fault, warning", "Each formal statement has a tie in `book.json` or a reason `lean=\"none: ...\"`: "
          "a warning when there is neither, a fault for an empty reason or for a tie and a reason"),
