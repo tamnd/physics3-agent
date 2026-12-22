@@ -438,7 +438,7 @@ def unit_checks(names: UnitNames | None, rel: str, text: str, diags: Diags, kind
 
 
 # ------------------------------------------------------------------ the decimal mark (I008)
-_POINT = re.compile(r"(?<![\w.,])(\d+)\.(\d+)(?![\w.])")
+_POINT = re.compile(r"(?<![\w.,])(\d+)\.(\d+)(?!\w|\.\d)")
 _CITE = re.compile(r"\[[^\[\]\n]*@[^\[\]\n]*\]")
 
 
