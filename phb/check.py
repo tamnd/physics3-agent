@@ -17,9 +17,9 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
    volume that is not a prerequisite (C006), references to a Link section (C006), and the promises, forward references
    to concepts with no home (C009, listed).
 4. For each volume that the converter read: each concept homed in the volume has its bold term at its home and is
-   in the `concepts` of its chapter (C002); each chapter has the parts of its anatomy (S002) and a summary with an item for each section (S015); the pages keep to the
-   budgets (B001, B002); and each figure program has its picture figs/<code>/<name>.svg beside it, drawn from the
-   program as it is now (F003), and set in the PDF so that its labels print at 8.9 pt or more (F007); and
+   in the `concepts` of its chapter (C002); each chapter has the parts of its anatomy (S002) and a summary with an
+   item for each section (S015); the pages keep to the budgets (B001, B002); and each figure program has its picture
+   figs/<code>/<name>.svg beside it, drawn from the program as it is now (F003), and set in the PDF so that its labels print at 8.9 pt or more (F007); and
    the Lean checks of lean.py: each formal statement has a tie or a reason (L001), each tie has a proof at the
    levels that need one (L003, L004), and the Lean boxes agree with the ties (L006); and
    the checks of the physics blocks of blocks.py (K001 to K005): the evidence of a law, the source of an experiment,
