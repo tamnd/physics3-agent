@@ -131,12 +131,13 @@ def store_dir() -> str:
     or fig.png) as the program gave it, before the record of the labels goes into the PDF. The stamp has the name of
     the figure, its program and helpers, the preamble, phb.figlib and the renderer, so a clone that is new, or that
     lost its .cache/, takes each figure that did not change from the store. An entry also keeps alt.txt, the alt
-    text that the program gives (store_alt()), so that a figure from the store needs no run of its program."""
+    text that the program gives (store_alt()), so that a figure from the store needs no run of its program, and
+    fig.ticks when the only text of the picture is tick numbers (mark_ticks())."""
     return os.environ.get("PHB_FIG_DIR") or os.path.join(
         os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "phb", "figs")
 
 
-FIG_EXTS = (".pdf", ".svg", ".png")
+FIG_EXTS = (".pdf", ".svg", ".png", ".ticks")
 
 
 def fig_jobs() -> int:
@@ -485,17 +486,20 @@ class Use:
     label: str       # fig:x, or "" for a figure block with no label
     path: str        # from the root of the handbook
     line: int
+    width: float = 0.8      # the width= of the block: the share of the line that the PDF gives the picture at most
 
 
 FIGURE = re.compile(r"^:::+\s*figure\b(?:\s+(fig:[\w-]+))?[^\n{]*\{([^}\n]*)\}", re.M)
 FIGNAME = re.compile(r"(?:^|\s)fig=([\w-]+)")
+FIGWIDTH = re.compile(r"(?:^|\s)width=([\d.]+)(?=\s|$)")
 
 
-def uses(root: str, code: str = "all") -> dict[str, list[Use]]:
-    """For each figure name, the figure blocks of the text that use it: `::: figure fig:x {fig=name}`."""
+def uses(root: str, code: str = "all", folder: str = "content") -> dict[str, list[Use]]:
+    """For each figure name, the figure blocks of the text that use it: `::: figure fig:x {fig=name}`. folder is
+    content, or i18n/<folder> for the blocks of a translation."""
     out: dict[str, list[Use]] = {}
     pattern = ["*"] if code == "all" else [f"{c.strip()}-*" for c in code.split(",")]
-    for vol in sorted(x for pat in pattern for x in glob.glob(os.path.join(root, "content", pat))):
+    for vol in sorted(x for pat in pattern for x in glob.glob(os.path.join(root, folder, pat))):
         for f in sorted(glob.glob(os.path.join(vol, "**", "*.md"), recursive=True)):
             text = open(f, encoding="utf-8").read()
             rel = os.path.relpath(f, root).replace(os.sep, "/")
@@ -503,7 +507,119 @@ def uses(root: str, code: str = "all") -> dict[str, list[Use]]:
                 n = FIGNAME.search(m.group(2))
                 if n:
                     line = text.count("\n", 0, m.start()) + 1
-                    out.setdefault(n.group(1), []).append(Use(m.group(1) or "", rel, line))
+                    w = FIGWIDTH.search(m.group(2))
+                    try:
+                        width = float(w.group(1)) if w else 0.8
+                    except ValueError:
+                        width = 0.8     # S004 of the converter
+                    out.setdefault(n.group(1), []).append(Use(m.group(1) or "", rel, line, width))
+    return out
+
+
+# ---------------------------------------------------------------------------------------------- the size of the labels
+LABEL_PT = 9.0                  # the least size of a label (figlib.style.LABEL_MIN)
+TICK_PT = 8.0                   # the least size of a number on a tick (figlib.style.TICK_MIN)
+SLACK_PT = 0.1                  # a label of 8.9 pt passes: the 2 pt border of a picture of the default size
+LINE_PT = 5.35 * 72             # the text block of the PDF, figlib.style.TEXT_WIDTH, in points of 1/72 in
+SVG_WIDTH = re.compile(r"<svg\b[^>]*?\swidth=\"([\d.]+)(pt)?\"")
+# the text of a picture: the glyphs of pdftocairo (TikZ), or the glyph paths of matplotlib (svg.fonttype "path")
+SVG_TEXT = re.compile(r'\sid="(?:glyph-?\d|[A-Z][A-Za-z]*(?:-[A-Za-z]+)?-[0-9a-f]{2,5}")')
+
+
+def picture_width(path: str) -> float | None:
+    """The width of a picture in points of 1/72 in, from the width of its <svg> element; None for a picture with no
+    text (a picture with no labels can shrink) or with no width."""
+    try:
+        text = open(path, encoding="utf-8").read()
+    except OSError:
+        return None
+    m = SVG_WIDTH.search(text[:4000])
+    if not m or not SVG_TEXT.search(text):
+        return None
+    return float(m.group(1)) if m.group(2) else float(m.group(1)) * 0.75     # an SVG pixel is 0.75 pt
+
+
+# a node of TikZ with its options and the first character of its text
+NODE = re.compile(r"\bnode\s*(?:\[((?:[^\[\]]|\[[^\]]*\])*)\])?[^{};]*?\{(.)", re.S)
+TICK_FONTS = ("footnotesize", "scriptsize", "tiny")
+
+
+def ticks_only(t: str) -> bool:
+    """True when the only text of a TikZ picture is in nodes of 8 pt or less: the numbers on the ticks, which the
+    figure library sets at 8 pt (style.TICK_MIN) and each other label at 9 pt or more (style.LABEL_MIN). A node with
+    no font of its own (as in a scope with a font), or with a label= or pin= option, counts as a label."""
+    small = False
+    for m in NODE.finditer(t):
+        opts, first = m.group(1) or "", m.group(2)
+        if first == "}":
+            continue
+        font = re.search(r"font=\\(\w+)", opts)
+        if not font or font.group(1) not in TICK_FONTS or re.search(r"\b(?:label|pin)=", opts):
+            return False
+        small = True
+    return small
+
+
+def mark_ticks(base: str, t: str | None) -> None:
+    """Write base.ticks when the TikZ picture t has only tick numbers as its text (ticks_only); else remove it. The
+    record of the picture then says "text": "ticks", and F007 holds its text to 8 pt, not 9 pt."""
+    if t is not None and ticks_only(t):
+        open(base + ".ticks", "w").close()
+    elif os.path.exists(base + ".ticks"):
+        os.remove(base + ".ticks")
+
+
+SMALL_LIST = "small-labels.yaml"
+SMALL_ENTRY = re.compile(r"^([\w-]+(?:\.[A-Za-z-]+)?):\s*([0-9a-f]{12,64})\s+([\d.]+)\s*(?:#.*)?$")
+
+
+@dataclass
+class Allowed:
+    sha: str         # the start of the sha256 of the record of the picture when it was allowed
+    size: float      # the size of its labels (or tick numbers) in print then
+    line: int
+
+
+def small_list(root: str, code: str) -> dict[str, Allowed]:
+    """The pictures of figs/<code>/ that printed their labels under 8.9 pt when F007 came (phb 0.1.7), from
+    figs/<code>/small-labels.yaml: one line `<name>[.<folder>]: <sha256 of the record, 12 hex or more> <size in pt>`.
+    The entry holds while the record of the picture has that hash, so it ends when the program changes and the
+    figure is drawn again. phb writes no entry: a new figure is drawn at the width of its place."""
+    out: dict[str, Allowed] = {}
+    try:
+        lines = open(os.path.join(root, "figs", code, SMALL_LIST), encoding="utf-8").read().split("\n")
+    except OSError:
+        return out
+    for i, line in enumerate(lines, 1):
+        m = SMALL_ENTRY.match(line.strip())
+        if m:
+            out[m.group(1)] = Allowed(m.group(2), float(m.group(3)), i)
+    return out
+
+
+def small_labels(root: str, code: str, suffix: str = "",
+                 folder: str = "content") -> list[tuple[Use, str, float, float, float]]:
+    """The figure blocks of volume `code` whose picture prints its text under the least size less 0.1 pt, as (use,
+    the picture from the root, its width in points, the size of its text in print, the size as drawn). The figure
+    library sets each label at 9 pt or more and a number on a tick at 8 pt or more, at the size of the figure. The
+    least size is 9 pt, or 8 pt for a picture whose record says that its only text is tick numbers ("text":
+    "ticks", see mark_ticks); the tick numbers of a picture with labels shrink with the labels, so the labels fail
+    first. The PDF (\\phbfig of tex/physics3.sty) sets a
+    picture that is wider than `width=` times the text block (5.35 in, 385.2 pt) at that width, so its labels shrink
+    by the same ratio; a narrower picture keeps its size. suffix is ".vi" for the pictures of a language, with the
+    blocks of the translation (folder i18n/vi); a block whose picture of the language is missing is the business of
+    I006."""
+    out = []
+    for name, found in uses(root, code, folder).items():
+        rel = f"figs/{code}/{name}{suffix}.svg"
+        wide = picture_width(os.path.join(root, rel))
+        if not wide:
+            continue
+        drawn = TICK_PT if (read_record(os.path.join(root, rel)) or {}).get("text") == "ticks" else LABEL_PT
+        for u in found:
+            size = drawn * min(1.0, u.width * LINE_PT / wide)
+            if size < drawn - SLACK_PT:
+                out.append((u, rel, wide, size, drawn))
     return out
 
 
@@ -516,10 +632,13 @@ class Record:
     labels: list[str] = field(default_factory=list)
     sha256: str = ""
     alt: str = ""
+    text: str = ""       # "ticks" when the only text of the picture is tick numbers (mark_ticks)
 
     def json(self) -> str:
         d = {"name": self.name, "source": self.source, "function": self.function, "labels": self.labels,
              "sha256": self.sha256}
+        if self.text:
+            d["text"] = self.text
         if self.alt:
             d["alt"] = self.alt
         return json.dumps(d, ensure_ascii=False, separators=(", ", ": "))
@@ -530,9 +649,12 @@ def text_labels(p: Program, used: dict[str, list[Use]]) -> list[str]:
     return sorted({u.label for u in used.get(p.name, []) if u.label})
 
 
-def record(root: str, p: Program, used: dict[str, list[Use]], alt: str = "") -> Record:
+def record(root: str, p: Program, used: dict[str, list[Use]], alt: str = "", suffix: str = "") -> Record:
+    """The record of the picture of a program (with a suffix such as ".vi", of a language), from the drawing in the
+    cache."""
     rel = os.path.relpath(p.path, root).replace(os.sep, "/")
-    return Record(p.name, rel, p.function, text_labels(p, used), source_hash(p), alt)
+    ticks = os.path.exists(os.path.join(cache_dir(root, p.code), p.name + suffix + ".ticks"))
+    return Record(p.name, rel, p.function, text_labels(p, used), source_hash(p), alt, "ticks" if ticks else "")
 
 
 NUM = re.compile(r"-?\d+\.\d+")
@@ -917,6 +1039,7 @@ def run_volume(root: str, code: str, only: str = "", jobs: int = 0, force: bool 
         if t is not None:
             tikz.setdefault(p.code, []).append((p, t))
             continue
+        mark_ticks(base, None)
         to_store(base, key := stamp(p))
         store_alt(key, alts.get(p.name, ""))
         _done(root, p, used, alts)
@@ -924,10 +1047,11 @@ def run_volume(root: str, code: str, only: str = "", jobs: int = 0, force: bool 
     for c, items in tikz.items():
         out = cache_dir(root, c)
         bad = set(compile_tikz(c, [(p.name, t) for p, t in items], out, jobs))
-        for p, _ in items:
+        for p, t in items:
             if p.name in bad:
                 failed.append(f"{c}/{p.name}")
             else:
+                mark_ticks(os.path.join(out, p.name), t)
                 to_store(os.path.join(out, p.name), key := stamp(p))
                 store_alt(key, alts.get(p.name, ""))
                 _done(root, p, used, alts)
@@ -1013,18 +1137,20 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
         if t is not None:
             tikz.setdefault(p.code, []).append((p, t))
             continue
+        mark_ticks(base, None)
         to_store(base, h)
         open(base + ".hash", "w").write(h)
         drawn += 1
     for c, items in tikz.items():
         out = cache_dir(root, c)
         bad = set(compile_tikz(c, [(f"{p.name}.{folder}", t) for p, t in items], out, jobs))
-        for p, _ in items:
+        for p, t in items:
             if f"{p.name}.{folder}" in bad:
                 failed.append(f"{c}/{p.name}")
                 continue
             side = i18n.sidecar(root, folder, p.path)
             h = lang_stamp(p, side)
+            mark_ticks(os.path.join(out, f"{p.name}.{folder}"), t)
             to_store(os.path.join(out, f"{p.name}.{folder}"), h)
             open(os.path.join(out, f"{p.name}.{folder}.hash"), "w").write(h)
             drawn += 1
@@ -1034,7 +1160,7 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
     used = uses(root, code) if sides else {}
     for p in sides:
         if f"{p.code}/{p.name}" not in bad:
-            beside(root, p, record(root, p, used, _alt_now(p, loaded)), f".{folder}")
+            beside(root, p, record(root, p, used, _alt_now(p, loaded), f".{folder}"), f".{folder}")
     return drawn, failed
 
 
