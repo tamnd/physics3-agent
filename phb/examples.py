@@ -48,7 +48,11 @@ The codes:
 - N005, a warning at all times: a printed result that is the computed one, but that a side of the same relation with
   only numbers, as $17.68 \\times 3.60$, does not give at the printed precision. A step before printed a value
   rounded (3.60), and the formula used it unrounded (3.604): the reader who does the arithmetic of the page gets
-  63.6, not the 63.7 of the page. Print the value with more digits.
+  63.6, not the 63.7 of the page. Print the value with more digits. In the solutions (solutions.md), the lab
+  sections (*-lab.md) and the lab blocks, outside the example and estimate blocks, N005 reads each relation whose
+  side holds only numbers and whose next side, after = or \\approx, is a printed value: $6653 - 6378 = \\qty{274}{km}$
+  gives 275 km. phb needs no inputs there, only the numbers of the page. A side after \\approx is rough on purpose
+  and is not read; bare numbers are in the unit of the printed value, or that unit times a power of ten.
 """
 
 from __future__ import annotations
@@ -63,6 +67,7 @@ from .content import Volume
 from .diag import Diags
 
 KINDS = ("example", "estimate")
+PAGE_KINDS = ("lab",)               # the blocks whose numbers-only relations N005 reads outside the solutions
 WARNINGS = ("N004", "N005")         # the codes that are warnings at all times
 DEFAULTS = {"g": "g"}               # a symbol with no input in the block that takes the value of a constant
 FACTOR = 3.0
@@ -437,6 +442,63 @@ def _rounded_step(r: dims.Result, page: list[int], p: Printed, x: float) -> list
     return []
 
 
+PAGE_HINT = ("print the result that the numbers of the page give, or print the numbers of the step to more digits "
+             "when the result comes from the unrounded values")
+
+
+def page_file(rel: str) -> bool:
+    """A file whose numbers-only relations N005 reads, outside the example and estimate blocks: the solutions of a
+    chapter and a lab section."""
+    name = rel.rsplit("/", 1)[-1]
+    return name == "solutions.md" or name.endswith("-lab.md")
+
+
+def page_steps(fs: list[quantities.Formula], scope: Values, expand, every: bool) -> list[tuple[int, str]]:
+    """N005 (a warning) outside the example and estimate blocks, as (line, message): a side with only numbers that
+    does not give the printed value after it at the printed precision. With `every`, each formula of the file counts
+    (a solutions file or a lab section), else only the formulas of a lab block."""
+    out: list[tuple[int, str]] = []
+    for fm in fs:
+        if any(k in KINDS for k in fm.kinds) or not (every or any(k in PAGE_KINDS for k in fm.kinds)):
+            continue
+        tex = expand(f"$${fm.tex}$$")[2:-2]
+        for s in dims.statements(tex) or []:
+            if not re.search(r"\d", s):
+                continue
+            scope.faults, scope.missing, scope.vec = [], [], False
+            for r in dims.read(s, scope) or []:
+                msg = _page_step(r)
+                if msg:
+                    out.append((fm.line, msg))
+    return out
+
+
+def _page_step(r: dims.Result) -> str | None:
+    """The message of N005 for the first side of `r` with only numbers that does not give the printed value just
+    after it, or None."""
+    shown = [printed(t) for t in r.side_tex]
+    for i in range(len(r.sides) - 1):
+        p, q, tex = shown[i + 1], r.sides[i], r.side_tex[i]
+        if p is None or shown[i] is not None or r.rels[i] not in _EXACT or (i > 0 and r.rels[i - 1] != "="):
+            continue                    # after \approx the numbers are rough on purpose
+        if q.val is None or p.number.value == 0 or not numbers_only(tex):
+            continue
+        if _UNIT_TEX.search(tex):
+            if q.dims is not None and p.unit.dim not in q.dims:
+                continue                # another dimension: the business of the units check (U003)
+            y = _in_unit(q, p)
+        else:
+            y = q.val                   # bare numbers: in the unit of the printed value, or times a power of ten
+            if y and y * p.number.value > 0:
+                k = math.log10(y / p.number.value)
+                if abs(k - round(k)) < 0.01:
+                    y /= 10.0 ** round(k)
+        if abs(y - p.number.value) > p.tolerance() * (1 + 1e-9) + 1e-300:
+            return (f"the numbers of the page, {' '.join(tex.split())}, give {_show(y, p)}, not the printed "
+                    f"{p.text}")
+    return None
+
+
 def blocks(fs: list[quantities.Formula]) -> list[tuple[str, list[quantities.Formula]]]:
     """The formulas of each example and estimate block, by block (the innermost one when they nest)."""
     by: dict[int, tuple[str, list[quantities.Formula]]] = {}
@@ -449,8 +511,8 @@ def blocks(fs: list[quantities.Formula]) -> list[tuple[str, list[quantities.Form
 
 
 def check_volume(book, v: Volume, diags: Diags, qs: quantities.Quantities | None = None) -> None:
-    """N001 to N005 at the line of each result of the example and estimate blocks of `v`. N004 and N005 are warnings
-    at all times."""
+    """N001 to N005 at the line of each result of the example and estimate blocks of `v`, and N005 in the solutions
+    and the labs (page_steps()). N004 and N005 are warnings at all times."""
     if qs is None or quantities.natural(book.root, v):
         return
     vols = closure(book.volumes, v.code)
@@ -459,7 +521,10 @@ def check_volume(book, v: Volume, diags: Diags, qs: quantities.Quantities | None
         if not f.rel.endswith(".md"):
             continue
         place = quantities.place_of(v, f.rel)
-        for kind, fs in blocks(quantities.formulas(f.body, f.line0)):
+        every = quantities.formulas(f.body, f.line0)
+        for line, msg in page_steps(every, Values(qs, place, vols), expand, page_file(f.rel)):
+            diags.warn(f.rel, line, 1, "N005", msg, PAGE_HINT)
+        for kind, fs in blocks(every):
             scope = Values(qs, place, vols)
             for line, code, msg in check_block(fs, kind == "estimate", scope, expand):
                 (diags.warn if code in WARNINGS else constants.say(diags))(f.rel, line, 1, code, msg, _HINTS[code])
