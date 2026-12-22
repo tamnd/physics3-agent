@@ -776,7 +776,8 @@ def figure_labels(book: Book, v, diags: Diags) -> None:
         what = "1 picture of" if n == 1 else f"{n} pictures of"
         diags.warn(unsealed[0], 1, 1, "F003", f"{what} figs/{v.code}/ in {lang.tag} {'has' if n == 1 else 'have'} no "
                    "hash of the sidecar in the record, so phb cannot tell whether the pictures follow their sidecars",
-                   f"run phb figs --volume {v.code} --lang {lang.tag}, and commit the pictures")
+                   f"run phb figs --rehash --volume {v.code} when the pictures follow their sidecars, else phb "
+                   f"figs --volume {v.code} --lang {lang.tag}, and commit the pictures")
 
 
 _OTHER_FIGS = re.compile(r"""["']\.\.["']\s*,\s*["']([A-Z]\d+)["']""")

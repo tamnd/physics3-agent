@@ -950,35 +950,53 @@ def legacy_pictures(p: Program) -> list[tuple[str, dict, str, str]]:
     return out
 
 
-def _old_pictures(p: Program) -> list[tuple[str, dict, str, str]]:
-    """The pictures of a program (in each language) whose record has the legacy_hash of phb 0.2.16, or the hash of
-    phb 0.1.6 with no data files, where that hash is not the source_hash: (path, record, old hash, new hash)."""
+def _old_pictures(root: str, p: Program) -> list[tuple[str, dict, dict]]:
+    """The pictures of a program (in each language) whose record is of an older phb, and the record that phb gives
+    them now: (path, record, new record). The record has the legacy_hash of phb 0.2.16 or the hash of phb 0.1.6 with
+    no data files (it gets the source_hash), or it is of a picture of a language and has no hash of its sidecar, as
+    phb 0.1.6 drew it (it gets the sidecar hash)."""
     new = source_hash(p)
     olds = {legacy_hash(p), source_hash(p, data=False), source_hash(p, every=True, data=False)} - {new}
     out = []
-    for path in pictures_of(p) if olds else []:
+    for path in pictures_of(p):
         rec = read_record(path)
-        if rec and rec.get("sha256") in olds:
-            out.append((path, rec, rec["sha256"], new))
+        if not rec or rec.get("sha256") not in olds | {new}:
+            continue
+        suffix = os.path.basename(path)[len(p.name):-4]          # ".vi" for t5-line.vi.svg, "" for t5-line.svg
+        side = sidecar_hash(root, p, suffix) if suffix else ""
+        now = {**rec, "sha256": new, **({"sidecar": side} if side and "sidecar" not in rec else {})}
+        if now != rec:
+            out.append((path, rec, now))
     return out
 
 
 def rehash(root: str, code: str = "all") -> list[str]:
-    """Write the source_hash into the record of each picture beside a program (in each language) that still has the
-    legacy_hash of phb 0.2.16, or the hash of phb 0.1.6 with no data files, and change nothing else in the file. Give
-    back the paths changed. After this, a new helper changes only the pictures of the figures that import it. A
+    """Write the record of phb now into each picture beside a program (in each language) whose record is of an older
+    phb (see _old_pictures), and change nothing else in the file: the source_hash for the legacy_hash of phb 0.2.16
+    or the hash of phb 0.1.6 with no data files, and the hash of the sidecar for a picture of a language with none.
+    Give back the paths changed. After this, a new helper changes only the pictures of the figures that import it. A
     record of phb 0.1.6 is a fault (F003) for phb check: its picture can be from an older table of data. Rehash it
-    only when the data files did not change after the picture was drawn; else run phb figs."""
+    only when the data files did not change after the picture was drawn, and the pictures of a language only when
+    they follow their sidecars; else run phb figs."""
     changed = []
     for p in programs(root, code):
-        for path, rec, old, new in _old_pictures(p):
+        for path, rec, now in _old_pictures(root, p):
+            try:
+                old, new = Record(**rec).json(), Record(**now).json()
+            except TypeError:                                    # a key that this phb does not know
+                continue
             data = open(path, "rb").read()
-            data = data.replace(old.encode(), new.encode()) if path.endswith(".svg") else _png_replace(data, old, new)
+            if path.endswith(".svg"):
+                esc = {"&": "&amp;", "<": "&lt;", ">": "&gt;"}
+                old, new = ("".join(esc.get(c, c) for c in t) for t in (old, new))
+                data = data.replace(old.encode(), new.encode()) if data.count(old.encode()) == 1 else None
+            else:
+                data = _png_replace(data, old, new)
             if data is None:
                 continue
             tmp = path[:-4] + ".rehash" + path[-4:]
             open(tmp, "wb").write(data)
-            if read_record(tmp) == {**rec, "sha256": new}:       # only the hash changed
+            if read_record(tmp) == now:                          # only the record changed
                 os.replace(tmp, path)
                 changed.append(os.path.relpath(path, root).replace(os.sep, "/"))
             else:
