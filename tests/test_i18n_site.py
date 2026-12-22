@@ -143,6 +143,10 @@ def test_f003_a_picture_of_the_language_follows_its_sidecar(copy):
     write(copy, "figs/Z0/z0-pairs.vi.svg", re.sub(r', "sidecar": "[0-9a-f]+"', "", text))
     assert f003(copy) == [f"warning {SIDE}:1 1 picture of figs/Z0/ in vi has no hash of the sidecar in the record, "
                           "so phb cannot tell whether the pictures follow their sidecars"]
+    # phb figs --rehash writes the hash of the sidecar into the record, and changes nothing else
+    assert figs.rehash(copy, "Z0") == ["figs/Z0/z0-pairs.vi.svg"] and figs.rehash(copy, "Z0") == []
+    after = open(shown, encoding="utf-8").read()
+    assert f003(copy) == [] and figs.METAEL.sub("", after) == figs.METAEL.sub("", text) != after
     p = next(p for p in figs.programs(copy, "Z0") if p.name == "z0-pairs")
     side = hashlib.sha256('"left over": "dư một"\n'.encode()).hexdigest()
     assert figs.record(copy, p, {}, "", ".vi").sidecar == side

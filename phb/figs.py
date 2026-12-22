@@ -294,12 +294,95 @@ def helpers(p: Program, every: bool = False) -> list[str]:
     return sorted(out)
 
 
-def source_hash(p: Program, every: bool = False) -> str:
-    """The sha256 of the program file and of the helpers that it imports (see helpers()): what the picture beside it
-    is from."""
+_STRINGS: dict[tuple, frozenset[str]] = {}
+_FILES: dict[tuple, bytes] = {}
+DATA_TOPS = ("data", "sims")      # the folders of the handbook whose files a program may read
+
+
+def _strings(path: str) -> frozenset[str]:
+    """The words of the string constants of a Python file, each constant and each part of it between slashes ("data",
+    "A1", "sky.csv" of "data/A1/sky.csv"). Kept in a process by the path, size and time of the file."""
+    try:
+        st = os.stat(path)
+        key = (os.path.abspath(path), st.st_size, st.st_mtime_ns)
+        if key not in _STRINGS:
+            tree = ast.parse(open(path, "rb").read(), path)
+            words = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) and len(node.value) < 300:
+                    words.add(node.value)
+                    words.update(w for w in re.split(r"[/\\]", node.value) if w)
+            _STRINGS[key] = frozenset(words)
+        return _STRINGS[key]
+    except (OSError, SyntaxError, ValueError):
+        return frozenset()
+
+
+def _all_files(d: str) -> list[str]:
+    out = []
+    for top, dirs, names in os.walk(d):
+        dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x != "__pycache__")
+        out += [os.path.join(top, n) for n in sorted(names) if not n.startswith(".")]
+    return out
+
+
+def _named(d: str, words: frozenset[str]) -> list[str]:
+    """The files under the folder d that the words name. A folder or a file named by a word is taken, and the walk
+    goes into each folder so named. In a folder where no word names a file or a folder (the program makes the name,
+    as metal + ".csv"), each file under it is taken."""
+    try:
+        names = sorted(n for n in os.listdir(d) if not n.startswith(".") and n != "__pycache__")
+    except OSError:
+        return []
+    dirs = [n for n in names if n in words and os.path.isdir(os.path.join(d, n))]
+    files = [n for n in names if (n in words or os.path.splitext(n)[0] in words) and os.path.isfile(os.path.join(d, n))]
+    if not dirs and not files:
+        return _all_files(d)
+    out = [os.path.join(d, n) for n in files]
+    for n in dirs:
+        out += _named(os.path.join(d, n), words)
+    return out
+
+
+def data_files(p: Program, every: bool = False) -> list[str]:
+    """The files of data/ and sims/ of the handbook that the program or its helpers read, as the string constants of
+    their text name them: os.path.join(ROOT, "data", "E1", "millikan1913", "extract", "table20.csv") names
+    data/E1/millikan1913/extract/table20.csv. A part of the path that the program makes (name + ".csv") takes each
+    file of the folder above it, so a change of a file that the picture may be from is never missed. Only the
+    folders of data/ and sims/ that a word names count (data/E1/, sims/A1/): a label "data" takes nothing. The paths
+    are from the root of the handbook (figs/<code>/ is two folders under it), with "/"."""
+    words = frozenset().union(*(_strings(f) for f in [p.path, *helpers(p, every)]))
+    root = os.path.dirname(os.path.dirname(os.path.abspath(p.folder)))
+    out = []
+    for top in DATA_TOPS:
+        d = os.path.join(root, top)
+        if top in words and os.path.isdir(d):
+            for n in sorted(os.listdir(d)):
+                if n in words and os.path.isdir(os.path.join(d, n)):
+                    out += _named(os.path.join(d, n), words)
+    return sorted({os.path.relpath(f, root).replace(os.sep, "/") for f in out})
+
+
+def _file_hash(path: str) -> bytes:
+    """The sha256 of a file, kept in a process by its path, size and time."""
+    st = os.stat(path)
+    key = (path, st.st_size, st.st_mtime_ns)
+    if key not in _FILES:
+        _FILES[key] = hashlib.sha256(open(path, "rb").read()).digest()
+    return _FILES[key]
+
+
+def source_hash(p: Program, every: bool = False, data: bool = True) -> str:
+    """The sha256 of the program file, of the helpers that it imports (see helpers()) and of the files of data/ and
+    sims/ that they read (see data_files()): what the picture beside it is from. A new table of data or a new output
+    of a simulation makes the picture stale, as a change of the program does. data=False gives the hash of phb 0.1.6
+    and before, with no data files (see rehash())."""
     h = hashlib.sha256(open(p.path, "rb").read())
     for f in helpers(p, every):
         h.update(os.path.basename(f).encode() + b"\0" + open(f, "rb").read())
+    root = os.path.dirname(os.path.dirname(os.path.abspath(p.folder)))
+    for rel in data_files(p, every) if data else []:
+        h.update(b"\0data\0" + rel.encode() + b"\0" + _file_hash(os.path.join(root, rel)))
     return h.hexdigest()
 
 
@@ -354,8 +437,8 @@ def renderer() -> str:
 def stamp(p: Program) -> str:
     """What the cached drawing is from: the program and its helpers, its name, the preamble of the volume, the source
     of phb.figlib when the program uses it, and the versions of tectonic and matplotlib. A change of any of them
-    draws the figure again. The files of figs/<code>/data/ are in the stamp too; for data elsewhere, `phb figs
-    --force` draws again."""
+    draws the figure again. The files of data/ and sims/ that the program reads are in the source hash, and the
+    files of figs/<code>/data/ are in the stamp."""
     h = hashlib.sha256(source_hash(p).encode())
     h.update(renderer().encode())
     for f in sorted(glob.glob(os.path.join(p.folder, "data", "**", "*"), recursive=True)):
@@ -812,7 +895,7 @@ def stale(root: str, p: Program, suffix: str = "") -> str:
         return f"the picture {os.path.relpath(path, root)} has no record of its program"
     if rec.get("sha256") not in (source_hash(p), legacy_hash(p)):
         return (f"the picture {os.path.relpath(path, root)} was drawn from another version of its program: the "
-                "sha256 in its record is not the hash of the program and its helpers")
+                "sha256 in its record is not the hash of the program, its helpers and the data files that they read")
     side = sidecar_hash(root, p, suffix) if suffix else ""
     if side and rec.get("sidecar", side) != side:
         return (f"the picture {os.path.relpath(path, root)} was drawn from another version of its sidecar: the "
@@ -867,20 +950,53 @@ def legacy_pictures(p: Program) -> list[tuple[str, dict, str, str]]:
     return out
 
 
+def _old_pictures(root: str, p: Program) -> list[tuple[str, dict, dict]]:
+    """The pictures of a program (in each language) whose record is of an older phb, and the record that phb gives
+    them now: (path, record, new record). The record has the legacy_hash of phb 0.2.16 or the hash of phb 0.1.6 with
+    no data files (it gets the source_hash), or it is of a picture of a language and has no hash of its sidecar, as
+    phb 0.1.6 drew it (it gets the sidecar hash)."""
+    new = source_hash(p)
+    olds = {legacy_hash(p), source_hash(p, data=False), source_hash(p, every=True, data=False)} - {new}
+    out = []
+    for path in pictures_of(p):
+        rec = read_record(path)
+        if not rec or rec.get("sha256") not in olds | {new}:
+            continue
+        suffix = os.path.basename(path)[len(p.name):-4]          # ".vi" for t5-line.vi.svg, "" for t5-line.svg
+        side = sidecar_hash(root, p, suffix) if suffix else ""
+        now = {**rec, "sha256": new, **({"sidecar": side} if side and "sidecar" not in rec else {})}
+        if now != rec:
+            out.append((path, rec, now))
+    return out
+
+
 def rehash(root: str, code: str = "all") -> list[str]:
-    """Write the source_hash into the record of each picture beside a program (in each language) that still has the
-    legacy_hash of phb 0.2.16, and change nothing else in the file. Give back the paths changed. After this, a new
-    helper changes only the pictures of the figures that import it."""
+    """Write the record of phb now into each picture beside a program (in each language) whose record is of an older
+    phb (see _old_pictures), and change nothing else in the file: the source_hash for the legacy_hash of phb 0.2.16
+    or the hash of phb 0.1.6 with no data files, and the hash of the sidecar for a picture of a language with none.
+    Give back the paths changed. After this, a new helper changes only the pictures of the figures that import it. A
+    record of phb 0.1.6 is a fault (F003) for phb check: its picture can be from an older table of data. Rehash it
+    only when the data files did not change after the picture was drawn, and the pictures of a language only when
+    they follow their sidecars; else run phb figs."""
     changed = []
     for p in programs(root, code):
-        for path, rec, old, new in legacy_pictures(p):
+        for path, rec, now in _old_pictures(root, p):
+            try:
+                old, new = Record(**rec).json(), Record(**now).json()
+            except TypeError:                                    # a key that this phb does not know
+                continue
             data = open(path, "rb").read()
-            data = data.replace(old.encode(), new.encode()) if path.endswith(".svg") else _png_replace(data, old, new)
+            if path.endswith(".svg"):
+                esc = {"&": "&amp;", "<": "&lt;", ">": "&gt;"}
+                old, new = ("".join(esc.get(c, c) for c in t) for t in (old, new))
+                data = data.replace(old.encode(), new.encode()) if data.count(old.encode()) == 1 else None
+            else:
+                data = _png_replace(data, old, new)
             if data is None:
                 continue
             tmp = path[:-4] + ".rehash" + path[-4:]
             open(tmp, "wb").write(data)
-            if read_record(tmp) == {**rec, "sha256": new}:       # only the hash changed
+            if read_record(tmp) == now:                          # only the record changed
                 os.replace(tmp, path)
                 changed.append(os.path.relpath(path, root).replace(os.sep, "/"))
             else:
