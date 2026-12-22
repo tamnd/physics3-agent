@@ -131,19 +131,23 @@ ROUNDED = ("::: example ex:far (How far)\nFrom $h = \\qty{20}{m}$ a stone hits t
     ("\\qty{19.8}{m/s} \\times \\qty{7.00}{s}", "138.7", "m", ["N005"]),
     ("19.8 \\times 7.00", "0.1387", "km", ["N005"]),      # bare numbers in metres, the result in km
     ("v \\times 7.00", "138.7", "m", []),                 # a symbol: not the numbers of the page
+    ("20 \\times 7", "138.7", "m", ["N005"]),
 ])
 def test_a_result_that_the_numbers_of_the_page_do_not_give(side, value, unit, codes):
     """N005 (a warning): a printed result that is the computed one, from the values in full precision, but that the
     numbers of the page in the same relation do not give: the step before printed v rounded to 19.8, and the
     result used 19.809. A reader who does the arithmetic gets another number."""
     assert [c for _, c in run(ROUNDED % (side, value, unit))] == codes
+    # after \\approx the numbers are rough on purpose: M2/10 04-dsp-water, g T / (2 \\pi) \\approx 10 \\times 10 / 6
+    rough = (ROUNDED % (side, value, unit)).replace("= %s =" % side, "\\approx %s \\approx" % side)
+    assert [c for _, c in run(rough)] == [c for c in codes if c != "N005"]
 
 
 def test_the_numbers_of_the_page_in_the_message(tmp_path, monkeypatch):
     """The message gives the side of the page and its value, and N005 is a warning in the check of a volume."""
     (m,) = msgs(ROUNDED % ("19.8 \\times 7.00", "138.7", "m"))
     assert m == "the printed result \\qty{138.7}{m} is the computed one, but the numbers of the page, " \
-                "19.8 \\times 7.00, give 138.6 m"
+                "19.8 \\times 7.00, give 138.6 \\mathrm{m}"
     monkeypatch.setenv("PHB_NO_CHECK_CACHE", "1")
     root = make(str(tmp_path), {"quantities.yaml": QUANTITIES, "constants.yaml": CONSTANTS,
                                 SETS: page(ROUNDED % ("19.8 \\times 7.00", "138.7", "m"))})

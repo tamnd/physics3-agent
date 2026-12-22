@@ -374,8 +374,8 @@ def _result(r: dims.Result, estimate: bool, scope: Values) -> list[tuple[str, st
         if shown[i] is None:
             if ref is None and q.val is not None:
                 ref = q
-            elif q.val is not None and numbers_only(r.side_tex[i]):
-                page.append(i)
+            elif q.val is not None and r.rels[i - 1] == "=" and numbers_only(r.side_tex[i]):
+                page.append(i)          # = 17.68 \times 3.60; after \approx the numbers are rough on purpose
             continue
         if ref is None:
             if scope.vec:
@@ -426,7 +426,8 @@ def _result(r: dims.Result, estimate: bool, scope: Values) -> list[tuple[str, st
 def _rounded_step(r: dims.Result, page: list[int], p: Printed, x: float) -> list[tuple[str, str]]:
     """N005 (a warning): the printed result `p` is the computed one, but a side with the numbers of the page before it
     gives another value at the printed precision: a step before printed a value rounded, and this step used it
-    unrounded. A reader who does the arithmetic of the page gets another number."""
+    unrounded. A reader who does the arithmetic of the page gets another number. Only a side after = counts: after
+    \\approx, as $g T / (2\\pi) \\approx 10 \\times 10 / 6$, the numbers are rough on purpose."""
     tol = p.tolerance() * (1 + 1e-9) + 1e-300
     for i in page:
         y = _on_page(r.sides[i], r.side_tex[i], p, x)
