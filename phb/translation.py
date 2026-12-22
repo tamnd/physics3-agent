@@ -464,7 +464,21 @@ def decimal_checks(parts: re.Pattern | None, rel: str, text: str, diags: Diags) 
     if parts is None:
         return
     body = content.front(text)[2]
+    fence, disp = "", ""
     for i, ln in enumerate(text.split("\n"), 1):
+        s = ln.strip()
+        if fence or disp:               # a fenced block of code, or display math over lines
+            if fence and s.startswith(fence):
+                fence = ""
+            elif disp and disp in ln:
+                disp = ""
+            continue
+        if m := re.match(r"(`{3,}|~{3,})", s):
+            fence = m.group(1)[0] * 3
+            continue
+        if ln.count("$$") % 2 or (r"\[" in ln and r"\]" not in ln):
+            disp = "$$" if ln.count("$$") % 2 else r"\]"
+            continue
         if i < body or ln.startswith(":::"):
             continue
         keep = [*_UNIT_KEEP.finditer(ln), *_CITE.finditer(ln), *parts.finditer(ln)]

@@ -388,6 +388,10 @@ def test_i008_skips_math_commands_citations_parts_and_names():
     assert _points(good) == []
     assert _points("---\ntitle: Mục 1.5\n---\n\n::: example ex:a (Một 2.5)\nmột 2.5 lần") == [
         (6, 5, "write “2,5”")]
+    # code and display math over lines (E1 01, M2 09 of the handbook), and the map of Physics 3.0
+    code = "```go\nsw := 0.0\n```\n\n$$\nQ = 8.4 \\times 10^{25}\n$$\n\\[\nx = 1.5\n\\]\n"
+    assert _points(code + "Physics 3.0, Vật lý 3.0") == []
+    assert _points("$$\nx = 1.5\n$$\nmột 2.5") == [(4, 5, "write “2,5”")]
 
 
 def test_i008_in_the_check_of_a_translation(copy):

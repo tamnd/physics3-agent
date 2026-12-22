@@ -5,6 +5,6 @@
 
 # a number with a point after one of these words is the number of a part or a name, not a decimal number: Mục 12.3,
 # Ví dụ 12.4, Toán 3.0, and the numbers after it with đến, và or a comma (Mục 12.2 đến 12.4)
-parts: [mục, chương, hình, bảng, ví dụ, định luật, định lý, phương trình, bài tập, bài, phần, tập, math, toán, section,
+parts: [mục, chương, hình, bảng, ví dụ, định luật, định lý, phương trình, bài tập, bài, phần, tập, math, toán, physics, vật lý, section,
         table, chapter, figure, equation, eq]
 joins: [đến, tới, và, hoặc, ",", "-"]
