@@ -12,6 +12,7 @@ kind.remark: Nhận xét
 kind.algorithm: Thuật toán
 kind.exercise: Bài tập
 kind.figure: Hình
+kind.table: Bảng
 kind.equation: Công thức
 kind.section: Mục
 kind.chapter: Chương

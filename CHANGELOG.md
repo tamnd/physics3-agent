@@ -4,6 +4,11 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- A table with a label in its caption, `: Caption. {#tbl:x}`, has a number, and `@tbl:x` is a reference to it. Before, the PDF, the EPUB and the site printed "@tbl:x" as it is, and the caption had no number. The labelled tables count in each chapter with a counter of their own, as the figures do, and the caption starts with the number: "**Table 6.1.** Caption.", in Vietnamese "**Bảng 6.1.** Caption.". A reference prints a linked "Table 6.1", "(Table 6.1)" for `(@tbl:x)`, and "T1, Table 6.1" from another volume. A table with no label keeps its caption with no number. `phb check` finds a reference to no table (R002, or R010 in a draft), a label that is defined twice and a table label that does not start with `tbl:` (R001). (#116)
+- The last line of `phb check`, with the counts, starts on a new line in a log that takes both stdout and stderr. It could come in the middle of a line of the list. (#116)
+
 ## [0.1.8] - 2026-12-22
 
 ### Fixed

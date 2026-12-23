@@ -9,6 +9,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 
 import pytest
 
@@ -28,6 +30,18 @@ def test_check_exit_codes(handbook, capsys):
     assert main(["--root", root, "check"]) == 1
     out = capsys.readouterr()
     assert f"{PAIRS}:5:" in out.out and "R002 fault" in out.out
+
+
+def test_the_summary_of_check_is_the_last_line_of_a_log(handbook):
+    """In a file that takes both streams, the summary has a line of its own after the list. stdout waits in a buffer
+    there, and the summary on stderr came in the middle of a line of it."""
+    root = handbook({PAIRS: "---\ntitle: Pairs\n---\n\n" + "By @thm:none and more.\n\n" * 150})
+    r = subprocess.run([sys.executable, "-m", "phb", "check", "--root", root], stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True, cwd=os.path.join(os.path.dirname(__file__), ".."))
+    lines = r.stdout.splitlines()
+    assert r.returncode == 1 and len(r.stdout) > 10_000
+    assert re.fullmatch(r"150 faults, \d+ warnings", lines[-1])
+    assert sum("R002 fault" in ln for ln in lines) == 150 and "faults," not in "".join(lines[:-1])
 
 
 def test_check_formats(handbook, capsys):

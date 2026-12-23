@@ -14,6 +14,7 @@
 --                                interactive=NAME gives the figure data-figure=NAME (a moving figure)
 --   Div .algorithm               one <div class="algline dN"> for each line, N the depth
 --   Span latex-cmd=phbsolrefs    removed: the web shows the solutions in place
+--   Span #id latex-cmd=phbtblhead  <span class="fig-n">, the number at the start of a table caption
 --   Table                        no style attributes: the alignment of a column is a class al-l, al-r or al-c
 -- Every latex-* attribute is removed.
 
@@ -116,6 +117,10 @@ function Span(el)
   if cmd == "phbsolrefs" then return {} end
   if cmd == "phbsthead" then
     el.classes:insert("head")
+    return el
+  end
+  if cmd == "phbtblhead" then             -- the number of a table, in its caption: the style of the number of a figure
+    el.classes:insert("fig-n")
     return el
   end
   if has(el, "cm") then table.insert(el.content, 1, pandoc.Str("▷ ")) end

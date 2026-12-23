@@ -7,10 +7,11 @@ The writer uses the forms of the content format: fenced divs with a kind, a labe
     ::: figure fig:planes-meet {fig=a1-planes-meet width=0.8}
     ::: note {for=parents}
 
-display math with a label `$$ ... $$ {#eq:system}`, references `@thm:rank-nullity` and `@thm:rank-nullity[(b)]`, and
-citations `[@axler2024, Chapter 3]`. The converter gives each block its number and its head, each label an anchor,
-each reference its text and link, and each citation its short form. It writes pandoc Markdown with the classes and
-attributes that filters/phb.lua turns into the commands of tex/physics3.sty, or into HTML for the EPUB.
+display math with a label `$$ ... $$ {#eq:system}`, table captions with a label `: caption {#tbl:stages}`, references
+`@thm:rank-nullity` and `@thm:rank-nullity[(b)]`, and citations `[@axler2024, Chapter 3]`. The converter gives each
+block its number and its head, each label an anchor, each reference its text and link, and each citation its short
+form. It writes pandoc Markdown with the classes and attributes that filters/phb.lua turns into the commands of
+tex/physics3.sty, or into HTML for the EPUB.
 
 The book is read twice (book.py). The first pass collects the labels of all volumes, the exercises that have a
 solution or a hint, and the checks that have an answer. The second pass writes the text and reports the faults.
@@ -73,7 +74,7 @@ KINDS = {
 }
 # the kind of each label prefix, for the text of a reference
 PREFIXES = {k.prefix: name for name, k in KINDS.items() if k.prefix and not k.refers}
-PREFIXES |= {"sec": "section", "eq": "equation"}
+PREFIXES |= {"sec": "section", "eq": "equation", "tbl": "table"}
 # the names of people, for the text of an open reference: a label is lower case ("bolzano-weierstrass"), and its text
 # prints "Bolzano-Weierstrass". The converter adds the words with a capital in the terms of the concepts registry.
 NAMES = {w.lower(): w for w in """
@@ -110,6 +111,8 @@ _SPEC = re.compile(r"^([a-z]+)(?:\s+(" + LABEL + r"))?(?:\s+\(((?:[^()]|\([^()]*
 _ATTR = re.compile(r'([a-z_]+)=(?:"([^"]*)"|([^\s"]+))')
 _HEAD = re.compile(r"^(#{1,6})\s+(.*?)\s*(?:\{([^{}]*)\})?\s*$")
 _EQ = re.compile(r"^(.*?)\$\$\s*\{#(" + LABEL + r")\}\s*$")
+_CAPTION = re.compile(r"^(\s*(?:[Tt]able)?:)(?!:)\s*")     # the start of a table caption, as pandoc reads it
+_CAPTION_LABEL = re.compile(r"^(.*?)\s*\{#(" + LABEL + r")\}\s*$")
 _XREF = re.compile(r"(?<![\w@\\/`])@(" + LABEL + r")(\[[^\]\n]*\])?")
 _MATH = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$[^$\n]+\$", re.S)
 _CODE = re.compile(r"`[^`\n]*`")
@@ -611,7 +614,7 @@ class Converter:
         """Record a label in the first pass. A label must have the prefix of its kind and be unique in the book."""
         if not self.collect:
             return
-        want = KINDS[kind].prefix if kind in KINDS else {"section": "sec", "equation": "eq"}[kind]
+        want = KINDS[kind].prefix if kind in KINDS else {"section": "sec", "equation": "eq", "table": "tbl"}[kind]
         if key.split(":")[0] != want:
             self.diags.fault(self._path, self._line0 + i, 1, "R001", f"the label {key} of a {kind} must start with "
                              f"{want}:")
@@ -957,6 +960,7 @@ class Converter:
         self._stack: list[_Open] = []
         self._display: int | None = None   # the output line where an open display starts
         self._listing: _Listing | None = None   # the open Go listing
+        self._cap: tuple[int, int] | None = None   # the open table caption: its first output line, and the next one
         fence: str | None = None
         for i, ln in enumerate(lines):
             top = self._stack[-1] if self._stack else None
@@ -1024,7 +1028,7 @@ class Converter:
             if not ln.strip():
                 return
             head, top.head = top.head, ""
-            if re.match(r"^\s*(\$\$|[-*+] |\d+\. |```|~~~|:::|\||#|>)", ln):
+            if re.match(r"^\s*(\$\$|[-*+] |\d+\. |```|~~~|:::|:\s|\||#|>)", ln):
                 self._out += [head, ""]
             else:
                 ln = f"{head} {ln}"
@@ -1109,9 +1113,19 @@ class Converter:
             ends = "$$" in s
         else:
             self._forms(ln, i)
+            first = _CAPTION.match(ln) is not None
+            more = bool(s) and self._cap is not None and self._cap[1] == len(self._out)   # the caption goes on
+            label = _CAPTION_LABEL.match(ln) if first or more else None
+            if label:
+                ln = label[1]
             if not s.startswith("|") and not (self._stack and self._stack[-1].kind == "figure"):
                 ln = self._terms(ln, i)
             self._emit(self.inline(ln, i))
+            if first or more:
+                at = len(self._out) - 1 if first else self._cap[0]
+                self._cap = (at, len(self._out))
+                if label:
+                    self._table(label[2], at, i)
             return
         m = _EQ.match(ln) if ends else None
         if m:
@@ -1196,6 +1210,16 @@ class Converter:
         self._emit(f"{m.group(1)}\\tag{{{num}}}$$")
         self._out.insert(start, f"[]{{#{label_id(key)}}}")
         self._display = None
+
+    def _table(self, key: str, at: int, i: int):
+        """A table caption with a label, `: caption {#tbl:x}`: the table has a number from its own counter in the
+        chapter, and the caption, which starts at the output line `at`, starts with the anchor on "Table 6.1."."""
+        num = self.number("table")
+        anchor = label_id(key)
+        self.register(key, "table", num, anchor, i)
+        head = f"[{self._head_text(self.s('kind.table'), num, None, i)}]{{#{anchor} latex-cmd=\"phbtblhead\"}}"
+        self._out[at] = _CAPTION.sub(lambda m: f"{m[1]} {head} ", self._out[at], count=1)
+        self._cap = None
 
     def _head(self, m: re.Match, i: int):
         level, title, extra = len(m.group(1)), m.group(2), m.group(3) or ""

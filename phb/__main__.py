@@ -187,6 +187,7 @@ def cmd_check(args) -> int:
     extra = f", {sum(a.used for a in allowed)} allowed" if allowed else ""
     if book.lang is not None:
         extra += behind_note(book, None if args.volume == "all" else [v.code for v in pick(book, args.volume)])
+    sys.stdout.flush()      # in a log that takes both streams, the summary comes after the last line of the list
     print(f"{faults} faults, {warns} warnings{extra}", file=sys.stderr)
     return 1 if faults else 0
 
