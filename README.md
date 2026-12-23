@@ -25,7 +25,7 @@ uv tool install --from git+https://github.com/tamnd/physics3-agent phb
 To run the release that a handbook pins (`agent_version` in its `EDITION`), use uvx, which keeps one environment for each release:
 
 ```sh
-uvx --python 3.14 --from git+https://github.com/tamnd/physics3-agent@v0.1.8 phb check
+uvx --python 3.14 --from git+https://github.com/tamnd/physics3-agent@v0.1.9 phb check
 ```
 
 ## Usage
