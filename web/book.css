@@ -73,6 +73,7 @@ table { border-collapse: collapse; margin: 0.8em 0; font-size: 0.88em; }
 th, td { border-bottom: 1px solid #D0D5DD; padding: 0.2em 0.5em; text-align: left; vertical-align: top; }
 th { border-bottom: 1.5px solid #1F2328; }
 caption { font-size: 0.85em; color: #6B7280; }
+caption strong { color: #20448f; }
 math { font-size: 1.05em; }
 div.plain { background: #F7F9FD; border: 1px solid #BFCBEA; border-radius: 4px; padding: 0.9em 1em 0.5em; margin: 1.4em 0 1em; position: relative; }
 div.plain p { text-indent: 0; margin: 0.35em 0; }

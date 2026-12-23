@@ -386,6 +386,10 @@
 % ------------------------------------------------------------------ the index
 \RequirePackage[font={small,sf},labelfont={bf,color=phbaccentdark},labelsep=period]{caption}
 \captionsetup[table]{labelformat=empty,textfont={color=phbmuted}}
+% \phbtblhead{id}{Table 6.1.}: the anchor and the number of a table with a label, at the start of its caption. The
+% builder sets the number, as that of a figure (\phbfig), so the PDF and the EPUB agree. The caption of a longtable is
+% expanded before it is set, and \phantomsection does not survive that, so the command is \protected (\newrobustcmd).
+\newrobustcmd\phbtblhead[2]{\phantomsection\label{#1}{\bfseries\color{phbaccentdark}#2}\enspace\ignorespaces}
 \newenvironment{phbindex}{\par\small\setlength{\parindent}{0pt}\setlength{\parskip}{0.5pt}\setlength{\columnsep}{1.5em}\raggedright
   \everypar{\hangindent=1.5em\hangafter=1\relax}\begin{multicols}{2}}{\end{multicols}}
 \newcommand\phbidx[2]{\par\hangindent=1.5em #1\enspace{\color{phbmuted}#2}}

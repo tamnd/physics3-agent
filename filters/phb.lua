@@ -8,7 +8,8 @@
 --   Div  .box title=T               a box (pitfall, check, note, ...): LaTeX \begin{NAME}{T}; EPUB a title line
 --   Div  .phbfig num word pdf svg width alt   a figure: LaTeX \phbfig[width]{pdf}{num}{caption}{id}; EPUB the SVG
 --   Div  .algorithm                 pseudocode; each line is a paragraph that starts with Span .ln (number, depth)
---   Span latex-cmd=NAME             LaTeX: \NAME{...}
+--   Span latex-cmd=NAME             LaTeX: \NAME{...}; EPUB: the head of a statement in bold
+--   Span #id latex-cmd=phbtblhead   the number of a table, in its caption: LaTeX \phbtblhead{id}{...}; EPUB: bold
 --   Link .pageref to #id            LaTeX: \phbseeref{id}{text}, the text and the page; EPUB: the link
 --   Math with \tag{n}               EPUB: the tag leaves the MathML and follows the display as "(n)"
 -- In EPUB a heading with a number gets the number in front of its text.
@@ -182,6 +183,10 @@ end
 function Span(el)
   if is_latex and has(el, "html-only") then return {} end
   local cmd = el.attributes["latex-cmd"]
+  if cmd == "phbtblhead" then
+    if not is_latex then return pandoc.Span({ pandoc.Strong(el.content) }, pandoc.Attr(el.identifier)) end
+    cmd = cmd .. "{" .. el.identifier .. "}"
+  end
   if is_latex and cmd then
     local out = { pandoc.RawInline("latex", "\\" .. cmd .. "{") }
     for _, x in ipairs(el.content) do table.insert(out, x) end
