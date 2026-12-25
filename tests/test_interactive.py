@@ -277,3 +277,13 @@ def test_a_page_with_a_moving_figure_loads_whole_from_its_pack():
     pack = website.pack_module()
     assert pack.MOVING.search(b'<figure id="fig-a" class="fig" data-figure="orbit">')
     assert not pack.MOVING.search(b'<figure id="fig-a" class="fig">')
+
+
+def test_heads_of_arrows_have_a_fill():
+    """A class of lines has no fill and `head` has no stroke: together they need a rule of their own to be seen."""
+    with open(os.path.join(HERE, "..", "site", "figures", "figures.css"), encoding="utf-8") as f:
+        css = f.read()
+    fills = css.index(".fig-live-svg .fill-a {")
+    for c in ("path", "line", "axis", "tick", "ref", "alt", "muted"):
+        rule = css.index(f".fig-live-svg .{c}:where(.head)")
+        assert css.index(f".fig-live-svg .{c}") < rule < fills

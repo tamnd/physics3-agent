@@ -37,9 +37,16 @@
 .fig-live-svg .body { fill: var(--paper, #fff); stroke: var(--ink, #1a1a1a); stroke-width: 1.5; stroke-linejoin: round; }
 .fig-live-svg .ground { fill: var(--grid0, #e4e4e4); stroke: var(--ink-2, #404040); stroke-width: 1; }
 .fig-live-svg .force { stroke: var(--accent, #a1381b); stroke-width: 1.8; fill: var(--accent, #a1381b); stroke-linecap: round; }
+/* the head of an arrow takes the colour of its line: the classes of lines have no fill, and .head has no stroke.
+   :where() keeps the weight of one class, so that a class below (.fill-a) still wins */
+.fig-live-svg .path:where(.head) { fill: var(--accent, #a1381b); }
+.fig-live-svg .line:where(.head) { fill: var(--ink, #1a1a1a); }
+.fig-live-svg .axis:where(.head), .fig-live-svg .tick:where(.head) { fill: var(--ink-2, #404040); }
+.fig-live-svg .ref:where(.head), .fig-live-svg .alt:where(.head), .fig-live-svg .muted:where(.head) { fill: var(--ink-3, #6b6b6b); }
 .fig-live-svg .fill-a { fill: var(--accent, #a1381b); stroke: none; }
 .fig-live-svg .fill-ink { fill: var(--ink-2, #404040); stroke: none; }
 .fig-live-svg .fill-soft { fill: var(--accent-soft, #f7ebe6); stroke: none; }
 .fig-live-svg .fill-grid { fill: var(--grid0, #e4e4e4); stroke: none; }
+.fig-live-svg text.muted { fill: var(--ink-3, #6b6b6b); stroke: none; }
 .fig-live-svg text.a { fill: var(--accent, #a1381b); }
 .fig-sim:not(.live) { display: none; }   /* the moving figure of a simulation has no still picture */
