@@ -4,6 +4,10 @@ All notable changes to physics3-agent are in this file. The format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- The head of an arrow in a moving figure is seen when the arrow has the class of a line (`path`, `line`, `axis`, `tick`, `ref`, `alt` or `muted`). These classes have no fill and `head` has no stroke, so twelve figures of the handbook showed arrows with no heads. A text with the class `muted` is filled too, and was an outline before. (#120)
+
 ## [0.1.9] - 2026-12-24
 
 ### Fixed
